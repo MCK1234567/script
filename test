@@ -1,47 +1,60 @@
 
--- BSS AUTO SPROUT HUNTER V2.0
--- Sprout detection + collectible farming
--- GUI Start / Stop
+--==================================================
+-- BSS AUTO SPROUT HUNTER V2.1
+-- Delta Executor
+-- Sprout Detection + Tween Movement + Server Hop
+--==================================================
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
 local PlaceId = game.PlaceId
+local CurrentJobId = game.JobId
 
+-- CONFIG
 local Config = {
     Enabled = false,
-    SearchInterval = 1,
+
+    Speed = 60,
+    Height = 5,
+    ArrivalDistance = 8,
+
+    SearchInterval = 2,
     HopAfter = 25,
     HopCooldown = 60,
-    CollectRadius = 100,
-    WalkTimeout = 4,
+    MaxPages = 5,
 }
 
+-- STATE
 local State = "Idle"
 local LastSproutTime = os.clock()
 local LastHopTime = 0
-local HopInProgress = false
-local AttemptedTokens = {}
 
--- Remove old GUI
-local PlayerGui = Player:WaitForChild("PlayerGui")
-local OldGui = PlayerGui:FindFirstChild("SproutHunter")
+local CurrentSprout = nil
+local ActiveTween = nil
+local IsTeleporting = false
 
-if OldGui then
-    OldGui:Destroy()
-end
+local VisitedServers = {
+    [CurrentJobId] = true
+}
 
+--==================================================
 -- GUI
+--==================================================
+
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "SproutHunter"
+Gui.Name = "BSS_SproutHunter"
 Gui.ResetOnSpawn = false
-Gui.Parent = PlayerGui
+
+Gui.Parent = Player:WaitForChild("PlayerGui")
 
 local Frame = Instance.new("Frame")
-Frame.Size = UDim2.fromOffset(255, 165)
-Frame.Position = UDim2.new(0.5, -127, 0.5, -82)
+Frame.Size = UDim2.fromOffset(250, 145)
+Frame.Position = UDim2.new(0.5, -125, 0.5, -72)
 Frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
 Frame.BorderSizePixel = 0
 Frame.Parent = Gui
@@ -53,26 +66,24 @@ Corner.Parent = Frame
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, 0, 0, 38)
 Title.BackgroundTransparency = 1
-Title.Text = "BSS SPROUT HUNTER V2"
+Title.Text = "BSS SPROUT HUNTER"
 Title.TextColor3 = Color3.fromRGB(100, 220, 150)
 Title.TextSize = 16
 Title.Font = Enum.Font.GothamBold
 Title.Parent = Frame
 
 local Status = Instance.new("TextLabel")
-Status.Position = UDim2.fromOffset(12, 45)
-Status.Size = UDim2.new(1, -24, 0, 35)
+Status.Position = UDim2.fromOffset(10, 43)
+Status.Size = UDim2.new(1, -20, 0, 30)
 Status.BackgroundTransparency = 1
 Status.Text = "Status: Idle"
 Status.TextColor3 = Color3.new(1, 1, 1)
 Status.TextSize = 12
-Status.TextWrapped = true
-Status.Font = Enum.Font.Gotham
 Status.Parent = Frame
 
 local Button = Instance.new("TextButton")
-Button.Position = UDim2.fromOffset(15, 100)
-Button.Size = UDim2.new(1, -30, 0, 42)
+Button.Position = UDim2.fromOffset(15, 88)
+Button.Size = UDim2.new(1, -30, 0, 40)
 Button.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
 Button.Text = "START"
 Button.TextColor3 = Color3.new(1, 1, 1)
@@ -80,193 +91,317 @@ Button.TextSize = 15
 Button.Font = Enum.Font.GothamBold
 Button.Parent = Frame
 
-local ButtonCorner = Instance.new("UICorner")
-ButtonCorner.CornerRadius = UDim.new(0, 8)
-ButtonCorner.Parent = Button
 
--- Character
-local function GetCharacter()
+--==================================================
+-- MINIMIZE / RESTORE GUI
+--==================================================
+
+local MinimizeButton = Instance.new("TextButton")
+MinimizeButton.Name = "MinimizeButton"
+MinimizeButton.Size = UDim2.fromOffset(30, 28)
+MinimizeButton.Position = UDim2.new(1, -35, 0, 5)
+MinimizeButton.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
+MinimizeButton.Text = "-"
+MinimizeButton.TextColor3 = Color3.new(1, 1, 1)
+MinimizeButton.TextSize = 22
+MinimizeButton.Font = Enum.Font.GothamBold
+MinimizeButton.Parent = Frame
+
+local MinCorner = Instance.new("UICorner")
+MinCorner.CornerRadius = UDim.new(0, 6)
+MinCorner.Parent = MinimizeButton
+
+local Minimized = false
+
+MinimizeButton.MouseButton1Click:Connect(function()
+
+    Minimized = not Minimized
+
+    if Minimized then
+
+        -- Minimize
+        Frame.Size = UDim2.fromOffset(250, 38)
+
+        Status.Visible = false
+        Button.Visible = false
+
+        MinimizeButton.Text = "+"
+
+    else
+
+        -- Restore
+        Frame.Size = UDim2.fromOffset(250, 145)
+
+        Status.Visible = true
+        Button.Visible = true
+
+        MinimizeButton.Text = "-"
+    end
+end)
+
+
+local function SetStatus(value)
+    State = value
+    Status.Text = "Status: " .. value
+end
+
+--==================================================
+-- CHARACTER
+--==================================================
+
+local function GetRoot()
     local Character = Player.Character
 
     if not Character then
-        return nil, nil, nil
-    end
-
-    local Humanoid = Character:FindFirstChildOfClass("Humanoid")
-    local Root = Character:FindFirstChild("HumanoidRootPart")
-
-    return Character, Humanoid, Root
-end
-
--- Status
-local function SetStatus(Value)
-    State = Value
-    Status.Text = "Status: " .. Value
-end
-
--- Get world position
-local function GetPosition(Object)
-    if not Object then
         return nil
     end
 
-    if Object:IsA("BasePart") then
-        return Object.Position
+    return Character:FindFirstChild("HumanoidRootPart")
+end
+
+--==================================================
+-- SPROUT DETECTION
+-- Workspace.Sprouts.Sprout
+--==================================================
+
+local function GetObjectCFrame(obj)
+
+    if obj:IsA("BasePart") then
+        return obj.CFrame
     end
 
-    if Object:IsA("Model") then
-        return Object:GetPivot().Position
+    if obj:IsA("Model") then
+        return obj:GetPivot()
     end
 
-    local Part = Object:FindFirstChildWhichIsA(
+    local Part = obj:FindFirstChildWhichIsA(
         "BasePart", true
     )
 
     if Part then
-        return Part.Position
+        return Part.CFrame
     end
 
     return nil
 end
 
--- Find nearest Sprout
 local function FindSprout()
+
     local Folder = Workspace:FindFirstChild("Sprouts")
 
     if not Folder then
-        return nil
+        return nil, nil
     end
 
-    local _, _, Root = GetCharacter()
+    local Root = GetRoot()
 
     local BestSprout = nil
+    local BestCFrame = nil
     local BestDistance = math.huge
 
     for _, Object in ipairs(Folder:GetChildren()) do
-        if Object.Name == "Sprout" then
-            local Position = GetPosition(Object)
 
-            if Position then
-                local Distance = Root
-                    and (Root.Position - Position).Magnitude
-                    or 0
+        if Object.Name == "Sprout" then
+
+            local TargetCFrame = GetObjectCFrame(Object)
+
+            if TargetCFrame then
+
+                local Distance = 0
+
+                if Root then
+                    Distance = (
+                        Root.Position - TargetCFrame.Position
+                    ).Magnitude
+                end
 
                 if Distance < BestDistance then
                     BestDistance = Distance
                     BestSprout = Object
+                    BestCFrame = TargetCFrame
                 end
             end
         end
     end
 
-    return BestSprout
+    return BestSprout, BestCFrame
 end
 
--- Find collectible near Sprout
-local function FindCollectible(SproutPosition)
-    local Folder = Workspace:FindFirstChild("Collectibles")
+--==================================================
+-- TWEEN MOVEMENT
+--==================================================
 
-    if not Folder then
-        return nil
+local function CancelTween()
+
+    if ActiveTween then
+        ActiveTween:Cancel()
+        ActiveTween = nil
     end
-
-    local _, _, Root = GetCharacter()
-
-    if not Root then
-        return nil
-    end
-
-    local BestToken = nil
-    local BestDistance = math.huge
-
-    for _, Object in ipairs(Folder:GetChildren()) do
-        if not AttemptedTokens[Object] then
-            local Position = GetPosition(Object)
-
-            if Position then
-                local SproutDistance =
-                    (Position - SproutPosition).Magnitude
-
-                local PlayerDistance =
-                    (Position - Root.Position).Magnitude
-
-                if SproutDistance <= Config.CollectRadius
-                    and PlayerDistance < BestDistance then
-
-                    BestDistance = PlayerDistance
-                    BestToken = Object
-                end
-            end
-        end
-    end
-
-    return BestToken
 end
 
--- Walk to target
-local function WalkTo(Position)
-    local _, Humanoid, Root = GetCharacter()
+local function TweenTo(TargetObject, TargetCFrame)
 
-    if not Humanoid or not Root then
+    if not Config.Enabled then
         return false
     end
 
-    Humanoid:MoveTo(Position)
+    local Root = GetRoot()
 
-    local Start = os.clock()
-
-    while Config.Enabled do
-        if not Humanoid.Parent or not Root.Parent then
-            return false
-        end
-
-        if (Root.Position - Position).Magnitude <= 5 then
-            return true
-        end
-
-        if os.clock() - Start >= Config.WalkTimeout then
-            return false
-        end
-
-        task.wait(0.2)
+    if not Root or not TargetObject then
+        return false
     end
 
-    return false
+    CancelTween()
+
+    local Destination =
+        TargetCFrame + Vector3.new(0, Config.Height, 0)
+
+    local Distance = (
+        Root.Position - Destination.Position
+    ).Magnitude
+
+    local Duration = math.max(
+        Distance / Config.Speed,
+        0.15
+    )
+
+    local Info = TweenInfo.new(
+        Duration,
+        Enum.EasingStyle.Linear,
+        Enum.EasingDirection.Out
+    )
+
+    local Tween = TweenService:Create(
+        Root,
+        Info,
+        {
+            CFrame = Destination
+        }
+    )
+
+    ActiveTween = Tween
+
+    local PlaybackResult
+
+    local Connection = Tween.Completed:Connect(
+        function(Result)
+            PlaybackResult = Result
+        end
+    )
+
+    Tween:Play()
+
+    while Tween.PlaybackState == Enum.PlaybackState.Playing do
+
+        if not Config.Enabled then
+            Tween:Cancel()
+            break
+        end
+
+        if not TargetObject:IsDescendantOf(Workspace) then
+            Tween:Cancel()
+            break
+        end
+
+        task.wait(0.1)
+    end
+
+    Connection:Disconnect()
+
+    if ActiveTween == Tween then
+        ActiveTween = nil
+    end
+
+    return PlaybackResult == Enum.PlaybackState.Completed
 end
 
--- Farm nearby collectibles
-local function FarmSprout(Sprout)
-    local SproutPosition = GetPosition(Sprout)
+--==================================================
+-- SERVER HOP
+--==================================================
 
-    if not SproutPosition then
-        return
+local ApiUrl = string.format(
+    "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
+    PlaceId
+)
+
+local function GetServers(Cursor)
+
+    local Url = ApiUrl
+
+    if Cursor then
+        Url = Url .. "&cursor=" ..
+            HttpService:UrlEncode(Cursor)
     end
 
-    local Token = FindCollectible(SproutPosition)
+    local Success, Raw = pcall(function()
+        return game:HttpGet(Url)
+    end)
 
-    if Token then
-        local TokenPosition = GetPosition(Token)
-
-        if TokenPosition then
-            SetStatus("Farming Sprout Tokens")
-
-            WalkTo(TokenPosition)
-            AttemptedTokens[Token] = true
-        end
-    else
-        SetStatus("Sprout Found - Waiting Tokens")
-
-        -- Stay near the Sprout
-        local Offset = Vector3.new(7, 0, 5)
-        WalkTo(SproutPosition + Offset)
-
-        task.wait(1)
+    if not Success then
+        warn("[SproutHunter] HTTP Error:", Raw)
+        return nil
     end
+
+    local DecodeSuccess, Response = pcall(function()
+        return HttpService:JSONDecode(Raw)
+    end)
+
+    if not DecodeSuccess then
+        warn("[SproutHunter] JSON Error:", Response)
+        return nil
+    end
+
+    return Response
 end
 
--- Best effort rejoin
-local function TryRejoin()
-    if HopInProgress then
+local function FindPublicServer()
+
+    local Cursor = nil
+    local BestServer = nil
+
+    for Page = 1, Config.MaxPages do
+
+        local Response = GetServers(Cursor)
+
+        if not Response or not Response.data then
+            break
+        end
+
+        for _, Server in ipairs(Response.data) do
+
+            local Valid =
+                Server.id
+                and Server.id ~= CurrentJobId
+                and not VisitedServers[Server.id]
+                and type(Server.playing) == "number"
+                and type(Server.maxPlayers) == "number"
+                and Server.playing < Server.maxPlayers
+
+            if Valid then
+
+                if not BestServer
+                    or Server.playing < BestServer.playing then
+
+                    BestServer = Server
+                end
+            end
+        end
+
+        Cursor = Response.nextPageCursor
+
+        if BestServer or not Cursor then
+            break
+        end
+
+        task.wait(0.3)
+    end
+
+    return BestServer
+end
+
+local function ServerHop()
+
+    if IsTeleporting then
         return
     end
 
@@ -275,102 +410,154 @@ local function TryRejoin()
     end
 
     LastHopTime = os.clock()
-    HopInProgress = true
 
-    SetStatus("Attempting Rejoin")
+    SetStatus("Searching Public Server")
 
-    task.spawn(function()
-        local Success, Error = pcall(function()
-            TeleportService:Teleport(PlaceId, Player)
-        end)
+    local TargetServer = FindPublicServer()
 
-        if not Success then
-            HopInProgress = false
-            SetStatus("Rejoin Failed")
+    if not TargetServer then
+        SetStatus("No Available Server")
+        return
+    end
 
-            warn("[SproutHunter] " .. tostring(Error))
-        end
+    VisitedServers[TargetServer.id] = true
+
+    SetStatus(
+        "Joining: " ..
+        TargetServer.playing ..
+        "/" ..
+        TargetServer.maxPlayers
+    )
+
+    IsTeleporting = true
+
+    local Success, Error = pcall(function()
+
+        TeleportService:TeleportToPlaceInstance(
+            PlaceId,
+            TargetServer.id,
+            Player
+        )
+
     end)
+
+    if not Success then
+
+        IsTeleporting = false
+
+        SetStatus("Teleport Failed")
+
+        warn("[SproutHunter]", Error)
+    end
 end
 
--- Teleport failure handler
 TeleportService.TeleportInitFailed:Connect(
-    function(PlayerWhoFailed, Result)
-        if PlayerWhoFailed == Player then
-            HopInProgress = false
-            SetStatus("Teleport Failed: " .. tostring(Result))
+    function(FailedPlayer, Result)
+
+        if FailedPlayer == Player then
+
+            IsTeleporting = false
+
+            SetStatus(
+                "Teleport Failed: " .. tostring(Result)
+            )
         end
     end
 )
 
--- Start / Stop
+--==================================================
+-- START / STOP
+--==================================================
+
 Button.MouseButton1Click:Connect(function()
+
     Config.Enabled = not Config.Enabled
 
     if Config.Enabled then
+
         LastSproutTime = os.clock()
-        AttemptedTokens = {}
+        CurrentSprout = nil
 
         Button.Text = "STOP"
         Button.BackgroundColor3 =
             Color3.fromRGB(190, 60, 60)
 
         SetStatus("Searching Sprout")
+
     else
+
+        CancelTween()
+
         Button.Text = "START"
         Button.BackgroundColor3 =
             Color3.fromRGB(40, 160, 90)
 
         SetStatus("Stopped")
-
-        local _, Humanoid = GetCharacter()
-
-        if Humanoid then
-            Humanoid:MoveTo(
-                Humanoid.RootPart
-                    and Humanoid.RootPart.Position
-                    or Vector3.zero
-            )
-        end
     end
 end)
 
--- Main loop
+--==================================================
+-- MAIN LOOP
+--==================================================
+
 task.spawn(function()
+
     while Gui.Parent do
+
         task.wait(Config.SearchInterval)
 
-        if not Config.Enabled then
+        if not Config.Enabled or IsTeleporting then
             continue
         end
 
-        if HopInProgress then
-            continue
-        end
+        local Sprout, TargetCFrame = FindSprout()
 
-        local Sprout = FindSprout()
+        if Sprout and TargetCFrame then
 
-        if Sprout then
             LastSproutTime = os.clock()
+            CurrentSprout = Sprout
 
-            -- Reset token attempts when target changes
-            if CurrentSprout ~= Sprout then
-                CurrentSprout = Sprout
-                AttemptedTokens = {}
+            local Root = GetRoot()
+
+            if Root then
+
+                local Distance = (
+                    Root.Position - TargetCFrame.Position
+                ).Magnitude
+
+                if Distance > Config.ArrivalDistance then
+
+                    SetStatus("Moving to Sprout")
+
+                    TweenTo(Sprout, TargetCFrame)
+
+                else
+
+                    SetStatus("Sprout Found - Nearby")
+                end
             end
 
-            FarmSprout(Sprout)
         else
+
             CurrentSprout = nil
-            AttemptedTokens = {}
 
-            SetStatus("Searching Sprout")
+            local MissingTime =
+                os.clock() - LastSproutTime
 
-            if os.clock() - LastSproutTime >= Config.HopAfter then
-                TryRejoin()
+            if MissingTime >= Config.HopAfter then
+
+                task.spawn(ServerHop)
+
+            else
+
+                SetStatus(
+                    "Searching: " ..
+                    math.floor(MissingTime) ..
+                    "s"
+                )
             end
         end
     end
 end)
 
-print("[BSS] Sprout Hunter V2 Loaded")
+print("[BSS] Auto Sprout Hunter V2.1 Loaded")
