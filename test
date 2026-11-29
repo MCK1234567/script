@@ -1,20 +1,8 @@
 --==================================================
--- BSS AUTO SPROUT HUNTER V1.5 - TOKENRADIUS FIELD ONLY
--- Based on the user's GitHub test script
--- Features:
---   * GUI Start / Stop
---   * Minimize / Restore
---   * Drag the left 1/4 of the mini GUI (mouse + touch)
---   * Detect Workspace.Sprouts.Sprout
---   * Check up to 6 empty hives and claim one
---   * Tween to Hive SpawnPos, then to Sprout
---   * Collect nearby Workspace.Collectibles (best effort)
---   * Noclip only during travel tweens, restoring collisions afterward
---   * After reaching the target field, stop tweening and walk at speed 50
---   * Detect the Sprout's FlowerZones field and move to its center
---   * Request one Sprinkler Builder per field
---   * Repeated ToolCollect calls while inside the active field
---   * Search public servers and attempt to hop when no Sprout is found
+-- MCK SPROUT
+-- Credits:
+-- Made by MCK
+-- https://discord.com/users/818092663525605386
 --==================================================
 
 -- Services
@@ -84,13 +72,13 @@ local SprinklerAttemptedFields = {}
 -- GUI
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-local OldGui = PlayerGui:FindFirstChild("MCK")
+local OldGui = PlayerGui:FindFirstChild("MCK_SPROUT")
 if OldGui then
     OldGui:Destroy()
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "MCK"
+Gui.Name = "MCK_SPROUT"
 Gui.ResetOnSpawn = false
 Gui.IgnoreGuiInset = false
 Gui.DisplayOrder = 50
