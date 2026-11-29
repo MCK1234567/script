@@ -1,8 +1,21 @@
 --==================================================
--- MCK SPROUT
--- Credits:
--- Made by MCK
--- https://discord.com/users/818092663525605386
+-- BSS AUTO SPROUT HUNTER V1.6 - TOKENRADIUS + VERTICAL HEIGHT
+-- Based on the user's GitHub test script
+-- Features:
+--   * GUI Start / Stop
+--   * Minimize / Restore
+--   * Drag the left 1/4 of the mini GUI (mouse + touch)
+--   * Detect Workspace.Sprouts.Sprout
+--   * Check up to 6 empty hives and claim one
+--   * Tween to Hive SpawnPos, then to Sprout
+--   * Collect nearby Workspace.Collectibles (best effort)
+--   * Noclip only during travel tweens, restoring collisions afterward
+--   * After reaching the target field, stop tweening and walk at speed 50
+--   * Detect the Sprout's FlowerZones field and move to its center
+--   * Request one Sprinkler Builder per field
+--   * Repeated ToolCollect calls while inside the active field
+--   * Search public servers and attempt to hop when no Sprout is found
+--   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
 --==================================================
 
 -- Services
@@ -24,26 +37,26 @@ local CurrentJobId = game.JobId
 local Config = {
     Enabled = false,
 
-    Speed = 60,            -- Tốc độ bay Tween tới tổ ong / cánh đồng
-    FieldWalkSpeed = 50,   -- Tốc độ chạy bộ trên cánh đồng
-    WalkToTimeout = 7,     -- Thời gian tối đa chạy tới 1 token (giây)
-    SproutHeight = 5,      -- Độ cao lơ lửng phía trên Sprout
-    TokenHeight = 1.5,     -- Độ cao điều chỉnh khi nhặt token
-    ArrivalDistance = 8,   -- Khoảng cách tính là đã tới nơi (studs)
-    TokenRadius = 85,      -- Bán kính tối đa tính từ Sprout (chỉ áp dụng trong cánh đồng)
-    TokenFieldPadding = 0, -- Giới hạn chặt ranh giới cánh đồng (0 = bỏ qua token ngoài rìa)
+    Speed = 60,          -- travel speed while tweening to a hive / field
+    FieldWalkSpeed = 50, -- normal Humanoid walking speed after reaching the field
+    WalkToTimeout = 7,
+    SproutHeight = 5,
+    ArrivalDistance = 8,
+    TokenRadius = 85,        -- horizontal X/Z radius from the Sprout, in studs
+    TokenVerticalRadius = 5, -- maximum vertical Y difference from the Sprout, in studs
+    TokenFieldPadding = 0,   -- strict field footprint: tokens outside the field are ignored
 
-    SearchInterval = 0.5,  -- Chu kỳ quét Sprout và Token (giây)
-    HopAfter = 5,          -- Tự động đổi server nếu không có Sprout sau (giây)
-    HopCooldown = 5,       -- Thời gian chờ tối thiểu giữa 2 lần đổi server
-    MaxPages = 5,          -- Số trang API tối đa khi tìm server
-    MaxHives = 6,          -- Tổng số tổ ong trên bản đồ
-    ClaimTimeout = 6,      -- Thời gian chờ xác nhận nhận tổ ong
-    ClaimRetryDelay = 12,  -- Thời gian nghỉ trước khi thử nhận lại tổ khác
+    SearchInterval = 0.1,
+    HopAfter = 5,
+    HopCooldown = 5,
+    MaxPages = 5,
+    MaxHives = 6,
+    ClaimTimeout = 3,
+    ClaimRetryDelay = 6,
 
     -- Field actions
-    FieldCenterHeight = 4,     -- Độ cao đứng tại tâm cánh đồng khi chờ
-    ToolCollectInterval = 0.5, -- Tự động vung dụng cụ mỗi 0.5 giây khi ở trong cánh đồng
+    FieldCenterHeight = 4,
+    ToolCollectInterval = 0.5, -- repeat every 0.5 seconds while inside the active field
 }
 
 --==================================================
@@ -72,13 +85,13 @@ local SprinklerAttemptedFields = {}
 -- GUI
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-local OldGui = PlayerGui:FindFirstChild("MCK_SPROUT")
+local OldGui = PlayerGui:FindFirstChild("BSS_SproutHunter")
 if OldGui then
     OldGui:Destroy()
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "MCK_SPROUT"
+Gui.Name = "BSS_SproutHunter"
 Gui.ResetOnSpawn = false
 Gui.IgnoreGuiInset = false
 Gui.DisplayOrder = 50
@@ -817,11 +830,10 @@ task.spawn(function()
 end)
 
 --==================================================
--- SPROUT TOKEN COLLECTION (FIELD-ONLY)
--- TokenRadius is applied only after confirming that the token is
--- inside the exact FlowerZones part currently associated with Sprout.
--- The field's rotated X/Z footprint is used because tokens float
--- above the ground and their Y position should not exclude them.
+-- SPROUT TOKEN COLLECTION (FIELD + HORIZONTAL / VERTICAL RANGE)
+-- Tokens must be inside the active FlowerZones field. TokenRadius
+-- limits horizontal X/Z distance from the Sprout, while
+-- TokenVerticalRadius limits absolute Y difference from the Sprout.
 --==================================================
 local function IsTokenInsideField(tokenPosition, field)
     if not field or not field:IsA("BasePart") or not field:IsDescendantOf(Workspace) then
@@ -867,12 +879,17 @@ local function FindNearbyCollectible(sproutPosition)
             if tokenCFrame then
                 local tokenPosition = tokenCFrame.Position
 
-                -- Field check happens BEFORE the TokenRadius check.
-                -- A nearby token in another field is therefore ignored.
+                -- First require the token to be inside the active field.
+                -- TokenRadius controls horizontal X/Z distance; TokenVerticalRadius
+                -- independently controls how far above/below the Sprout a token may be.
                 local insideCurrentField = IsTokenInsideField(tokenPosition, field)
                 if insideCurrentField then
-                    local fromSprout = (tokenPosition - sproutPosition).Magnitude
-                    if fromSprout <= Config.TokenRadius then
+                    local delta = tokenPosition - sproutPosition
+                    local horizontalDistance = Vector2.new(delta.X, delta.Z).Magnitude
+                    local verticalDistance = math.abs(delta.Y)
+
+                    if horizontalDistance <= Config.TokenRadius
+                        and verticalDistance <= Config.TokenVerticalRadius then
                         local fromPlayer = (tokenPosition - root.Position).Magnitude
                         if fromPlayer < bestDistance then
                             bestDistance = fromPlayer
@@ -1142,4 +1159,4 @@ task.spawn(function()
     end
 end)
 
-print("[BSS] Auto Sprout Hunter V1.5 - TokenRadius Field Only Loaded")
+print("[BSS] Auto Sprout Hunter V1.6 - TokenRadius Vertical Height Loaded")
