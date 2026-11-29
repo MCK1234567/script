@@ -45,9 +45,9 @@ local Config = {
     TokenRadius = 85,      -- Bán kính tối đa tính từ Sprout (chỉ áp dụng trong cánh đồng)
     TokenFieldPadding = 0, -- Giới hạn chặt ranh giới cánh đồng (0 = bỏ qua token ngoài rìa)
 
-    SearchInterval = 1.5,  -- Chu kỳ quét Sprout và Token (giây)
-    HopAfter = 25,         -- Tự động đổi server nếu không có Sprout sau (giây)
-    HopCooldown = 60,      -- Thời gian chờ tối thiểu giữa 2 lần đổi server
+    SearchInterval = 0.5,  -- Chu kỳ quét Sprout và Token (giây)
+    HopAfter = 5,          -- Tự động đổi server nếu không có Sprout sau (giây)
+    HopCooldown = 5,       -- Thời gian chờ tối thiểu giữa 2 lần đổi server
     MaxPages = 5,          -- Số trang API tối đa khi tìm server
     MaxHives = 6,          -- Tổng số tổ ong trên bản đồ
     ClaimTimeout = 6,      -- Thời gian chờ xác nhận nhận tổ ong
