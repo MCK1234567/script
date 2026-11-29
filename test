@@ -74,12 +74,37 @@ local function SetStatus(value)
 end
 
 -- Sprout detector
+
 local function FindSprout()
-    -- TODO:
-    -- Cần xác định tên Instance Sprout
-    -- từ Explorer của BSS.
+    local sproutsFolder = Workspace:FindFirstChild("Sprouts")
+
+    if not sproutsFolder then
+        return nil
+    end
+
+    for _, sprout in ipairs(sproutsFolder:GetChildren()) do
+        if sprout.Name == "Sprout" then
+
+            if sprout:IsA("BasePart") then
+                return sprout
+            end
+
+            if sprout:IsA("Model") then
+                return sprout.PrimaryPart
+                    or sprout:FindFirstChildWhichIsA(
+                        "BasePart", true
+                    )
+            end
+
+            return sprout:FindFirstChildWhichIsA(
+                "BasePart", true
+            )
+        end
+    end
+
     return nil
 end
+
 
 -- Start / Stop
 Toggle.MouseButton1Click:Connect(function()
