@@ -48,7 +48,7 @@ local Config = {
     TokenFieldPadding = 0, -- strict field footprint: tokens outside the field are ignored
 
     SearchInterval = 0.1,
-    HopAfter = 5,
+    HopAfter = 15,
     HopCooldown = 5,
     MaxPages = 5,
     MaxHives = 6,
