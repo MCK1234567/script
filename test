@@ -1,21 +1,30 @@
 -- BSS AUTO SPROUT HUNTER
 -- Delta Executor
--- Version 1.1 - Minimize + 1/4-left drag area
+-- Version 1.2 - Minimize + drag + tween to claim free hive when Sprout is found
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Player = Players.LocalPlayer
 
 local Config = {
     Enabled = false,
-    SearchInterval = 5,
-    HopDelay = 10,
+    SearchInterval = 2,
+    TweenSpeed = 60,
+    TweenHeight = 5,
+    ArrivalDistance = 8,
+    HiveRetryInterval = 15,
 }
 
 local State = "Idle"
 local CurrentSprout = nil
+local ActiveTween = nil
+local HiveClaimed = false
+local HiveClaiming = false
+local LastHiveAttempt = 0
 
 -- GUI
 local ScreenGui = Instance.new("ScreenGui")
@@ -85,217 +94,3 @@ MinimizeButton.Name = "MinimizeButton"
 MinimizeButton.Size = UDim2.fromOffset(30, 27)
 MinimizeButton.Position = UDim2.new(1, -35, 0, 4)
 MinimizeButton.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
-MinimizeButton.Text = "-"
-MinimizeButton.TextColor3 = Color3.new(1, 1, 1)
-MinimizeButton.TextSize = 21
-MinimizeButton.Font = Enum.Font.GothamBold
-MinimizeButton.ZIndex = 6
-MinimizeButton.Parent = Frame
-
-local MinimizeCorner = Instance.new("UICorner")
-MinimizeCorner.CornerRadius = UDim.new(0, 6)
-MinimizeCorner.Parent = MinimizeButton
-
-local Status = Instance.new("TextLabel")
-Status.Position = UDim2.fromOffset(10, 45)
-Status.Size = UDim2.new(1, -20, 0, 25)
-Status.BackgroundTransparency = 1
-Status.Text = "Status: Idle"
-Status.TextColor3 = Color3.fromRGB(255, 220, 100)
-Status.TextSize = 13
-Status.Font = Enum.Font.Gotham
-Status.Parent = Frame
-
-local Toggle = Instance.new("TextButton")
-Toggle.Position = UDim2.fromOffset(15, 85)
-Toggle.Size = UDim2.new(1, -30, 0, 40)
-Toggle.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
-Toggle.Text = "START"
-Toggle.TextColor3 = Color3.new(1, 1, 1)
-Toggle.TextSize = 15
-Toggle.Font = Enum.Font.GothamBold
-Toggle.Parent = Frame
-
-local ToggleCorner = Instance.new("UICorner")
-ToggleCorner.CornerRadius = UDim.new(0, 7)
-ToggleCorner.Parent = Toggle
-
--- The drag handle occupies the left 25% of the minimized GUI.
--- Press and hold this area, then move the mouse/finger to drag the GUI.
-local DragArea = Instance.new("TextButton")
-DragArea.Name = "MiniDragArea"
-DragArea.Size = UDim2.new(0.25, 0, 1, 0)
-DragArea.Position = UDim2.new(0, 0, 0, 0)
-DragArea.BackgroundColor3 = Color3.fromRGB(48, 58, 78)
-DragArea.BackgroundTransparency = 0.08
-DragArea.Text = "\226\139\174" -- vertical grip glyph
-DragArea.TextColor3 = Color3.fromRGB(190, 205, 225)
-DragArea.TextSize = 21
-DragArea.Font = Enum.Font.GothamBold
-DragArea.AutoButtonColor = false
-DragArea.Visible = false
-DragArea.Active = true
-DragArea.ZIndex = 5
-DragArea.Parent = Frame
-
-local DragCorner = Instance.new("UICorner")
-DragCorner.CornerRadius = UDim.new(0, 8)
-DragCorner.Parent = DragArea
-
-local Minimized = false
-local Dragging = false
-local DragInput = nil
-local DragStart = nil
-local StartPosition = nil
-
-local function SetStatus(value)
-    State = value
-    Status.Text = "Status: " .. value
-end
-
--- Minimize / restore
-MinimizeButton.MouseButton1Click:Connect(function()
-    Minimized = not Minimized
-
-    if Minimized then
-        Frame.Size = UDim2.fromOffset(240, 38)
-        Status.Visible = false
-        Toggle.Visible = false
-        Title.Position = UDim2.new(0.25, 0, 0, 0)
-        Title.Size = UDim2.new(0.75, -40, 0, 35)
-        Title.Text = "SPROUT HUNTER"
-        DragArea.Visible = true
-        MinimizeButton.Text = "+"
-    else
-        Frame.Size = UDim2.fromOffset(240, 145)
-        Status.Visible = true
-        Toggle.Visible = true
-        Title.Position = UDim2.fromOffset(0, 0)
-        Title.Size = UDim2.new(1, -40, 0, 35)
-        Title.Text = "BSS SPR0UT HUNTER"
-        DragArea.Visible = false
-        MinimizeButton.Text = "-"
-    end
-end)
-
--- Begin drag with mouse or touch.
-DragArea.InputBegan:Connect(function(input)
-    local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
-    local isTouch = input.UserInputType == Enum.UserInputType.Touch
-
-    if not Minimized or (not isMouse and not isTouch) then
-        return
-    end
-
-    Dragging = true
-    DragStart = input.Position
-    StartPosition = Frame.Position
-
-    if isTouch then
-        DragInput = input
-    end
-
-    input.Changed:Connect(function()
-        if input.UserInputState == Enum.UserInputState.End then
-            Dragging = false
-            DragInput = nil
-        end
-    end)
-end)
-
-DragArea.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
-        DragInput = input
-    end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-    if not Dragging or not Minimized then
-        return
-    end
-
-    local isMouseMove = input.UserInputType == Enum.UserInputType.MouseMovement
-    local isTrackedTouch = DragInput ~= nil and input == DragInput
-
-    if isMouseMove or isTrackedTouch then
-        local delta = input.Position - DragStart
-        Frame.Position = UDim2.new(
-            StartPosition.X.Scale,
-            StartPosition.X.Offset + delta.X,
-            StartPosition.Y.Scale,
-            StartPosition.Y.Offset + delta.Y
-        )
-    end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or (DragInput ~= nil and input == DragInput) then
-        Dragging = false
-        DragInput = nil
-    end
-end)
-
--- Sprout detector
-local function FindSprout()
-    local sproutsFolder = Workspace:FindFirstChild("Sprouts")
-    if not sproutsFolder then
-        return nil
-    end
-
-    for _, sprout in ipairs(sproutsFolder:GetChildren()) do
-        if sprout.Name == "Sprout" then
-            if sprout:IsA("BasePart") then
-                return sprout
-            end
-
-            if sprout:IsA("Model") then
-                return sprout.PrimaryPart
-                    or sprout:FindFirstChildWhichIsA("BasePart", true)
-            end
-
-            return sprout:FindFirstChildWhichIsA("BasePart", true)
-        end
-    end
-
-    return nil
-end
-
--- Start / Stop
-Toggle.MouseButton1Click:Connect(function()
-    Config.Enabled = not Config.Enabled
-
-    if Config.Enabled then
-        Toggle.Text = "STOP"
-        Toggle.BackgroundColor3 = Color3.fromRGB(190, 60, 60)
-        SetStatus("Searching")
-    else
-        Toggle.Text = "START"
-        Toggle.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
-        SetStatus("Stopped")
-    end
-end)
-
--- Main loop
- task.spawn(function()
-    while ScreenGui.Parent do
-        task.wait(Config.SearchInterval)
-
-        if not Config.Enabled then
-            continue
-        end
-
-        CurrentSprout = FindSprout()
-
-        if CurrentSprout then
-            SetStatus("Found Sprout")
-            -- Farm logic has not been implemented in this source version.
-        else
-            SetStatus("No Sprout Found")
-            -- Server discovery and hopping have not been implemented in this source version.
-        end
-    end
-end)
-
-print("[BSS] Sprout Hunter v1.1 Loaded")
