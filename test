@@ -9,6 +9,11 @@
 --   * Check up to 6 empty hives and claim one
 --   * Tween to Hive SpawnPos, then to Sprout
 --   * Collect nearby Workspace.Collectibles (best effort)
+--   * Noclip only during travel tweens, restoring collisions afterward
+--   * After reaching the target field, stop tweening and walk at speed 50
+--   * Detect the Sprout's FlowerZones field and move to its center
+--   * Request one Sprinkler Builder per field
+--   * Repeated ToolCollect calls while inside the active field
 --   * Search public servers and attempt to hop when no Sprout is found
 --==================================================
 
@@ -19,6 +24,7 @@ local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 
 local Player = Players.LocalPlayer
 local PlaceId = game.PlaceId
@@ -28,21 +34,27 @@ local CurrentJobId = game.JobId
 -- CONFIG
 --==================================================
 local Config = {
-    Enabled = false,
+    Enabled = false,      -- Đổi thành true hoặc dùng phím F4 để bật/tắt nhanh
 
-    Speed = 60,
-    SproutHeight = 5,
-    TokenHeight = 1.5,
-    ArrivalDistance = 8,
-    TokenRadius = 85,
+    Speed = 100,          -- Tốc độ bay Tween tới tổ ong / cánh đồng
+    FieldWalkSpeed = 50,  -- Tốc độ chạy bộ trên cánh đồng
+    WalkToTimeout = 7,    -- Thời gian tối đa chạy tới 1 token (giây)
+    SproutHeight = 0.1,   -- Độ cao lơ lửng phía trên Sprout
+    TokenHeight = 0.1,    -- Độ cao điều chỉnh khi nhặt token
+    ArrivalDistance = 8,  -- Khoảng cách tính là đã tới nơi (studs)
+    TokenRadius = 85,     -- Bán kính quét token quanh Sprout
 
-    SearchInterval = 1.5,
-    HopAfter = 25,
-    HopCooldown = 60,
-    MaxPages = 5,
-    MaxHives = 6,
-    ClaimTimeout = 6,
-    ClaimRetryDelay = 12,
+    SearchInterval = 0.5, -- Chu kỳ quét Sprout và Token (giây)
+    HopAfter = 10,        -- Tự động đổi server nếu không có Sprout sau (giây)
+    HopCooldown = 5,      -- Thời gian chờ tối thiểu giữa 2 lần đổi server
+    MaxPages = 5,         -- Số trang API tối đa khi tìm server
+    MaxHives = 6,         -- Tổng số tổ ong trên bản đồ
+    ClaimTimeout = 7,     -- Thời gian chờ xác nhận nhận tổ ong
+    ClaimRetryDelay = 6,  -- Thời gian nghỉ trước khi thử nhận lại tổ khác
+
+    -- Field actions
+    FieldCenterHeight = 0.1,   -- Độ cao đứng tại tâm cánh đồng khi chờ
+    ToolCollectInterval = 0.5, -- Tự động vung dụng cụ mỗi 0.5 giây khi ở trong cánh đồng
 }
 
 --==================================================
@@ -53,22 +65,31 @@ local LastHopTime = -math.huge
 local LastClaimAttempt = -math.huge
 local CurrentSprout = nil
 local ActiveTween = nil
+local NoclipConnection = nil
+local NoclipOriginal = {}
+local WalkSpeedConnection = nil
+local SavedWalkHumanoid = nil
+local SavedWalkSpeed = nil
 local IsTeleporting = false
 local IsClaimingHive = false
 local AttemptedTokens = {}
 local VisitedServers = { [CurrentJobId] = true }
 
+local ActiveField = nil
+local IsAtActiveField = false
+local SprinklerAttemptedFields = {}
+
 --==================================================
 -- GUI
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-local OldGui = PlayerGui:FindFirstChild("MCK_Tìm_Sprout")
+local OldGui = PlayerGui:FindFirstChild("BSS_SproutHunter")
 if OldGui then
     OldGui:Destroy()
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "MCK_Tìm_Sprout"
+Gui.Name = "BSS_SproutHunter"
 Gui.ResetOnSpawn = false
 Gui.IgnoreGuiInset = false
 Gui.DisplayOrder = 50
@@ -257,6 +278,61 @@ local function GetRoot()
     return root
 end
 
+-- Keep normal walking speed at 50 only while inside the active Sprout field.
+local function StopFieldWalkMode()
+    if WalkSpeedConnection then
+        WalkSpeedConnection:Disconnect()
+        WalkSpeedConnection = nil
+    end
+
+    if SavedWalkHumanoid and SavedWalkHumanoid.Parent and SavedWalkSpeed ~= nil then
+        SavedWalkHumanoid.WalkSpeed = SavedWalkSpeed
+    end
+
+    SavedWalkHumanoid = nil
+    SavedWalkSpeed = nil
+end
+
+local function SetFieldWalkMode(enabled)
+    if not enabled then
+        StopFieldWalkMode()
+        return false
+    end
+
+    local _, humanoid = GetCharacterParts()
+    if not humanoid then
+        return false
+    end
+
+    if SavedWalkHumanoid == humanoid and WalkSpeedConnection then
+        humanoid.WalkSpeed = Config.FieldWalkSpeed
+        return true
+    end
+
+    StopFieldWalkMode()
+    SavedWalkHumanoid = humanoid
+    SavedWalkSpeed = humanoid.WalkSpeed
+    humanoid.WalkSpeed = Config.FieldWalkSpeed
+
+    WalkSpeedConnection = RunService.Heartbeat:Connect(function()
+        if not humanoid.Parent or not IsAtActiveField or not Config.Enabled then
+            StopFieldWalkMode()
+            return
+        end
+
+        if humanoid.WalkSpeed ~= Config.FieldWalkSpeed then
+            humanoid.WalkSpeed = Config.FieldWalkSpeed
+        end
+    end)
+
+    return true
+end
+
+Player.CharacterAdded:Connect(function()
+    StopFieldWalkMode()
+    IsAtActiveField = false
+end)
+
 local function IsValidTarget(target)
     if not target then
         return false
@@ -340,8 +416,88 @@ local function FindSprout()
 end
 
 --==================================================
--- TWEEN MOVEMENT
+-- FIELD DETECTION
+-- Uses Workspace.FlowerZones field parts. The field containing
+-- the Sprout position is selected; its CFrame is the field center.
 --==================================================
+local function IsPositionInsideField(position, field)
+    if not field or not field:IsA("BasePart") then
+        return false
+    end
+
+    local localPosition = field.CFrame:PointToObjectSpace(position)
+    return math.abs(localPosition.X) <= field.Size.X / 2 + 2
+        and math.abs(localPosition.Z) <= field.Size.Z / 2 + 2
+end
+
+local function FindFieldAtPosition(position)
+    local zones = Workspace:FindFirstChild("FlowerZones")
+    if not zones then
+        return nil
+    end
+
+    local bestField = nil
+    local bestDistance = math.huge
+
+    for _, object in ipairs(zones:GetDescendants()) do
+        if object:IsA("BasePart") and IsPositionInsideField(position, object) then
+            local distance = (object.Position - position).Magnitude
+            if distance < bestDistance then
+                bestDistance = distance
+                bestField = object
+            end
+        end
+    end
+
+    return bestField
+end
+
+--==================================================
+-- TWEEN MOVEMENT + TEMPORARY NOCLIP
+-- Character collisions are disabled only during a travel tween,
+-- then the original CanCollide values are restored.
+--==================================================
+local function StartTweenNoclip()
+    if NoclipConnection then
+        return
+    end
+
+    table.clear(NoclipOriginal)
+
+    local function applyNoclip()
+        local character = Player.Character
+        if not character then
+            return
+        end
+
+        for _, descendant in ipairs(character:GetDescendants()) do
+            if descendant:IsA("BasePart") then
+                if NoclipOriginal[descendant] == nil then
+                    NoclipOriginal[descendant] = descendant.CanCollide
+                end
+                descendant.CanCollide = false
+            end
+        end
+    end
+
+    applyNoclip()
+    NoclipConnection = RunService.Stepped:Connect(applyNoclip)
+end
+
+local function StopTweenNoclip()
+    if NoclipConnection then
+        NoclipConnection:Disconnect()
+        NoclipConnection = nil
+    end
+
+    for part, originalCanCollide in pairs(NoclipOriginal) do
+        if part and part.Parent then
+            part.CanCollide = originalCanCollide
+        end
+    end
+    table.clear(NoclipOriginal)
+end
+
 local function CancelTween()
     if ActiveTween then
         pcall(function()
@@ -349,6 +505,7 @@ local function CancelTween()
         end)
         ActiveTween = nil
     end
+    StopTweenNoclip()
 end
 
 local function TweenTo(targetObject, targetCFrame, heightOffset)
@@ -361,6 +518,9 @@ local function TweenTo(targetObject, targetCFrame, heightOffset)
         return false
     end
 
+    -- Restore field walking speed before beginning another travel tween.
+    IsAtActiveField = false
+    StopFieldWalkMode()
     CancelTween()
 
     local offset = heightOffset
@@ -384,6 +544,7 @@ local function TweenTo(targetObject, targetCFrame, heightOffset)
         playbackResult = result
     end)
 
+    StartTweenNoclip()
     tween:Play()
 
     while tween.PlaybackState == Enum.PlaybackState.Playing do
@@ -398,8 +559,43 @@ local function TweenTo(targetObject, targetCFrame, heightOffset)
     if ActiveTween == tween then
         ActiveTween = nil
     end
+    StopTweenNoclip()
 
     return playbackResult == Enum.PlaybackState.Completed
+end
+
+-- Walk to Sprout tokens normally after arriving in the field (no tween / noclip).
+local function WalkToTarget(targetObject, targetCFrame)
+    if not Config.Enabled or not IsAtActiveField or not targetObject or not targetCFrame then
+        return false
+    end
+
+    local _, humanoid, root = GetCharacterParts()
+    if not humanoid or not root then
+        return false
+    end
+
+    SetFieldWalkMode(true)
+    humanoid:MoveTo(targetCFrame.Position)
+
+    local started = os.clock()
+    while Config.Enabled and IsAtActiveField and IsValidTarget(targetObject) do
+        if not root.Parent or not humanoid.Parent then
+            return false
+        end
+
+        if (root.Position - targetCFrame.Position).Magnitude <= 5 then
+            return true
+        end
+
+        if os.clock() - started >= Config.WalkToTimeout then
+            return false
+        end
+
+        task.wait(0.15)
+    end
+
+    return false
 end
 
 --==================================================
@@ -410,6 +606,8 @@ end
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Events = ReplicatedStorage:FindFirstChild("Events")
 local ClaimHiveRemote = Events and Events:FindFirstChild("ClaimHive")
+local ToolCollectRemote = Events and Events:FindFirstChild("ToolCollect")
+local PlayerActivesCommandRemote = Events and Events:FindFirstChild("PlayerActivesCommand")
 
 local function PlayerAlreadyOwnsHive()
     local playerHive = Player:FindFirstChild("Honeycomb")
@@ -535,13 +733,108 @@ local function ClaimEmptyHive()
 end
 
 --==================================================
+-- PLACE SPRINKLER AT THE CENTER OF THE ACTIVE FIELD
+-- The active command is sent once per field during this script run
+-- to avoid repeatedly consuming sprinkler charges / spamming remotes.
+--==================================================
+local function EnsureSprinklerAtField(field)
+    if not Config.Enabled or not field or not field:IsA("BasePart") then
+        return false
+    end
+
+    local root = GetRoot()
+    if not root then
+        return false
+    end
+
+    -- Only tween if we are not already inside this field.
+    if not IsPositionInsideField(root.Position, field) then
+        SetStatus("Tweening to center of " .. field.Name)
+        local arrived = TweenTo(field, field.CFrame, Config.FieldCenterHeight)
+        if not arrived or not Config.Enabled then
+            return false
+        end
+        root = GetRoot()
+        if not root or not IsPositionInsideField(root.Position, field) then
+            SetStatus("Field arrival not confirmed")
+            return false
+        end
+    end
+
+    -- Tween/noclip ends here. From now on the character walks at speed 50.
+    IsAtActiveField = true
+    SetFieldWalkMode(true)
+
+    if SprinklerAttemptedFields[field] then
+        SetStatus("At field - walking speed 50")
+        return true
+    end
+
+    if not PlayerActivesCommandRemote
+        or not PlayerActivesCommandRemote:IsA("RemoteEvent") then
+        SetStatus("At field - Sprinkler remote not found")
+        return false
+    end
+
+    SetStatus("Placing Sprinkler - " .. field.Name)
+
+    local success, err = pcall(function()
+        PlayerActivesCommandRemote:FireServer({
+            Name = "Sprinkler Builder"
+        })
+    end)
+
+    if success then
+        SprinklerAttemptedFields[field] = true
+        SetStatus("At field - Sprinkler requested - Speed 50")
+        return true
+    end
+
+    warn("[SproutHunter] Sprinkler command failed:", err)
+    SetStatus("Sprinkler command failed")
+    return false
+end
+
+--==================================================
+-- CONTINUOUS TOOL COLLECT
+-- Calls ToolCollect at a controlled interval only while the
+-- character is inside the field currently associated with a Sprout.
+--==================================================
+task.spawn(function()
+    while Gui.Parent do
+        if Config.Enabled
+            and IsAtActiveField
+            and ActiveField
+            and IsValidTarget(ActiveField) then
+            local root = GetRoot()
+            if root and IsPositionInsideField(root.Position, ActiveField) then
+                if ToolCollectRemote and ToolCollectRemote:IsA("RemoteEvent") then
+                    local success, err = pcall(function()
+                        ToolCollectRemote:FireServer()
+                    end)
+                    if not success then
+                        warn("[SproutHunter] ToolCollect failed:", err)
+                    end
+                end
+                task.wait(Config.ToolCollectInterval)
+            else
+                IsAtActiveField = false
+                task.wait(0.25)
+            end
+        else
+            task.wait(0.25)
+        end
+    end
+end)
+
+--==================================================
 -- SPROUT TOKEN COLLECTION (best effort)
 -- Looks for BaseParts in Workspace.Collectibles near the Sprout.
 --==================================================
 local function FindNearbyCollectible(sproutPosition)
     local folder = Workspace:FindFirstChild("Collectibles")
     local root = GetRoot()
-    if not folder or not root then
+    if not folder or not root or not ActiveField then
         return nil, nil
     end
 
@@ -555,8 +848,9 @@ local function FindNearbyCollectible(sproutPosition)
             if tokenCFrame then
                 local fromSprout = (tokenCFrame.Position - sproutPosition).Magnitude
                 local fromPlayer = (tokenCFrame.Position - root.Position).Magnitude
+                local insideField = IsPositionInsideField(tokenCFrame.Position, ActiveField)
 
-                if fromSprout <= Config.TokenRadius and fromPlayer < bestDistance then
+                if insideField and fromSprout <= Config.TokenRadius and fromPlayer < bestDistance then
                     bestDistance = fromPlayer
                     bestToken = object
                     bestCFrame = tokenCFrame
@@ -565,7 +859,6 @@ local function FindNearbyCollectible(sproutPosition)
         end
     end
 
-    -- Remove stale token references.
     for token in pairs(AttemptedTokens) do
         if not token or not token.Parent then
             AttemptedTokens[token] = nil
@@ -580,21 +873,32 @@ local function FarmNearSprout(sprout, sproutCFrame)
         return
     end
 
+    if not ActiveField or not IsAtActiveField then
+        SetStatus("Waiting to reach Sprout field")
+        return
+    end
+
+    -- No tween once inside the field: walk normally at speed 50.
+    SetFieldWalkMode(true)
+
     local token, tokenCFrame = FindNearbyCollectible(sproutCFrame.Position)
     if token and tokenCFrame then
-        SetStatus("Collecting Sprout token")
-        local reached = TweenTo(token, tokenCFrame, Config.TokenHeight)
+        SetStatus("Walking to Sprout token - Speed 50")
+        local reached = WalkToTarget(token, tokenCFrame)
         if reached then
             AttemptedTokens[token] = true
-            task.wait(0.25)
+            task.wait(0.2)
         end
     else
         local root = GetRoot()
         if root and (root.Position - sproutCFrame.Position).Magnitude > Config.ArrivalDistance then
-            SetStatus("Moving to Sprout")
-            TweenTo(sprout, sproutCFrame, Config.SproutHeight)
+            SetStatus("Walking inside field - Speed 50")
+            local _, humanoid = GetCharacterParts()
+            if humanoid then
+                humanoid:MoveTo(sproutCFrame.Position)
+            end
         else
-            SetStatus("Sprout Found - Waiting for tokens")
+            SetStatus("Sprout Found - ToolCollect Active - Speed 50")
         end
     end
 end
@@ -731,6 +1035,9 @@ Button.MouseButton1Click:Connect(function()
         SetStatus("Searching Sprout")
     else
         CancelTween()
+        IsAtActiveField = false
+        StopFieldWalkMode()
+        StopTweenNoclip()
         Button.Text = "START"
         Button.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
         SetStatus("Stopped")
@@ -758,13 +1065,34 @@ task.spawn(function()
                 AttemptedTokens = {}
             end
 
+            -- Identify the field containing this Sprout.
+            local field = FindFieldAtPosition(targetCFrame.Position)
+            if field then
+                if ActiveField ~= field then
+                    IsAtActiveField = false
+                    StopFieldWalkMode()
+                    ActiveField = field
+                end
+            else
+                IsAtActiveField = false
+                StopFieldWalkMode()
+                ActiveField = nil
+            end
+
             -- Claim a hive first if the player does not own one.
             if not PlayerAlreadyOwnsHive() then
                 ClaimEmptyHive()
             end
 
             if Config.Enabled and IsValidTarget(sprout) then
-                -- Refresh its position after a possible hive trip.
+                -- Move to the field center and request one Sprinkler Builder.
+                if field then
+                    EnsureSprinklerAtField(field)
+                else
+                    SetStatus("Sprout found - field zone not detected")
+                end
+
+                -- Refresh the Sprout position after the hive/field trip.
                 local refreshedCFrame = GetObjectCFrame(sprout)
                 if refreshedCFrame then
                     FarmNearSprout(sprout, refreshedCFrame)
@@ -772,6 +1100,9 @@ task.spawn(function()
             end
         else
             CurrentSprout = nil
+            ActiveField = nil
+            IsAtActiveField = false
+            StopFieldWalkMode()
             AttemptedTokens = {}
 
             local missingTime = os.clock() - LastSproutTime
