@@ -92,58 +92,118 @@ Button.Font = Enum.Font.GothamBold
 Button.Parent = Frame
 
 
+
 --==================================================
--- MINIMIZE / RESTORE GUI
+-- MINIMIZE 
 --==================================================
 
-local MinimizeButton = Instance.new("TextButton")
-MinimizeButton.Name = "MinimizeButton"
-MinimizeButton.Size = UDim2.fromOffset(30, 28)
-MinimizeButton.Position = UDim2.new(1, -35, 0, 5)
-MinimizeButton.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
-MinimizeButton.Text = "-"
-MinimizeButton.TextColor3 = Color3.new(1, 1, 1)
-MinimizeButton.TextSize = 22
-MinimizeButton.Font = Enum.Font.GothamBold
-MinimizeButton.Parent = Frame
-
-local MinCorner = Instance.new("UICorner")
-MinCorner.CornerRadius = UDim.new(0, 6)
-MinCorner.Parent = MinimizeButton
+local UserInputService =
+    game:GetService("UserInputService")
 
 local Minimized = false
+local Dragging = false
+local DragInput = nil
+local DragStart = nil
+local StartPosition = nil
 
+-- Minimize button
+MinimizeButton.Size = UDim2.fromOffset(30, 28)
+MinimizeButton.Position = UDim2.new(1, -35, 0, 5)
+MinimizeButton.Text = "-"
+
+-- Drag area: left 1/4 of GUI
+local DragArea = Instance.new("TextButton")
+DragArea.Name = "MiniDragArea"
+DragArea.Size = UDim2.new(0.25, 0, 1, 0)
+DragArea.Position = UDim2.new(0, 0, 0, 0)
+DragArea.BackgroundTransparency = 1
+DragArea.Text = "⋮"
+DragArea.TextColor3 = Color3.fromRGB(140, 180, 220)
+DragArea.TextSize = 23
+DragArea.Font = Enum.Font.GothamBold
+DragArea.AutoButtonColor = false
+DragArea.Visible = false
+DragArea.ZIndex = 5
+DragArea.Parent = Frame
+
+MinimizeButton.ZIndex = 6
+
+-- Minimize / Restore
 MinimizeButton.MouseButton1Click:Connect(function()
 
     Minimized = not Minimized
 
     if Minimized then
 
-        -- Minimize
         Frame.Size = UDim2.fromOffset(250, 38)
 
         Status.Visible = false
         Button.Visible = false
 
+        DragArea.Visible = true
         MinimizeButton.Text = "+"
 
     else
 
-        -- Restore
         Frame.Size = UDim2.fromOffset(250, 145)
 
         Status.Visible = true
         Button.Visible = true
 
+        DragArea.Visible = false
         MinimizeButton.Text = "-"
+
     end
 end)
 
+-- Start dragging
+DragArea.InputBegan:Connect(function(input)
 
-local function SetStatus(value)
-    State = value
-    Status.Text = "Status: " .. value
-end
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+
+        Dragging = true
+        DragStart = input.Position
+        StartPosition = Frame.Position
+
+        if input.UserInputType == Enum.UserInputType.Touch then
+            DragInput = input
+        end
+    end
+end)
+
+-- Update GUI position
+UserInputService.InputChanged:Connect(function(input)
+
+    if not Dragging then
+        return
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input == DragInput then
+
+        local Delta = input.Position - DragStart
+
+        Frame.Position = UDim2.new(
+            StartPosition.X.Scale,
+            StartPosition.X.Offset + Delta.X,
+            StartPosition.Y.Scale,
+            StartPosition.Y.Offset + Delta.Y
+        )
+    end
+end)
+
+-- Stop dragging
+UserInputService.InputEnded:Connect(function(input)
+
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input == DragInput then
+
+        Dragging = false
+        DragInput = nil
+    end
+end)
+
 
 --==================================================
 -- CHARACTER
