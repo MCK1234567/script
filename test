@@ -1,104 +1,18 @@
+DragArea.BackgroundColor3 = Color3.fromRGB(48, 58, 78)
+DragArea.BackgroundTransparency = 0.08
+DragArea.Text = "\226\139\174" -- vertical grip glyph
+DragArea.TextColor3 = Color3.fromRGB(190, 205, 225)
+DragArea.TextSize = 21
+DragArea.Font = Enum.Font.GothamBold
+DragArea.AutoButtonColor = false
+DragArea.Visible = false
+DragArea.Active = true
+DragArea.ZIndex = 5
+DragArea.Parent = Frame
 
---==================================================
--- BSS AUTO SPROUT HUNTER V2.1
--- Delta Executor
--- Sprout Detection + Tween Movement + Server Hop
---==================================================
-
-local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
-local TweenService = game:GetService("TweenService")
-local TeleportService = game:GetService("TeleportService")
-local HttpService = game:GetService("HttpService")
-
-local Player = Players.LocalPlayer
-local PlaceId = game.PlaceId
-local CurrentJobId = game.JobId
-
--- CONFIG
-local Config = {
-    Enabled = false,
-
-    Speed = 60,
-    Height = 5,
-    ArrivalDistance = 8,
-
-    SearchInterval = 2,
-    HopAfter = 25,
-    HopCooldown = 60,
-    MaxPages = 5,
-}
-
--- STATE
-local State = "Idle"
-local LastSproutTime = os.clock()
-local LastHopTime = 0
-
-local CurrentSprout = nil
-local ActiveTween = nil
-local IsTeleporting = false
-
-local VisitedServers = {
-    [CurrentJobId] = true
-}
-
---==================================================
--- GUI
---==================================================
-
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "BSS_SproutHunter"
-Gui.ResetOnSpawn = false
-
-Gui.Parent = Player:WaitForChild("PlayerGui")
-
-local Frame = Instance.new("Frame")
-Frame.Size = UDim2.fromOffset(250, 145)
-Frame.Position = UDim2.new(0.5, -125, 0.5, -72)
-Frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
-Frame.BorderSizePixel = 0
-Frame.Parent = Gui
-
-local Corner = Instance.new("UICorner")
-Corner.CornerRadius = UDim.new(0, 10)
-Corner.Parent = Frame
-
-local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, 0, 0, 38)
-Title.BackgroundTransparency = 1
-Title.Text = "BSS SPROUT HUNTER"
-Title.TextColor3 = Color3.fromRGB(100, 220, 150)
-Title.TextSize = 16
-Title.Font = Enum.Font.GothamBold
-Title.Parent = Frame
-
-local Status = Instance.new("TextLabel")
-Status.Position = UDim2.fromOffset(10, 43)
-Status.Size = UDim2.new(1, -20, 0, 30)
-Status.BackgroundTransparency = 1
-Status.Text = "Status: Idle"
-Status.TextColor3 = Color3.new(1, 1, 1)
-Status.TextSize = 12
-Status.Parent = Frame
-
-local Button = Instance.new("TextButton")
-Button.Position = UDim2.fromOffset(15, 88)
-Button.Size = UDim2.new(1, -30, 0, 40)
-Button.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
-Button.Text = "START"
-Button.TextColor3 = Color3.new(1, 1, 1)
-Button.TextSize = 15
-Button.Font = Enum.Font.GothamBold
-Button.Parent = Frame
-
-
-
---==================================================
--- MINIMIZE 
---==================================================
-
-local UserInputService =
-    game:GetService("UserInputService")
+local DragCorner = Instance.new("UICorner")
+DragCorner.CornerRadius = UDim.new(0, 8)
+DragCorner.Parent = DragArea
 
 local Minimized = false
 local Dragging = false
@@ -106,518 +20,154 @@ local DragInput = nil
 local DragStart = nil
 local StartPosition = nil
 
--- Minimize button
-MinimizeButton.Size = UDim2.fromOffset(30, 28)
-MinimizeButton.Position = UDim2.new(1, -35, 0, 5)
-MinimizeButton.Text = "-"
+local function SetStatus(value)
+    State = value
+    Status.Text = "Status: " .. value
+end
 
--- Drag area: left 1/4 of GUI
-local DragArea = Instance.new("TextButton")
-DragArea.Name = "MiniDragArea"
-DragArea.Size = UDim2.new(0.25, 0, 1, 0)
-DragArea.Position = UDim2.new(0, 0, 0, 0)
-DragArea.BackgroundTransparency = 1
-DragArea.Text = "⋮"
-DragArea.TextColor3 = Color3.fromRGB(140, 180, 220)
-DragArea.TextSize = 23
-DragArea.Font = Enum.Font.GothamBold
-DragArea.AutoButtonColor = false
-DragArea.Visible = false
-DragArea.ZIndex = 5
-DragArea.Parent = Frame
-
-MinimizeButton.ZIndex = 6
-
--- Minimize / Restore
+-- Minimize / restore
 MinimizeButton.MouseButton1Click:Connect(function()
-
     Minimized = not Minimized
 
     if Minimized then
-
-        Frame.Size = UDim2.fromOffset(250, 38)
-
+        Frame.Size = UDim2.fromOffset(240, 38)
         Status.Visible = false
-        Button.Visible = false
-
+        Toggle.Visible = false
+        Title.Position = UDim2.new(0.25, 0, 0, 0)
+        Title.Size = UDim2.new(0.75, -40, 0, 35)
+        Title.Text = "SPROUT HUNTER"
         DragArea.Visible = true
         MinimizeButton.Text = "+"
-
     else
-
-        Frame.Size = UDim2.fromOffset(250, 145)
-
+        Frame.Size = UDim2.fromOffset(240, 145)
         Status.Visible = true
-        Button.Visible = true
-
+        Toggle.Visible = true
+        Title.Position = UDim2.fromOffset(0, 0)
+        Title.Size = UDim2.new(1, -40, 0, 35)
+        Title.Text = "BSS SPR0UT HUNTER"
         DragArea.Visible = false
         MinimizeButton.Text = "-"
-
     end
 end)
 
--- Start dragging
+-- Begin drag with mouse or touch.
 DragArea.InputBegan:Connect(function(input)
+    local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+    local isTouch = input.UserInputType == Enum.UserInputType.Touch
 
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-
-        Dragging = true
-        DragStart = input.Position
-        StartPosition = Frame.Position
-
-        if input.UserInputType == Enum.UserInputType.Touch then
-            DragInput = input
-        end
-    end
-end)
-
--- Update GUI position
-UserInputService.InputChanged:Connect(function(input)
-
-    if not Dragging then
+    if not Minimized or (not isMouse and not isTouch) then
         return
     end
 
+    Dragging = true
+    DragStart = input.Position
+    StartPosition = Frame.Position
+
+    if isTouch then
+        DragInput = input
+    end
+
+    input.Changed:Connect(function()
+        if input.UserInputState == Enum.UserInputState.End then
+            Dragging = false
+            DragInput = nil
+        end
+    end)
+end)
+
+DragArea.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input == DragInput then
+        or input.UserInputType == Enum.UserInputType.Touch then
+        DragInput = input
+    end
+end)
 
-        local Delta = input.Position - DragStart
+UserInputService.InputChanged:Connect(function(input)
+    if not Dragging or not Minimized then
+        return
+    end
 
+    local isMouseMove = input.UserInputType == Enum.UserInputType.MouseMovement
+    local isTrackedTouch = DragInput ~= nil and input == DragInput
+
+    if isMouseMove or isTrackedTouch then
+        local delta = input.Position - DragStart
         Frame.Position = UDim2.new(
             StartPosition.X.Scale,
-            StartPosition.X.Offset + Delta.X,
+            StartPosition.X.Offset + delta.X,
             StartPosition.Y.Scale,
-            StartPosition.Y.Offset + Delta.Y
+            StartPosition.Y.Offset + delta.Y
         )
     end
 end)
 
--- Stop dragging
 UserInputService.InputEnded:Connect(function(input)
-
     if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input == DragInput then
-
+        or (DragInput ~= nil and input == DragInput) then
         Dragging = false
         DragInput = nil
     end
 end)
 
-
---==================================================
--- CHARACTER
---==================================================
-
-local function GetRoot()
-    local Character = Player.Character
-
-    if not Character then
+-- Sprout detector
+local function FindSprout()
+    local sproutsFolder = Workspace:FindFirstChild("Sprouts")
+    if not sproutsFolder then
         return nil
     end
 
-    return Character:FindFirstChild("HumanoidRootPart")
-end
+    for _, sprout in ipairs(sproutsFolder:GetChildren()) do
+        if sprout.Name == "Sprout" then
+            if sprout:IsA("BasePart") then
+                return sprout
+            end
 
---==================================================
--- SPROUT DETECTION
--- Workspace.Sprouts.Sprout
---==================================================
+            if sprout:IsA("Model") then
+                return sprout.PrimaryPart
+                    or sprout:FindFirstChildWhichIsA("BasePart", true)
+            end
 
-local function GetObjectCFrame(obj)
-
-    if obj:IsA("BasePart") then
-        return obj.CFrame
-    end
-
-    if obj:IsA("Model") then
-        return obj:GetPivot()
-    end
-
-    local Part = obj:FindFirstChildWhichIsA(
-        "BasePart", true
-    )
-
-    if Part then
-        return Part.CFrame
+            return sprout:FindFirstChildWhichIsA("BasePart", true)
+        end
     end
 
     return nil
 end
 
-local function FindSprout()
-
-    local Folder = Workspace:FindFirstChild("Sprouts")
-
-    if not Folder then
-        return nil, nil
-    end
-
-    local Root = GetRoot()
-
-    local BestSprout = nil
-    local BestCFrame = nil
-    local BestDistance = math.huge
-
-    for _, Object in ipairs(Folder:GetChildren()) do
-
-        if Object.Name == "Sprout" then
-
-            local TargetCFrame = GetObjectCFrame(Object)
-
-            if TargetCFrame then
-
-                local Distance = 0
-
-                if Root then
-                    Distance = (
-                        Root.Position - TargetCFrame.Position
-                    ).Magnitude
-                end
-
-                if Distance < BestDistance then
-                    BestDistance = Distance
-                    BestSprout = Object
-                    BestCFrame = TargetCFrame
-                end
-            end
-        end
-    end
-
-    return BestSprout, BestCFrame
-end
-
---==================================================
--- TWEEN MOVEMENT
---==================================================
-
-local function CancelTween()
-
-    if ActiveTween then
-        ActiveTween:Cancel()
-        ActiveTween = nil
-    end
-end
-
-local function TweenTo(TargetObject, TargetCFrame)
-
-    if not Config.Enabled then
-        return false
-    end
-
-    local Root = GetRoot()
-
-    if not Root or not TargetObject then
-        return false
-    end
-
-    CancelTween()
-
-    local Destination =
-        TargetCFrame + Vector3.new(0, Config.Height, 0)
-
-    local Distance = (
-        Root.Position - Destination.Position
-    ).Magnitude
-
-    local Duration = math.max(
-        Distance / Config.Speed,
-        0.15
-    )
-
-    local Info = TweenInfo.new(
-        Duration,
-        Enum.EasingStyle.Linear,
-        Enum.EasingDirection.Out
-    )
-
-    local Tween = TweenService:Create(
-        Root,
-        Info,
-        {
-            CFrame = Destination
-        }
-    )
-
-    ActiveTween = Tween
-
-    local PlaybackResult
-
-    local Connection = Tween.Completed:Connect(
-        function(Result)
-            PlaybackResult = Result
-        end
-    )
-
-    Tween:Play()
-
-    while Tween.PlaybackState == Enum.PlaybackState.Playing do
-
-        if not Config.Enabled then
-            Tween:Cancel()
-            break
-        end
-
-        if not TargetObject:IsDescendantOf(Workspace) then
-            Tween:Cancel()
-            break
-        end
-
-        task.wait(0.1)
-    end
-
-    Connection:Disconnect()
-
-    if ActiveTween == Tween then
-        ActiveTween = nil
-    end
-
-    return PlaybackResult == Enum.PlaybackState.Completed
-end
-
---==================================================
--- SERVER HOP
---==================================================
-
-local ApiUrl = string.format(
-    "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
-    PlaceId
-)
-
-local function GetServers(Cursor)
-
-    local Url = ApiUrl
-
-    if Cursor then
-        Url = Url .. "&cursor=" ..
-            HttpService:UrlEncode(Cursor)
-    end
-
-    local Success, Raw = pcall(function()
-        return game:HttpGet(Url)
-    end)
-
-    if not Success then
-        warn("[SproutHunter] HTTP Error:", Raw)
-        return nil
-    end
-
-    local DecodeSuccess, Response = pcall(function()
-        return HttpService:JSONDecode(Raw)
-    end)
-
-    if not DecodeSuccess then
-        warn("[SproutHunter] JSON Error:", Response)
-        return nil
-    end
-
-    return Response
-end
-
-local function FindPublicServer()
-
-    local Cursor = nil
-    local BestServer = nil
-
-    for Page = 1, Config.MaxPages do
-
-        local Response = GetServers(Cursor)
-
-        if not Response or not Response.data then
-            break
-        end
-
-        for _, Server in ipairs(Response.data) do
-
-            local Valid =
-                Server.id
-                and Server.id ~= CurrentJobId
-                and not VisitedServers[Server.id]
-                and type(Server.playing) == "number"
-                and type(Server.maxPlayers) == "number"
-                and Server.playing < Server.maxPlayers
-
-            if Valid then
-
-                if not BestServer
-                    or Server.playing < BestServer.playing then
-
-                    BestServer = Server
-                end
-            end
-        end
-
-        Cursor = Response.nextPageCursor
-
-        if BestServer or not Cursor then
-            break
-        end
-
-        task.wait(0.3)
-    end
-
-    return BestServer
-end
-
-local function ServerHop()
-
-    if IsTeleporting then
-        return
-    end
-
-    if os.clock() - LastHopTime < Config.HopCooldown then
-        return
-    end
-
-    LastHopTime = os.clock()
-
-    SetStatus("Searching Public Server")
-
-    local TargetServer = FindPublicServer()
-
-    if not TargetServer then
-        SetStatus("No Available Server")
-        return
-    end
-
-    VisitedServers[TargetServer.id] = true
-
-    SetStatus(
-        "Joining: " ..
-        TargetServer.playing ..
-        "/" ..
-        TargetServer.maxPlayers
-    )
-
-    IsTeleporting = true
-
-    local Success, Error = pcall(function()
-
-        TeleportService:TeleportToPlaceInstance(
-            PlaceId,
-            TargetServer.id,
-            Player
-        )
-
-    end)
-
-    if not Success then
-
-        IsTeleporting = false
-
-        SetStatus("Teleport Failed")
-
-        warn("[SproutHunter]", Error)
-    end
-end
-
-TeleportService.TeleportInitFailed:Connect(
-    function(FailedPlayer, Result)
-
-        if FailedPlayer == Player then
-
-            IsTeleporting = false
-
-            SetStatus(
-                "Teleport Failed: " .. tostring(Result)
-            )
-        end
-    end
-)
-
---==================================================
--- START / STOP
---==================================================
-
-Button.MouseButton1Click:Connect(function()
-
+-- Start / Stop
+Toggle.MouseButton1Click:Connect(function()
     Config.Enabled = not Config.Enabled
 
     if Config.Enabled then
-
-        LastSproutTime = os.clock()
-        CurrentSprout = nil
-
-        Button.Text = "STOP"
-        Button.BackgroundColor3 =
-            Color3.fromRGB(190, 60, 60)
-
-        SetStatus("Searching Sprout")
-
+        Toggle.Text = "STOP"
+        Toggle.BackgroundColor3 = Color3.fromRGB(190, 60, 60)
+        SetStatus("Searching")
     else
-
-        CancelTween()
-
-        Button.Text = "START"
-        Button.BackgroundColor3 =
-            Color3.fromRGB(40, 160, 90)
-
+        Toggle.Text = "START"
+        Toggle.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
         SetStatus("Stopped")
     end
 end)
 
---==================================================
--- MAIN LOOP
---==================================================
-
-task.spawn(function()
-
-    while Gui.Parent do
-
+-- Main loop
+ task.spawn(function()
+    while ScreenGui.Parent do
         task.wait(Config.SearchInterval)
 
-        if not Config.Enabled or IsTeleporting then
+        if not Config.Enabled then
             continue
         end
 
-        local Sprout, TargetCFrame = FindSprout()
+        CurrentSprout = FindSprout()
 
-        if Sprout and TargetCFrame then
-
-            LastSproutTime = os.clock()
-            CurrentSprout = Sprout
-
-            local Root = GetRoot()
-
-            if Root then
-
-                local Distance = (
-                    Root.Position - TargetCFrame.Position
-                ).Magnitude
-
-                if Distance > Config.ArrivalDistance then
-
-                    SetStatus("Moving to Sprout")
-
-                    TweenTo(Sprout, TargetCFrame)
-
-                else
-
-                    SetStatus("Sprout Found - Nearby")
-                end
-            end
-
+        if CurrentSprout then
+            SetStatus("Found Sprout")
+            -- Farm logic has not been implemented in this source version.
         else
-
-            CurrentSprout = nil
-
-            local MissingTime =
-                os.clock() - LastSproutTime
-
-            if MissingTime >= Config.HopAfter then
-
-                task.spawn(ServerHop)
-
-            else
-
-                SetStatus(
-                    "Searching: " ..
-                    math.floor(MissingTime) ..
-                    "s"
-                )
-            end
+            SetStatus("No Sprout Found")
+            -- Server discovery and hopping have not been implemented in this source version.
         end
     end
 end)
 
-print("[BSS] Auto Sprout Hunter V2.1 Loaded")
+print("[BSS] Sprout Hunter v1.1 Loaded")
