@@ -37,12 +37,12 @@ local Config = {
     TokenRadius = 85,
 
     SearchInterval = 1.5,
-    HopAfter = 25,
-    HopCooldown = 60,
+    HopAfter = 15,
+    HopCooldown = 30,
     MaxPages = 5,
     MaxHives = 6,
-    ClaimTimeout = 6,
-    ClaimRetryDelay = 12,
+    ClaimTimeout = 3,
+    ClaimRetryDelay = 6,
 }
 
 --==================================================
@@ -94,3 +94,694 @@ Title.Size = UDim2.new(1, -60, 0, 38)
 Title.BackgroundTransparency = 1
 Title.Text = "BSS SPROUT HUNTER"
 Title.TextColor3 = Color3.fromRGB(100, 220, 150)
+Title.TextSize = 15
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Center
+Title.ZIndex = 2
+Title.Parent = Frame
+
+local Status = Instance.new("TextLabel")
+Status.Name = "Status"
+Status.Position = UDim2.fromOffset(10, 43)
+Status.Size = UDim2.new(1, -20, 0, 30)
+Status.BackgroundTransparency = 1
+Status.Text = "Status: Idle"
+Status.TextColor3 = Color3.new(1, 1, 1)
+Status.TextSize = 12
+Status.Font = Enum.Font.Gotham
+Status.TextWrapped = true
+Status.Parent = Frame
+
+local Button = Instance.new("TextButton")
+Button.Name = "StartStop"
+Button.Position = UDim2.fromOffset(15, 88)
+Button.Size = UDim2.new(1, -30, 0, 40)
+Button.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
+Button.Text = "START"
+Button.TextColor3 = Color3.new(1, 1, 1)
+Button.TextSize = 15
+Button.Font = Enum.Font.GothamBold
+Button.Parent = Frame
+
+local ButtonCorner = Instance.new("UICorner")
+ButtonCorner.CornerRadius = UDim.new(0, 8)
+ButtonCorner.Parent = Button
+
+-- The original GitHub version referenced MinimizeButton without creating it.
+local MinimizeButton = Instance.new("TextButton")
+MinimizeButton.Name = "MinimizeButton"
+MinimizeButton.Size = UDim2.fromOffset(30, 28)
+MinimizeButton.Position = UDim2.new(1, -35, 0, 5)
+MinimizeButton.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
+MinimizeButton.Text = "-"
+MinimizeButton.TextColor3 = Color3.new(1, 1, 1)
+MinimizeButton.TextSize = 21
+MinimizeButton.Font = Enum.Font.GothamBold
+MinimizeButton.ZIndex = 6
+MinimizeButton.Parent = Frame
+
+local MinimizeCorner = Instance.new("UICorner")
+MinimizeCorner.CornerRadius = UDim.new(0, 6)
+MinimizeCorner.Parent = MinimizeButton
+
+-- Drag area: exactly the left quarter of the minimized GUI.
+local DragArea = Instance.new("TextButton")
+DragArea.Name = "MiniDragArea"
+DragArea.Size = UDim2.new(0.25, 0, 1, 0)
+DragArea.Position = UDim2.new(0, 0, 0, 0)
+DragArea.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
+DragArea.BackgroundTransparency = 0.18
+DragArea.Text = "\226\139\174"
+DragArea.TextColor3 = Color3.fromRGB(190, 210, 235)
+DragArea.TextSize = 21
+DragArea.Font = Enum.Font.GothamBold
+DragArea.AutoButtonColor = false
+DragArea.Visible = false
+DragArea.ZIndex = 5
+DragArea.Parent = Frame
+
+local DragCorner = Instance.new("UICorner")
+DragCorner.CornerRadius = UDim.new(0, 8)
+DragCorner.Parent = DragArea
+
+local Minimized = false
+local Dragging = false
+local DragInput = nil
+local DragStart = nil
+local StartPosition = nil
+
+local function SetStatus(value)
+    Status.Text = "Status: " .. tostring(value)
+end
+
+MinimizeButton.MouseButton1Click:Connect(function()
+    Minimized = not Minimized
+
+    if Minimized then
+        Frame.Size = UDim2.fromOffset(250, 38)
+        Status.Visible = false
+        Button.Visible = false
+        DragArea.Visible = true
+        MinimizeButton.Text = "+"
+    else
+        Frame.Size = UDim2.fromOffset(250, 145)
+        Status.Visible = true
+        Button.Visible = true
+        DragArea.Visible = false
+        MinimizeButton.Text = "-"
+    end
+end)
+
+DragArea.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        Dragging = true
+        DragStart = input.Position
+        StartPosition = Frame.Position
+        if input.UserInputType == Enum.UserInputType.Touch then
+            DragInput = input
+        end
+    end
+end)
+
+DragArea.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+        DragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not Dragging or not DragStart or not StartPosition then
+        return
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input == DragInput then
+        local delta = input.Position - DragStart
+        Frame.Position = UDim2.new(
+            StartPosition.X.Scale,
+            StartPosition.X.Offset + delta.X,
+            StartPosition.Y.Scale,
+            StartPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input == DragInput then
+        Dragging = false
+        DragInput = nil
+        DragStart = nil
+        StartPosition = nil
+    end
+end)
+
+--==================================================
+-- CHARACTER HELPERS
+--==================================================
+local function GetCharacterParts()
+    local character = Player.Character
+    if not character then
+        return nil, nil, nil
+    end
+
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local root = character:FindFirstChild("HumanoidRootPart")
+    return character, humanoid, root
+end
+
+local function GetRoot()
+    local _, _, root = GetCharacterParts()
+    return root
+end
+
+local function IsValidTarget(target)
+    if not target then
+        return false
+    end
+
+    local ok, result = pcall(function()
+        return target:IsDescendantOf(Workspace)
+    end)
+    return ok and result
+end
+
+--==================================================
+-- OBJECT POSITION HELPERS
+--==================================================
+local function GetObjectCFrame(object)
+    if not object then
+        return nil
+    end
+
+    if object:IsA("BasePart") then
+        return object.CFrame
+    end
+
+    if object:IsA("Model") then
+        return object:GetPivot()
+    end
+
+    local part = object:FindFirstChildWhichIsA("BasePart", true)
+    if part then
+        return part.CFrame
+    end
+
+    return nil
+end
+
+local function ValueToCFrame(value)
+    if typeof(value) == "CFrame" then
+        return value
+    elseif typeof(value) == "Vector3" then
+        return CFrame.new(value)
+    elseif typeof(value) == "Instance" and value:IsA("BasePart") then
+        return value.CFrame
+    end
+    return nil
+end
+
+--==================================================
+-- SPROUT DETECTION
+-- Expected structure: Workspace.Sprouts.Sprout
+--==================================================
+local function FindSprout()
+    local folder = Workspace:FindFirstChild("Sprouts")
+    if not folder then
+        return nil, nil
+    end
+
+    local root = GetRoot()
+    local bestSprout = nil
+    local bestCFrame = nil
+    local bestDistance = math.huge
+
+    for _, object in ipairs(folder:GetChildren()) do
+        if object.Name == "Sprout" then
+            local targetCFrame = GetObjectCFrame(object)
+            if targetCFrame then
+                local distance = 0
+                if root then
+                    distance = (root.Position - targetCFrame.Position).Magnitude
+                end
+
+                if distance < bestDistance then
+                    bestDistance = distance
+                    bestSprout = object
+                    bestCFrame = targetCFrame
+                end
+            end
+        end
+    end
+
+    return bestSprout, bestCFrame
+end
+
+--==================================================
+-- TWEEN MOVEMENT
+--==================================================
+local function CancelTween()
+    if ActiveTween then
+        pcall(function()
+            ActiveTween:Cancel()
+        end)
+        ActiveTween = nil
+    end
+end
+
+local function TweenTo(targetObject, targetCFrame, heightOffset)
+    if not Config.Enabled then
+        return false
+    end
+
+    local root = GetRoot()
+    if not root or not targetObject or not targetCFrame then
+        return false
+    end
+
+    CancelTween()
+
+    local offset = heightOffset
+    if offset == nil then
+        offset = Config.SproutHeight
+    end
+
+    local destination = targetCFrame + Vector3.new(0, offset, 0)
+    local distance = (root.Position - destination.Position).Magnitude
+    local duration = math.max(distance / math.max(Config.Speed, 1), 0.15)
+
+    local tween = TweenService:Create(
+        root,
+        TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
+        {CFrame = destination}
+    )
+
+    ActiveTween = tween
+    local playbackResult = nil
+    local connection = tween.Completed:Connect(function(result)
+        playbackResult = result
+    end)
+
+    tween:Play()
+
+    while tween.PlaybackState == Enum.PlaybackState.Playing do
+        if not Config.Enabled or not IsValidTarget(targetObject) then
+            tween:Cancel()
+            break
+        end
+        task.wait(0.1)
+    end
+
+    connection:Disconnect()
+    if ActiveTween == tween then
+        ActiveTween = nil
+    end
+
+    return playbackResult == Enum.PlaybackState.Completed
+end
+
+--==================================================
+-- HIVE CLAIM
+-- Expected structure: Workspace.Honeycombs with up to 6 children.
+-- Each hive should expose Owner, HiveID and SpawnPos.
+--==================================================
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Events = ReplicatedStorage:FindFirstChild("Events")
+local ClaimHiveRemote = Events and Events:FindFirstChild("ClaimHive")
+
+local function PlayerAlreadyOwnsHive()
+    local playerHive = Player:FindFirstChild("Honeycomb")
+    if playerHive and playerHive.Value ~= nil then
+        return true
+    end
+
+    local hivesFolder = Workspace:FindFirstChild("Honeycombs")
+    if not hivesFolder then
+        return false
+    end
+
+    for _, hive in ipairs(hivesFolder:GetChildren()) do
+        local owner = hive:FindFirstChild("Owner")
+        if owner and owner.Value ~= nil then
+            if owner.Value == Player or tostring(owner.Value) == Player.Name then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local function ClaimEmptyHive()
+    if not Config.Enabled or IsClaimingHive then
+        return false
+    end
+
+    if PlayerAlreadyOwnsHive() then
+        return true
+    end
+
+    if os.clock() - LastClaimAttempt < Config.ClaimRetryDelay then
+        return false
+    end
+
+    LastClaimAttempt = os.clock()
+    IsClaimingHive = true
+
+    local hivesFolder = Workspace:FindFirstChild("Honeycombs")
+    if not hivesFolder then
+        SetStatus("Honeycombs folder not found")
+        IsClaimingHive = false
+        return false
+    end
+
+    if not ClaimHiveRemote or not ClaimHiveRemote:IsA("RemoteEvent") then
+        SetStatus("ClaimHive RemoteEvent not found")
+        IsClaimingHive = false
+        return false
+    end
+
+    local hives = hivesFolder:GetChildren()
+    table.sort(hives, function(a, b)
+        local idA = a:FindFirstChild("HiveID")
+        local idB = b:FindFirstChild("HiveID")
+        local valueA = idA and tonumber(idA.Value) or math.huge
+        local valueB = idB and tonumber(idB.Value) or math.huge
+        return valueA < valueB
+    end)
+
+    local checked = 0
+    for _, hive in ipairs(hives) do
+        if checked >= Config.MaxHives or not Config.Enabled then
+            break
+        end
+        checked = checked + 1
+
+        local owner = hive:FindFirstChild("Owner")
+        local hiveId = hive:FindFirstChild("HiveID")
+        local spawnPos = hive:FindFirstChild("SpawnPos")
+
+        if owner and hiveId and spawnPos and owner.Value == nil then
+            local spawnCFrame = ValueToCFrame(spawnPos.Value)
+            if spawnCFrame then
+                SetStatus("Empty Hive " .. tostring(hiveId.Value) .. " - Moving")
+
+                local arrived = TweenTo(hive, spawnCFrame, 3)
+                if arrived and Config.Enabled and owner.Value == nil then
+                    SetStatus("Claiming Hive " .. tostring(hiveId.Value))
+
+                    local fireOk, fireError = pcall(function()
+                        ClaimHiveRemote:FireServer(hiveId.Value)
+                    end)
+
+                    if not fireOk then
+                        warn("[SproutHunter] ClaimHive failed:", fireError)
+                    else
+                        local started = os.clock()
+                        repeat
+                            task.wait(0.2)
+                            local playerHive = Player:FindFirstChild("Honeycomb")
+                            local ownsThisHive = owner.Value == Player
+                                or tostring(owner.Value) == Player.Name
+                                or (playerHive and playerHive.Value == hive)
+
+                            if ownsThisHive then
+                                SetStatus("Claimed Hive " .. tostring(hiveId.Value))
+                                IsClaimingHive = false
+                                return true
+                            end
+                        until os.clock() - started >= Config.ClaimTimeout
+                            or not Config.Enabled
+
+                        if PlayerAlreadyOwnsHive() then
+                            SetStatus("Hive claimed")
+                            IsClaimingHive = false
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if Config.Enabled and not PlayerAlreadyOwnsHive() then
+        SetStatus("No claim confirmed - checking again later")
+    end
+
+    IsClaimingHive = false
+    return PlayerAlreadyOwnsHive()
+end
+
+--==================================================
+-- SPROUT TOKEN COLLECTION (best effort)
+-- Looks for BaseParts in Workspace.Collectibles near the Sprout.
+--==================================================
+local function FindNearbyCollectible(sproutPosition)
+    local folder = Workspace:FindFirstChild("Collectibles")
+    local root = GetRoot()
+    if not folder or not root then
+        return nil, nil
+    end
+
+    local bestToken = nil
+    local bestCFrame = nil
+    local bestDistance = math.huge
+
+    for _, object in ipairs(folder:GetChildren()) do
+        if not AttemptedTokens[object] then
+            local tokenCFrame = GetObjectCFrame(object)
+            if tokenCFrame then
+                local fromSprout = (tokenCFrame.Position - sproutPosition).Magnitude
+                local fromPlayer = (tokenCFrame.Position - root.Position).Magnitude
+
+                if fromSprout <= Config.TokenRadius and fromPlayer < bestDistance then
+                    bestDistance = fromPlayer
+                    bestToken = object
+                    bestCFrame = tokenCFrame
+                end
+            end
+        end
+    end
+
+    -- Remove stale token references.
+    for token in pairs(AttemptedTokens) do
+        if not token or not token.Parent then
+            AttemptedTokens[token] = nil
+        end
+    end
+
+    return bestToken, bestCFrame
+end
+
+local function FarmNearSprout(sprout, sproutCFrame)
+    if not Config.Enabled or not IsValidTarget(sprout) then
+        return
+    end
+
+    local token, tokenCFrame = FindNearbyCollectible(sproutCFrame.Position)
+    if token and tokenCFrame then
+        SetStatus("Collecting Sprout token")
+        local reached = TweenTo(token, tokenCFrame, Config.TokenHeight)
+        if reached then
+            AttemptedTokens[token] = true
+            task.wait(0.25)
+        end
+    else
+        local root = GetRoot()
+        if root and (root.Position - sproutCFrame.Position).Magnitude > Config.ArrivalDistance then
+            SetStatus("Moving to Sprout")
+            TweenTo(sprout, sproutCFrame, Config.SproutHeight)
+        else
+            SetStatus("Sprout Found - Waiting for tokens")
+        end
+    end
+end
+
+--==================================================
+-- PUBLIC SERVER SEARCH / HOP
+-- Uses the public server list endpoint. Executor HTTP access
+-- and client teleport permissions may vary.
+--==================================================
+local ApiUrl = string.format(
+    "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
+    PlaceId
+)
+
+local function GetServers(cursor)
+    local url = ApiUrl
+    if cursor then
+        url = url .. "&cursor=" .. HttpService:UrlEncode(cursor)
+    end
+
+    local success, raw = pcall(function()
+        return game:HttpGet(url)
+    end)
+
+    if not success then
+        warn("[SproutHunter] HTTP request failed:", raw)
+        return nil
+    end
+
+    local decodeSuccess, response = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+
+    if not decodeSuccess then
+        warn("[SproutHunter] JSON decode failed:", response)
+        return nil
+    end
+
+    return response
+end
+
+local function FindPublicServer()
+    local cursor = nil
+    local bestServer = nil
+
+    for _ = 1, Config.MaxPages do
+        local response = GetServers(cursor)
+        if not response or type(response.data) ~= "table" then
+            break
+        end
+
+        for _, server in ipairs(response.data) do
+            local valid = server.id
+                and server.id ~= CurrentJobId
+                and not VisitedServers[server.id]
+                and type(server.playing) == "number"
+                and type(server.maxPlayers) == "number"
+                and server.playing < server.maxPlayers
+
+            if valid and (not bestServer or server.playing < bestServer.playing) then
+                bestServer = server
+            end
+        end
+
+        cursor = response.nextPageCursor
+        if bestServer or not cursor then
+            break
+        end
+        task.wait(0.25)
+    end
+
+    return bestServer
+end
+
+local function ServerHop()
+    if not Config.Enabled or IsTeleporting then
+        return
+    end
+
+    if os.clock() - LastHopTime < Config.HopCooldown then
+        SetStatus("Server hop cooldown")
+        return
+    end
+
+    LastHopTime = os.clock()
+    SetStatus("Searching public servers")
+
+    local targetServer = FindPublicServer()
+    if not targetServer then
+        SetStatus("No public server found / HTTP unavailable")
+        return
+    end
+
+    VisitedServers[targetServer.id] = true
+    SetStatus("Joining server " .. tostring(targetServer.playing)
+        .. "/" .. tostring(targetServer.maxPlayers))
+
+    IsTeleporting = true
+    local success, teleportError = pcall(function()
+        TeleportService:TeleportToPlaceInstance(
+            PlaceId,
+            targetServer.id,
+            Player
+        )
+    end)
+
+    if not success then
+        IsTeleporting = false
+        SetStatus("Teleport request failed")
+        warn("[SproutHunter] Teleport failed:", teleportError)
+    end
+end
+
+TeleportService.TeleportInitFailed:Connect(function(failedPlayer, result)
+    if failedPlayer == Player then
+        IsTeleporting = false
+        SetStatus("Teleport failed: " .. tostring(result))
+    end
+end)
+
+--==================================================
+-- START / STOP
+--==================================================
+Button.MouseButton1Click:Connect(function()
+    Config.Enabled = not Config.Enabled
+
+    if Config.Enabled then
+        LastSproutTime = os.clock()
+        CurrentSprout = nil
+        AttemptedTokens = {}
+
+        Button.Text = "STOP"
+        Button.BackgroundColor3 = Color3.fromRGB(190, 60, 60)
+        SetStatus("Searching Sprout")
+    else
+        CancelTween()
+        Button.Text = "START"
+        Button.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
+        SetStatus("Stopped")
+    end
+end)
+
+--==================================================
+-- MAIN LOOP
+--==================================================
+task.spawn(function()
+    while Gui.Parent do
+        task.wait(Config.SearchInterval)
+
+        if not Config.Enabled or IsTeleporting then
+            continue
+        end
+
+        local sprout, targetCFrame = FindSprout()
+
+        if sprout and targetCFrame then
+            LastSproutTime = os.clock()
+
+            if CurrentSprout ~= sprout then
+                CurrentSprout = sprout
+                AttemptedTokens = {}
+            end
+
+            -- Claim a hive first if the player does not own one.
+            if not PlayerAlreadyOwnsHive() then
+                ClaimEmptyHive()
+            end
+
+            if Config.Enabled and IsValidTarget(sprout) then
+                -- Refresh its position after a possible hive trip.
+                local refreshedCFrame = GetObjectCFrame(sprout)
+                if refreshedCFrame then
+                    FarmNearSprout(sprout, refreshedCFrame)
+                end
+            end
+        else
+            CurrentSprout = nil
+            AttemptedTokens = {}
+
+            local missingTime = os.clock() - LastSproutTime
+            if missingTime >= Config.HopAfter then
+                task.spawn(ServerHop)
+            else
+                SetStatus("Searching: " .. math.floor(missingTime) .. "s")
+            end
+        end
+    end
+end)
+
+print("[BSS] Auto Sprout Hunter Complete Loaded")
