@@ -1,0 +1,121 @@
+
+-- BSS AUTO SPROUT HUNTER
+-- Delta Executor
+-- Version 1.0
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local TeleportService = game:GetService("TeleportService")
+
+local Player = Players.LocalPlayer
+local PlaceId = game.PlaceId
+
+local Config = {
+    Enabled = false,
+    SearchInterval = 5,
+    HopDelay = 10,
+}
+
+local State = "Idle"
+local CurrentSprout = nil
+
+-- GUI
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SproutHunter"
+ScreenGui.ResetOnSpawn = false
+
+pcall(function()
+    ScreenGui.Parent = game:GetService("CoreGui")
+end)
+
+if not ScreenGui.Parent then
+    ScreenGui.Parent = Player.PlayerGui
+end
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.fromOffset(240, 145)
+Frame.Position = UDim2.new(0.5, -120, 0.5, -72)
+Frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+Frame.Parent = ScreenGui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 10)
+Corner.Parent = Frame
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 35)
+Title.BackgroundTransparency = 1
+Title.Text = "BSS SPR0UT HUNTER"
+Title.TextColor3 = Color3.new(1, 1, 1)
+Title.TextSize = 17
+Title.Parent = Frame
+
+local Status = Instance.new("TextLabel")
+Status.Position = UDim2.fromOffset(10, 45)
+Status.Size = UDim2.new(1, -20, 0, 25)
+Status.BackgroundTransparency = 1
+Status.Text = "Status: Idle"
+Status.TextColor3 = Color3.fromRGB(255, 220, 100)
+Status.TextSize = 13
+Status.Parent = Frame
+
+local Toggle = Instance.new("TextButton")
+Toggle.Position = UDim2.fromOffset(15, 85)
+Toggle.Size = UDim2.new(1, -30, 0, 40)
+Toggle.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
+Toggle.Text = "START"
+Toggle.TextColor3 = Color3.new(1, 1, 1)
+Toggle.TextSize = 15
+Toggle.Parent = Frame
+
+local function SetStatus(value)
+    State = value
+    Status.Text = "Status: " .. value
+end
+
+-- Sprout detector
+local function FindSprout()
+    -- TODO:
+    -- Cần xác định tên Instance Sprout
+    -- từ Explorer của BSS.
+    return nil
+end
+
+-- Start / Stop
+Toggle.MouseButton1Click:Connect(function()
+    Config.Enabled = not Config.Enabled
+
+    if Config.Enabled then
+        Toggle.Text = "STOP"
+        Toggle.BackgroundColor3 =
+            Color3.fromRGB(190, 60, 60)
+        SetStatus("Searching")
+    else
+        Toggle.Text = "START"
+        Toggle.BackgroundColor3 =
+            Color3.fromRGB(40, 160, 90)
+        SetStatus("Stopped")
+    end
+end)
+
+-- Main loop
+task.spawn(function()
+    while task.wait(Config.SearchInterval) do
+        if not Config.Enabled then
+            continue
+        end
+
+        CurrentSprout = FindSprout()
+
+        if CurrentSprout then
+            SetStatus("Found Sprout")
+            -- Farm logic will be added here.
+        else
+            SetStatus("No Sprout Found")
+            -- Server discovery and hopping
+            -- require supported server-list access.
+        end
+    end
+end)
+
+print("[BSS] Sprout Hunter Loaded")
