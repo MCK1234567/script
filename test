@@ -1,11 +1,11 @@
 --==================================================
--- CX MCK TIM SPROUT V2.7 - ALLOWED SPROUT TYPES ONLY
+-- CX MCK TIM SPROUT V2.8 - COLOR-BASED SPROUT DETECTION
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
 --   * Minimize / Restore
 --   * Drag the left 1/4 of the mini GUI (mouse + touch)
---   * Detect only allow-listed Sprout variants in Workspace.Sprouts
+--   * Detect allow-listed Sprout variants by text metadata or user-provided colors
 --   * Ignore all other Sprout variants and server-hop when none are found
 --   * Check up to 6 empty hives and claim one
 --   * Tween to Hive SpawnPos, then to Sprout
@@ -40,16 +40,16 @@ local CurrentJobId = game.JobId
 --==================================================
 local Config = {
     Enabled = false,
-    AutoStart = true,    -- automatically start when the script finishes loading
+    AutoStart = true, -- automatically start when the script finishes loading
 
-    Speed = 120,         -- travel speed while tweening to a hive / field
+    Speed = 60, -- travel speed while tweening to a hive / field
     FieldWalkSpeed = 50, -- normal Humanoid walking speed after reaching the field
     WalkToTimeout = 7,
     SproutHeight = 5,
     ArrivalDistance = 8,
-    TokenRadius = 85,          -- maximum horizontal X/Z distance from the Sprout
-    TokenVerticalRadius = 5,   -- maximum absolute Y difference from the Sprout; higher/lower tokens are rejected
-    TokenFieldPadding = 0,     -- strict field footprint; 0 means no expansion beyond the field edge
+    TokenRadius = 85, -- maximum horizontal X/Z distance from the Sprout
+    TokenVerticalRadius = 5, -- maximum absolute Y difference from the Sprout; higher/lower tokens are rejected
+    TokenFieldPadding = 0, -- strict field footprint; 0 means no expansion beyond the field edge
     ExcludeHoneyTokens = true, -- skip Honey / Honey Token collectibles, including labeled descendants
 
     -- Only farm these Sprout variants. Unknown / unlisted variants are ignored.
@@ -63,16 +63,24 @@ local Config = {
         ["Festive Sprout"] = true,
         ["Debug Sprout"] = true,
     },
+    -- Color-based fallback detection for generic Sprout instances.
+    -- ColorTolerance is normalized RGB distance (0 = exact, 1 = very different).
+    SproutColorDetection = true,
+    SproutColorTolerance = 0.14,
+    StickerRainbowMinHueBins = 3,
+    StickerRainbowHueBinCount = 12,
+    StickerRainbowHistorySeconds = 4,
+    StickerRainbowSampleInterval = 0.2,
 
     AutoRespawnWhenBagFull = true, -- reset the character when the pollen bag reaches capacity
-    BagFullThreshold = 1.0,        -- 1.0 = 100% full
-    BagFullRearmPercent = 0.90,    -- allow another reset only after pollen falls below 90%
-    BagFullRespawnTimeout = 15,    -- seconds to wait for the new character after reset
+    BagFullThreshold = 1.0, -- 1.0 = 100% full
+    BagFullRearmPercent = 0.90, -- allow another reset only after pollen falls below 90%
+    BagFullRespawnTimeout = 15, -- seconds to wait for the new character after reset
 
     -- Listed items are selected before ordinary collectibles.
     -- Matching uses the collectible Instance name, an ItemName/Name attribute,
     -- or a matching descendant name when the game exposes one.
-    PriorityTokenSpeed = 120,  -- tween speed for priority collectibles (studs/second)
+    PriorityTokenSpeed = 120, -- tween speed for priority collectibles (studs/second)
     PriorityTokenHeight = 1.5, -- hover offset above a priority collectible
     PriorityCollectibles = {
         ["Blue Extract"] = true,
@@ -108,12 +116,12 @@ local Config = {
     },
 
     SearchInterval = 0.1,
-    HopAfter = 15,
-    HopCooldown = 15,
+    HopAfter = 10,
+    HopCooldown = 10,
     MaxPages = 5,
     MaxHives = 6,
-    ClaimTimeout = 5,
-    ClaimRetryDelay = 5,
+    ClaimTimeout = 3,
+    ClaimRetryDelay = 6,
 
     -- Field actions
     FieldCenterHeight = 4,
@@ -138,7 +146,7 @@ local IsClaimingHive = false
 local IsRespawningForFullBag = false
 local BagFullLatched = false
 local AttemptedTokens = {}
-local VisitedServers = { [CurrentJobId] = true }
+local VisitedServers = {[CurrentJobId] = true}
 
 local ActiveField = nil
 local IsAtActiveField = false
@@ -457,14 +465,14 @@ end
 -- Unknown types are rejected so the script does not farm normal / Rare Sprouts.
 --==================================================
 local SproutTypeAliases = {
-    ["Epic Sprout"] = { "Epic Sprout", "Epic", "EpicSprout" },
-    ["Legendary Sprout"] = { "Legendary Sprout", "Legendary", "LegendarySprout" },
-    ["Supreme Sprout"] = { "Supreme Sprout", "Supreme", "SupremeSprout" },
-    ["Moon Sprout"] = { "Moon Sprout", "Moon", "MoonSprout" },
-    ["Gummy Sprout"] = { "Gummy Sprout", "Gummy", "GummySprout" },
-    ["Sticker Sprout"] = { "Sticker Sprout", "Sticker", "StickerSprout" },
-    ["Festive Sprout"] = { "Festive Sprout", "Festive", "FestiveSprout" },
-    ["Debug Sprout"] = { "Debug Sprout", "Debug", "DebugSprout" },
+    ["Epic Sprout"] = {"Epic Sprout", "Epic", "EpicSprout"},
+    ["Legendary Sprout"] = {"Legendary Sprout", "Legendary", "LegendarySprout"},
+    ["Supreme Sprout"] = {"Supreme Sprout", "Supreme", "SupremeSprout"},
+    ["Moon Sprout"] = {"Moon Sprout", "Moon", "MoonSprout"},
+    ["Gummy Sprout"] = {"Gummy Sprout", "Gummy", "GummySprout"},
+    ["Sticker Sprout"] = {"Sticker Sprout", "Sticker", "StickerSprout"},
+    ["Festive Sprout"] = {"Festive Sprout", "Festive", "FestiveSprout"},
+    ["Debug Sprout"] = {"Debug Sprout", "Debug", "DebugSprout"},
 }
 
 local SproutTypeOrder = {
@@ -495,7 +503,7 @@ local function NormalizeSproutText(value)
     local compactText = text:gsub("%s+", "")
 
     for _, canonicalName in ipairs(SproutTypeOrder) do
-        local aliases = SproutTypeAliases[canonicalName] or { canonicalName }
+        local aliases = SproutTypeAliases[canonicalName] or {canonicalName}
         for _, alias in ipairs(aliases) do
             local normalizedAlias = string.lower(alias)
             normalizedAlias = normalizedAlias:gsub("[^%w]+", " ")
@@ -512,6 +520,174 @@ local function NormalizeSproutText(value)
     end
 
     return nil
+end
+
+--==================================================
+-- COLOR-BASED SPROUT TYPE DETECTION
+-- Used when the Sprout is only named "Sprout" and does not expose
+-- a type through its name, attributes, StringValue, or TextLabel.
+--==================================================
+local SproutColorProfiles = {
+    ["Epic Sprout"] = Color3.fromRGB(255, 215, 0),       -- #FFD700, gold
+    ["Legendary Sprout"] = Color3.fromRGB(0, 206, 209),  -- #00CED1, teal/cyan
+    ["Supreme Sprout"] = Color3.fromRGB(57, 255, 20),    -- #39FF14, neon green
+    ["Moon Sprout"] = Color3.fromRGB(77, 166, 255),      -- #4DA6FF, blue
+    ["Gummy Sprout"] = Color3.fromRGB(255, 133, 213),    -- #FF85D5, pink
+    ["Festive Sprout"] = Color3.fromRGB(220, 40, 40),     -- #DC2828, red
+    ["Debug Sprout"] = Color3.fromRGB(25, 25, 25),       -- #191919, near black
+}
+
+local StickerHueHistory = setmetatable({}, {__mode = "k"})
+
+local function AddSproutColorSample(samples, value)
+    if typeof(value) == "Color3" then
+        table.insert(samples, value)
+    end
+end
+
+local function AddSproutColorSequenceSamples(samples, sequence)
+    if typeof(sequence) == "ColorSequence" then
+        for _, keypoint in ipairs(sequence.Keypoints) do
+            AddSproutColorSample(samples, keypoint.Value)
+        end
+    end
+end
+
+local function CollectSproutColors(object)
+    local samples = {}
+
+    local function sampleInstance(instance)
+        if instance:IsA("BasePart") then
+            AddSproutColorSample(samples, instance.Color)
+        elseif instance:IsA("Decal") or instance:IsA("Texture") then
+            AddSproutColorSample(samples, instance.Color3)
+        elseif instance:IsA("ParticleEmitter")
+            or instance:IsA("Beam")
+            or instance:IsA("Trail") then
+            AddSproutColorSequenceSamples(samples, instance.Color)
+        elseif instance:IsA("Highlight") then
+            AddSproutColorSample(samples, instance.FillColor)
+            AddSproutColorSample(samples, instance.OutlineColor)
+        end
+
+        -- Some games store display colors in Color3 attributes.
+        local ok, attributes = pcall(function()
+            return instance:GetAttributes()
+        end)
+        if ok and type(attributes) == "table" then
+            for _, value in pairs(attributes) do
+                AddSproutColorSample(samples, value)
+            end
+        end
+    end
+
+    sampleInstance(object)
+
+    local ok, descendants = pcall(function()
+        return object:GetDescendants()
+    end)
+    if ok and type(descendants) == "table" then
+        for _, descendant in ipairs(descendants) do
+            sampleInstance(descendant)
+        end
+    end
+
+    return samples
+end
+
+local function GetNormalizedColorDistance(a, b)
+    local dr = a.R - b.R
+    local dg = a.G - b.G
+    local db = a.B - b.B
+    return math.sqrt((dr * dr + dg * dg + db * db) / 3)
+end
+
+local function IsStickerSproutByRainbow(object, samples)
+    local now = os.clock()
+    local history = StickerHueHistory[object]
+
+    if not history then
+        history = {
+            bins = {},
+            lastSample = 0,
+        }
+        StickerHueHistory[object] = history
+    end
+
+    if now - history.lastSample >= Config.StickerRainbowSampleInterval then
+        for _, color in ipairs(samples) do
+            local hue, saturation, value = color:ToHSV()
+            -- Ignore white/gray/black parts; they do not establish rainbow color.
+            if saturation >= 0.45 and value >= 0.30 then
+                local bin = math.floor(hue * Config.StickerRainbowHueBinCount)
+                if bin >= Config.StickerRainbowHueBinCount then
+                    bin = Config.StickerRainbowHueBinCount - 1
+                end
+                history.bins[bin] = now
+            end
+        end
+        history.lastSample = now
+    end
+
+    local distinctBins = 0
+    for bin, seenAt in pairs(history.bins) do
+        if now - seenAt > Config.StickerRainbowHistorySeconds then
+            history.bins[bin] = nil
+        else
+            distinctBins = distinctBins + 1
+        end
+    end
+
+    return distinctBins >= Config.StickerRainbowMinHueBins
+end
+
+local function GetSproutTypeByColor(object)
+    if not Config.SproutColorDetection then
+        return nil
+    end
+
+    local samples = CollectSproutColors(object)
+    if #samples == 0 then
+        return nil
+    end
+
+    -- Sticker Sprout changes hue over time; accept several distinct vivid hues.
+    if Config.AllowedSproutTypes["Sticker Sprout"]
+        and IsStickerSproutByRainbow(object, samples) then
+        return "Sticker Sprout"
+    end
+
+    local bestType = nil
+    local bestDistance = math.huge
+    local bestMatchCount = 0
+
+    for sproutType, targetColor in pairs(SproutColorProfiles) do
+        if Config.AllowedSproutTypes[sproutType] then
+            local typeBestDistance = math.huge
+            local matchCount = 0
+
+            for _, sampleColor in ipairs(samples) do
+                local distance = GetNormalizedColorDistance(sampleColor, targetColor)
+                if distance < typeBestDistance then
+                    typeBestDistance = distance
+                end
+                if distance <= Config.SproutColorTolerance then
+                    matchCount = matchCount + 1
+                end
+            end
+
+            if matchCount > 0 then
+                if typeBestDistance < bestDistance
+                    or (typeBestDistance == bestDistance and matchCount > bestMatchCount) then
+                    bestType = sproutType
+                    bestDistance = typeBestDistance
+                    bestMatchCount = matchCount
+                end
+            end
+        end
+    end
+
+    return bestType
 end
 
 local function GetSproutType(object)
@@ -575,6 +751,12 @@ local function GetSproutType(object)
                 end
             end
         end
+    end
+
+    -- Fall back to the Sprout's actual BasePart / Color3 attribute colors.
+    detected = GetSproutTypeByColor(object)
+    if detected and Config.AllowedSproutTypes[detected] then
+        return detected
     end
 
     return nil
@@ -886,7 +1068,7 @@ local function TweenTo(targetObject, targetCFrame, heightOffset, speedOverride)
     local tween = TweenService:Create(
         root,
         TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-        { CFrame = destination }
+        {CFrame = destination}
     )
 
     ActiveTween = tween
@@ -1228,6 +1410,7 @@ task.spawn(function()
             and IsAtActiveField
             and ActiveField
             and IsValidTarget(ActiveField) then
+
             local root = GetRoot()
             if root and IsPositionInsideField(root.Position, ActiveField) then
                 local clickStarted = os.clock()
@@ -1459,6 +1642,7 @@ local function FindNearbyCollectible(sproutPosition)
         if (object:IsA("BasePart") or object:IsA("Model"))
             and not AttemptedTokens[object]
             and not IsHoneyToken(object) then
+
             local tokenCFrame = GetObjectCFrame(object)
             if tokenCFrame then
                 local tokenPosition = tokenCFrame.Position
@@ -1815,4 +1999,4 @@ task.spawn(function()
     end
 end)
 
-print("[Cx mck tìm sprout V2.7] Allowed Sprout Filter + AutoStart Enabled")
+print("[Cx mck tìm sprout V2.8] Color-based Sprout Detection + AutoStart Enabled")
