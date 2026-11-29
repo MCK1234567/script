@@ -108,12 +108,12 @@ local Config = {
     },
 
     SearchInterval = 0.1,
-    HopAfter = 5,
-    HopCooldown = 5,
+    HopAfter = 15,
+    HopCooldown = 15,
     MaxPages = 5,
     MaxHives = 6,
-    ClaimTimeout = 3,
-    ClaimRetryDelay = 6,
+    ClaimTimeout = 5,
+    ClaimRetryDelay = 5,
 
     -- Field actions
     FieldCenterHeight = 4,
