@@ -84,13 +84,13 @@ local SprinklerAttemptedFields = {}
 -- GUI
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-local OldGui = PlayerGui:FindFirstChild("BSS_SproutHunter")
+local OldGui = PlayerGui:FindFirstChild("MCK")
 if OldGui then
     OldGui:Destroy()
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "BSS_SproutHunter"
+Gui.Name = "MCK"
 Gui.ResetOnSpawn = false
 Gui.IgnoreGuiInset = false
 Gui.DisplayOrder = 50
