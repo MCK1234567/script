@@ -1,5 +1,5 @@
 --==================================================
--- BSS AUTO SPROUT HUNTER V1.6 - TOKENRADIUS + VERTICAL HEIGHT
+-- BSS AUTO SPROUT HUNTER V1.7 - AUTO START + TOKENRADIUS HEIGHT
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -36,16 +36,16 @@ local CurrentJobId = game.JobId
 --==================================================
 local Config = {
     Enabled = false,
-    AutoStart = true,
+    AutoStart = true, -- automatically start when the script finishes loading
 
-    Speed = 60,          -- travel speed while tweening to a hive / field
+    Speed = 60, -- travel speed while tweening to a hive / field
     FieldWalkSpeed = 50, -- normal Humanoid walking speed after reaching the field
     WalkToTimeout = 7,
     SproutHeight = 5,
     ArrivalDistance = 8,
-    TokenRadius = 85,        -- horizontal X/Z radius from the Sprout, in studs
+    TokenRadius = 85, -- horizontal X/Z radius from the Sprout, in studs
     TokenVerticalRadius = 5, -- maximum vertical Y difference from the Sprout, in studs
-    TokenFieldPadding = 0,   -- strict field footprint: tokens outside the field are ignored
+    TokenFieldPadding = 0, -- strict field footprint: tokens outside the field are ignored
 
     SearchInterval = 0.1,
     HopAfter = 5,
@@ -76,7 +76,7 @@ local SavedWalkSpeed = nil
 local IsTeleporting = false
 local IsClaimingHive = false
 local AttemptedTokens = {}
-local VisitedServers = { [CurrentJobId] = true }
+local VisitedServers = {[CurrentJobId] = true}
 
 local ActiveField = nil
 local IsAtActiveField = false
@@ -86,13 +86,18 @@ local SprinklerAttemptedFields = {}
 -- GUI
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-local OldGui = PlayerGui:FindFirstChild("BSS_SproutHunter")
+-- Remove previous versions to avoid duplicate GUIs
+local OldGui = PlayerGui:FindFirstChild("Cx mck tìm sprout")
 if OldGui then
     OldGui:Destroy()
 end
+local PreviousGui = PlayerGui:FindFirstChild("BSS_SproutHunter")
+if PreviousGui then
+    PreviousGui:Destroy()
+end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "BSS_SproutHunter"
+Gui.Name = "Cx mck tìm sprout"
 Gui.ResetOnSpawn = false
 Gui.IgnoreGuiInset = false
 Gui.DisplayOrder = 50
@@ -116,7 +121,7 @@ Title.Name = "Title"
 Title.Position = UDim2.fromOffset(18, 0)
 Title.Size = UDim2.new(1, -60, 0, 38)
 Title.BackgroundTransparency = 1
-Title.Text = "BSS SPROUT HUNTER"
+Title.Text = "Cx mck tìm sprout"
 Title.TextColor3 = Color3.fromRGB(100, 220, 150)
 Title.TextSize = 15
 Title.Font = Enum.Font.GothamBold
@@ -538,7 +543,7 @@ local function TweenTo(targetObject, targetCFrame, heightOffset)
     local tween = TweenService:Create(
         root,
         TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-        { CFrame = destination }
+        {CFrame = destination}
     )
 
     ActiveTween = tween
@@ -809,6 +814,7 @@ task.spawn(function()
             and IsAtActiveField
             and ActiveField
             and IsValidTarget(ActiveField) then
+
             local root = GetRoot()
             if root and IsPositionInsideField(root.Position, ActiveField) then
                 if ToolCollectRemote and ToolCollectRemote:IsA("RemoteEvent") then
@@ -876,6 +882,7 @@ local function FindNearbyCollectible(sproutPosition)
         -- Collectibles are expected to be token BaseParts or Models.
         if (object:IsA("BasePart") or object:IsA("Model"))
             and not AttemptedTokens[object] then
+
             local tokenCFrame = GetObjectCFrame(object)
             if tokenCFrame then
                 local tokenPosition = tokenCFrame.Position
@@ -1090,6 +1097,22 @@ Button.MouseButton1Click:Connect(function()
 end)
 
 --==================================================
+-- AUTO START
+--==================================================
+-- Start automatically after all functions, GUI controls, and event handlers
+-- have been initialized. The button remains available as STOP / START.
+if Config.AutoStart then
+    Config.Enabled = true
+    LastSproutTime = os.clock()
+    CurrentSprout = nil
+    AttemptedTokens = {}
+
+    Button.Text = "STOP"
+    Button.BackgroundColor3 = Color3.fromRGB(190, 60, 60)
+    SetStatus("Auto-starting - Searching Sprout")
+end
+
+--==================================================
 -- MAIN LOOP
 --==================================================
 task.spawn(function()
@@ -1160,4 +1183,4 @@ task.spawn(function()
     end
 end)
 
-print("[BSS] Auto Sprout Hunter V1.6 - TokenRadius Vertical Height Loaded")
+print("[Cx mck tìm sprout] AutoStart Enabled")
