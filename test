@@ -1,3 +1,131 @@
+-- BSS AUTO SPROUT HUNTER
+-- Delta Executor
+-- Version 1.1 - Minimize + 1/4-left drag area
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+
+local Player = Players.LocalPlayer
+
+local Config = {
+    Enabled = false,
+    SearchInterval = 5,
+    HopDelay = 10,
+}
+
+local State = "Idle"
+local CurrentSprout = nil
+
+-- GUI
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SproutHunter"
+ScreenGui.ResetOnSpawn = false
+
+-- Remove a previous copy of this GUI, if present.
+local function removeOldGui(parent)
+    if not parent then
+        return
+    end
+
+    local old = parent:FindFirstChild("SproutHunter")
+    if old then
+        old:Destroy()
+    end
+end
+
+local PlayerGui = Player:WaitForChild("PlayerGui")
+removeOldGui(PlayerGui)
+
+local coreGui
+pcall(function()
+    coreGui = game:GetService("CoreGui")
+end)
+if coreGui then
+    removeOldGui(coreGui)
+end
+
+local parentedToCoreGui = false
+if coreGui then
+    parentedToCoreGui = pcall(function()
+        ScreenGui.Parent = coreGui
+    end)
+end
+
+if not parentedToCoreGui then
+    ScreenGui.Parent = PlayerGui
+end
+
+local Frame = Instance.new("Frame")
+Frame.Name = "MainFrame"
+Frame.Size = UDim2.fromOffset(240, 145)
+Frame.Position = UDim2.new(0.5, -120, 0.5, -72)
+Frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+Frame.BorderSizePixel = 0
+Frame.Parent = ScreenGui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 10)
+Corner.Parent = Frame
+
+local Title = Instance.new("TextLabel")
+Title.Name = "Title"
+Title.Size = UDim2.new(1, -40, 0, 35)
+Title.Position = UDim2.fromOffset(0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "BSS SPR0UT HUNTER"
+Title.TextColor3 = Color3.new(1, 1, 1)
+Title.TextSize = 17
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Center
+Title.Parent = Frame
+
+local MinimizeButton = Instance.new("TextButton")
+MinimizeButton.Name = "MinimizeButton"
+MinimizeButton.Size = UDim2.fromOffset(30, 27)
+MinimizeButton.Position = UDim2.new(1, -35, 0, 4)
+MinimizeButton.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
+MinimizeButton.Text = "-"
+MinimizeButton.TextColor3 = Color3.new(1, 1, 1)
+MinimizeButton.TextSize = 21
+MinimizeButton.Font = Enum.Font.GothamBold
+MinimizeButton.ZIndex = 6
+MinimizeButton.Parent = Frame
+
+local MinimizeCorner = Instance.new("UICorner")
+MinimizeCorner.CornerRadius = UDim.new(0, 6)
+MinimizeCorner.Parent = MinimizeButton
+
+local Status = Instance.new("TextLabel")
+Status.Position = UDim2.fromOffset(10, 45)
+Status.Size = UDim2.new(1, -20, 0, 25)
+Status.BackgroundTransparency = 1
+Status.Text = "Status: Idle"
+Status.TextColor3 = Color3.fromRGB(255, 220, 100)
+Status.TextSize = 13
+Status.Font = Enum.Font.Gotham
+Status.Parent = Frame
+
+local Toggle = Instance.new("TextButton")
+Toggle.Position = UDim2.fromOffset(15, 85)
+Toggle.Size = UDim2.new(1, -30, 0, 40)
+Toggle.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
+Toggle.Text = "START"
+Toggle.TextColor3 = Color3.new(1, 1, 1)
+Toggle.TextSize = 15
+Toggle.Font = Enum.Font.GothamBold
+Toggle.Parent = Frame
+
+local ToggleCorner = Instance.new("UICorner")
+ToggleCorner.CornerRadius = UDim.new(0, 7)
+ToggleCorner.Parent = Toggle
+
+-- The drag handle occupies the left 25% of the minimized GUI.
+-- Press and hold this area, then move the mouse/finger to drag the GUI.
+local DragArea = Instance.new("TextButton")
+DragArea.Name = "MiniDragArea"
+DragArea.Size = UDim2.new(0.25, 0, 1, 0)
+DragArea.Position = UDim2.new(0, 0, 0, 0)
 DragArea.BackgroundColor3 = Color3.fromRGB(48, 58, 78)
 DragArea.BackgroundTransparency = 0.08
 DragArea.Text = "\226\139\174" -- vertical grip glyph
