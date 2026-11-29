@@ -36,6 +36,7 @@ local CurrentJobId = game.JobId
 --==================================================
 local Config = {
     Enabled = false,
+    AutoStart = true,
 
     Speed = 60,          -- travel speed while tweening to a hive / field
     FieldWalkSpeed = 50, -- normal Humanoid walking speed after reaching the field
