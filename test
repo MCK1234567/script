@@ -1,11 +1,11 @@
 --==================================================
--- CX MCK TIM SPROUT V2.8 - COLOR-BASED SPROUT DETECTION
+-- CX MCK TIM SPROUT V2.9 - COMMON + RARE SPROUT DETECTION
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
 --   * Minimize / Restore
 --   * Drag the left 1/4 of the mini GUI (mouse + touch)
---   * Detect allow-listed Sprout variants by text metadata or user-provided colors
+--   * Detect 10 allow-listed Sprout variants by text metadata or user-provided colors
 --   * Ignore all other Sprout variants and server-hop when none are found
 --   * Check up to 6 empty hives and claim one
 --   * Tween to Hive SpawnPos, then to Sprout
@@ -54,6 +54,8 @@ local Config = {
 
     -- Only farm these Sprout variants. Unknown / unlisted variants are ignored.
     AllowedSproutTypes = {
+        ["Common Sprout"] = true,
+        ["Rare Sprout"] = true,
         ["Epic Sprout"] = true,
         ["Legendary Sprout"] = true,
         ["Supreme Sprout"] = true,
@@ -462,9 +464,11 @@ end
 -- Expected container: Workspace.Sprouts
 -- A Sprout is accepted only when its type can be read from its name,
 -- attributes, StringValue, or a visible text descendant.
--- Unknown types are rejected so the script does not farm normal / Rare Sprouts.
+-- Unknown types are rejected; only the ten configured Sprout variants are farmed.
 --==================================================
 local SproutTypeAliases = {
+    ["Common Sprout"] = {"Common Sprout", "Common", "CommonSprout"},
+    ["Rare Sprout"] = {"Rare Sprout", "Rare", "RareSprout"},
     ["Epic Sprout"] = {"Epic Sprout", "Epic", "EpicSprout"},
     ["Legendary Sprout"] = {"Legendary Sprout", "Legendary", "LegendarySprout"},
     ["Supreme Sprout"] = {"Supreme Sprout", "Supreme", "SupremeSprout"},
@@ -477,6 +481,8 @@ local SproutTypeAliases = {
 
 local SproutTypeOrder = {
     "Legendary Sprout",
+    "Rare Sprout",
+    "Common Sprout",
     "Supreme Sprout",
     "Sticker Sprout",
     "Festive Sprout",
@@ -528,6 +534,8 @@ end
 -- a type through its name, attributes, StringValue, or TextLabel.
 --==================================================
 local SproutColorProfiles = {
+    ["Common Sprout"] = Color3.fromRGB(118, 198, 94),     -- #76C65E, light green
+    ["Rare Sprout"] = Color3.fromRGB(192, 192, 192),      -- #C0C0C0, silver
     ["Epic Sprout"] = Color3.fromRGB(255, 215, 0),       -- #FFD700, gold
     ["Legendary Sprout"] = Color3.fromRGB(0, 206, 209),  -- #00CED1, teal/cyan
     ["Supreme Sprout"] = Color3.fromRGB(57, 255, 20),    -- #39FF14, neon green
