@@ -37,12 +37,12 @@ local Config = {
     TokenRadius = 85,
 
     SearchInterval = 1.5,
-    HopAfter = 15,
-    HopCooldown = 30,
+    HopAfter = 25,
+    HopCooldown = 60,
     MaxPages = 5,
     MaxHives = 6,
-    ClaimTimeout = 3,
-    ClaimRetryDelay = 6,
+    ClaimTimeout = 6,
+    ClaimRetryDelay = 12,
 }
 
 --==================================================
@@ -56,19 +56,19 @@ local ActiveTween = nil
 local IsTeleporting = false
 local IsClaimingHive = false
 local AttemptedTokens = {}
-local VisitedServers = {[CurrentJobId] = true}
+local VisitedServers = { [CurrentJobId] = true }
 
 --==================================================
 -- GUI
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-local OldGui = PlayerGui:FindFirstChild("BSS_SproutHunter")
+local OldGui = PlayerGui:FindFirstChild("MCK_Tìm_Sprout")
 if OldGui then
     OldGui:Destroy()
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "BSS_SproutHunter"
+Gui.Name = "MCK_Tìm_Sprout"
 Gui.ResetOnSpawn = false
 Gui.IgnoreGuiInset = false
 Gui.DisplayOrder = 50
@@ -375,7 +375,7 @@ local function TweenTo(targetObject, targetCFrame, heightOffset)
     local tween = TweenService:Create(
         root,
         TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-        {CFrame = destination}
+        { CFrame = destination }
     )
 
     ActiveTween = tween
