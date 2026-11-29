@@ -1,96 +1,96 @@
--- BSS AUTO SPROUT HUNTER
--- Delta Executor
--- Version 1.2 - Minimize + drag + tween to claim free hive when Sprout is found
+--==================================================
+-- BSS AUTO SPROUT HUNTER - COMPLETE BUILD
+-- Based on the user's GitHub test script
+-- Features:
+--   * GUI Start / Stop
+--   * Minimize / Restore
+--   * Drag the left 1/4 of the mini GUI (mouse + touch)
+--   * Detect Workspace.Sprouts.Sprout
+--   * Check up to 6 empty hives and claim one
+--   * Tween to Hive SpawnPos, then to Sprout
+--   * Collect nearby Workspace.Collectibles (best effort)
+--   * Search public servers and attempt to hop when no Sprout is found
+--==================================================
 
+-- Services
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
-local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
 
 local Player = Players.LocalPlayer
+local PlaceId = game.PlaceId
+local CurrentJobId = game.JobId
 
+--==================================================
+-- CONFIG
+--==================================================
 local Config = {
     Enabled = false,
-    SearchInterval = 2,
-    TweenSpeed = 60,
-    TweenHeight = 5,
+
+    Speed = 60,
+    SproutHeight = 5,
+    TokenHeight = 1.5,
     ArrivalDistance = 8,
-    HiveRetryInterval = 15,
+    TokenRadius = 85,
+
+    SearchInterval = 1.5,
+    HopAfter = 25,
+    HopCooldown = 60,
+    MaxPages = 5,
+    MaxHives = 6,
+    ClaimTimeout = 6,
+    ClaimRetryDelay = 12,
 }
 
-local State = "Idle"
+--==================================================
+-- STATE
+--==================================================
+local LastSproutTime = os.clock()
+local LastHopTime = -math.huge
+local LastClaimAttempt = -math.huge
 local CurrentSprout = nil
 local ActiveTween = nil
-local HiveClaimed = false
-local HiveClaiming = false
-local LastHiveAttempt = 0
+local IsTeleporting = false
+local IsClaimingHive = false
+local AttemptedTokens = {}
+local VisitedServers = {[CurrentJobId] = true}
 
+--==================================================
 -- GUI
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "SproutHunter"
-ScreenGui.ResetOnSpawn = false
-
--- Remove a previous copy of this GUI, if present.
-local function removeOldGui(parent)
-    if not parent then
-        return
-    end
-
-    local old = parent:FindFirstChild("SproutHunter")
-    if old then
-        old:Destroy()
-    end
-end
-
+--==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-removeOldGui(PlayerGui)
-
-local coreGui
-pcall(function()
-    coreGui = game:GetService("CoreGui")
-end)
-if coreGui then
-    removeOldGui(coreGui)
+local OldGui = PlayerGui:FindFirstChild("BSS_SproutHunter")
+if OldGui then
+    OldGui:Destroy()
 end
 
-local parentedToCoreGui = false
-if coreGui then
-    parentedToCoreGui = pcall(function()
-        ScreenGui.Parent = coreGui
-    end)
-end
-
-if not parentedToCoreGui then
-    ScreenGui.Parent = PlayerGui
-end
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "BSS_SproutHunter"
+Gui.ResetOnSpawn = false
+Gui.IgnoreGuiInset = false
+Gui.DisplayOrder = 50
+Gui.Parent = PlayerGui
 
 local Frame = Instance.new("Frame")
 Frame.Name = "MainFrame"
-Frame.Size = UDim2.fromOffset(240, 145)
-Frame.Position = UDim2.new(0.5, -120, 0.5, -72)
+Frame.Size = UDim2.fromOffset(250, 145)
+Frame.Position = UDim2.new(0.5, -125, 0.5, -72)
 Frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
 Frame.BorderSizePixel = 0
-Frame.Parent = ScreenGui
+Frame.Active = true
+Frame.Parent = Gui
 
-local Corner = Instance.new("UICorner")
-Corner.CornerRadius = UDim.new(0, 10)
-Corner.Parent = Frame
+local FrameCorner = Instance.new("UICorner")
+FrameCorner.CornerRadius = UDim.new(0, 10)
+FrameCorner.Parent = Frame
 
 local Title = Instance.new("TextLabel")
 Title.Name = "Title"
-Title.Size = UDim2.new(1, -40, 0, 35)
-Title.Position = UDim2.fromOffset(0, 0)
+Title.Position = UDim2.fromOffset(18, 0)
+Title.Size = UDim2.new(1, -60, 0, 38)
 Title.BackgroundTransparency = 1
-Title.Text = "BSS SPR0UT HUNTER"
-Title.TextColor3 = Color3.new(1, 1, 1)
-Title.TextSize = 17
-Title.Font = Enum.Font.GothamBold
-Title.TextXAlignment = Enum.TextXAlignment.Center
-Title.Parent = Frame
-
-local MinimizeButton = Instance.new("TextButton")
-MinimizeButton.Name = "MinimizeButton"
-MinimizeButton.Size = UDim2.fromOffset(30, 27)
-MinimizeButton.Position = UDim2.new(1, -35, 0, 4)
-MinimizeButton.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
+Title.Text = "BSS SPROUT HUNTER"
+Title.TextColor3 = Color3.fromRGB(100, 220, 150)
