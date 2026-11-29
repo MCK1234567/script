@@ -1,5 +1,5 @@
 --==================================================
--- BSS AUTO SPROUT HUNTER V1.7 - AUTO START + TOKENRADIUS HEIGHT
+-- BSS AUTO SPROUT HUNTER V1.9 - PRIORITY COLLECTIBLE TWEEN 120
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -16,6 +16,7 @@
 --   * Repeated ToolCollect calls while inside the active field
 --   * Search public servers and attempt to hop when no Sprout is found
 --   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
+--   * Prioritize selected rare items and tween to them at 120 studs/second
 --==================================================
 
 -- Services
@@ -36,20 +37,58 @@ local CurrentJobId = game.JobId
 --==================================================
 local Config = {
     Enabled = false,
-    AutoStart = true, -- automatically start when the script finishes loading
+    AutoStart = true,    -- automatically start when the script finishes loading
 
-    Speed = 60, -- travel speed while tweening to a hive / field
+    Speed = 60,          -- travel speed while tweening to a hive / field
     FieldWalkSpeed = 50, -- normal Humanoid walking speed after reaching the field
     WalkToTimeout = 7,
     SproutHeight = 5,
     ArrivalDistance = 8,
-    TokenRadius = 85, -- horizontal X/Z radius from the Sprout, in studs
+    TokenRadius = 85,        -- horizontal X/Z radius from the Sprout, in studs
     TokenVerticalRadius = 5, -- maximum vertical Y difference from the Sprout, in studs
-    TokenFieldPadding = 0, -- strict field footprint: tokens outside the field are ignored
+    TokenFieldPadding = 0,   -- strict field footprint: tokens outside the field are ignored
+
+    -- Listed items are selected before ordinary collectibles.
+    -- Matching uses the collectible Instance name, an ItemName/Name attribute,
+    -- or a matching descendant name when the game exposes one.
+    PriorityTokenSpeed = 120,  -- tween speed for priority collectibles (studs/second)
+    PriorityTokenHeight = 1.5, -- hover offset above a priority collectible
+    PriorityCollectibles = {
+        ["Blue Extract"] = true,
+        ["Caustic Wax"] = true,
+        ["Diamond Egg"] = true,
+        ["Enzymes"] = true,
+        ["Gifted Diamond Egg"] = true,
+        ["Gifted Gold Egg"] = true,
+        ["Gifted Mythic Egg"] = true,
+        ["Gingerbread Bear"] = true,
+        ["Glitter"] = true,
+        ["Glue"] = true,
+        ["Gold Egg"] = true,
+        ["Loaded Dice"] = true,
+        ["Magic Bean"] = true,
+        ["Marshmallow Bee"] = true,
+        ["Mythic Egg"] = true,
+        ["Neonberries"] = true,
+        ["Oil"] = true,
+        ["Purple Potion"] = true,
+        ["Red Extract"] = true,
+        ["Star Egg"] = true,
+        ["Star Jelly"] = true,
+        ["Star Treat"] = true,
+        ["Sticker"] = true,
+        ["Super Smoothie"] = true,
+        -- The in-game item is commonly spelled "Swirled Wax";
+        -- keep the user's "Swired Wax" spelling as an alias too.
+        ["Swirled Wax"] = true,
+        ["Swired Wax"] = true,
+        ["Tropical Drink"] = true,
+        ["Turpentine"] = true,
+    },
 
     SearchInterval = 0.1,
-    HopAfter = 15,
-    HopCooldown = 5,
+    HopAfter = 10,
+    HopCooldown = 10,
     MaxPages = 5,
     MaxHives = 6,
     ClaimTimeout = 3,
@@ -76,7 +115,7 @@ local SavedWalkSpeed = nil
 local IsTeleporting = false
 local IsClaimingHive = false
 local AttemptedTokens = {}
-local VisitedServers = {[CurrentJobId] = true}
+local VisitedServers = { [CurrentJobId] = true }
 
 local ActiveField = nil
 local IsAtActiveField = false
@@ -516,7 +555,7 @@ local function CancelTween()
     StopTweenNoclip()
 end
 
-local function TweenTo(targetObject, targetCFrame, heightOffset)
+local function TweenTo(targetObject, targetCFrame, heightOffset, speedOverride)
     if not Config.Enabled then
         return false
     end
@@ -538,12 +577,13 @@ local function TweenTo(targetObject, targetCFrame, heightOffset)
 
     local destination = targetCFrame + Vector3.new(0, offset, 0)
     local distance = (root.Position - destination.Position).Magnitude
-    local duration = math.max(distance / math.max(Config.Speed, 1), 0.15)
+    local travelSpeed = tonumber(speedOverride) or Config.Speed
+    local duration = math.max(distance / math.max(travelSpeed, 1), 0.15)
 
     local tween = TweenService:Create(
         root,
         TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-        {CFrame = destination}
+        { CFrame = destination }
     )
 
     ActiveTween = tween
@@ -814,7 +854,6 @@ task.spawn(function()
             and IsAtActiveField
             and ActiveField
             and IsValidTarget(ActiveField) then
-
             local root = GetRoot()
             if root and IsPositionInsideField(root.Position, ActiveField) then
                 if ToolCollectRemote and ToolCollectRemote:IsA("RemoteEvent") then
@@ -854,43 +893,77 @@ local function IsTokenInsideField(tokenPosition, field)
         and math.abs(localPosition.Z) <= (field.Size.Z / 2) + padding
 end
 
+local function GetPriorityCollectibleName(object)
+    if not object then
+        return nil
+    end
+
+    local priorityMap = Config.PriorityCollectibles or {}
+
+    if priorityMap[object.Name] then
+        return object.Name
+    end
+
+    local itemName = object:GetAttribute("ItemName")
+        or object:GetAttribute("Name")
+    if type(itemName) == "string" and priorityMap[itemName] then
+        return itemName
+    end
+
+    -- Some collectible wrappers expose the item label on a child instance.
+    for _, descendant in ipairs(object:GetDescendants()) do
+        if priorityMap[descendant.Name] then
+            return descendant.Name
+        end
+
+        local descendantItemName = descendant:GetAttribute("ItemName")
+            or descendant:GetAttribute("Name")
+        if type(descendantItemName) == "string"
+            and priorityMap[descendantItemName] then
+            return descendantItemName
+        end
+    end
+
+    return nil
+end
+
 local function FindNearbyCollectible(sproutPosition)
     local folder = Workspace:FindFirstChild("Collectibles")
     local root = GetRoot()
     local field = ActiveField
 
     if not folder or not root or not field or not IsAtActiveField then
-        return nil, nil
+        return nil, nil, nil
     end
 
     -- Do not scan while the player has left the active field.
     if not IsPositionInsideField(root.Position, field) then
-        return nil, nil
+        return nil, nil, nil
     end
 
     -- Ensure this is still the field containing the current Sprout.
     local sproutField = FindFieldAtPosition(sproutPosition)
     if sproutField ~= field or not IsTokenInsideField(sproutPosition, field) then
-        return nil, nil
+        return nil, nil, nil
     end
 
-    local bestToken = nil
-    local bestCFrame = nil
-    local bestDistance = math.huge
+    local bestPriorityToken = nil
+    local bestPriorityCFrame = nil
+    local bestPriorityName = nil
+    local bestPriorityDistance = math.huge
+
+    local bestNormalToken = nil
+    local bestNormalCFrame = nil
+    local bestNormalDistance = math.huge
 
     for _, object in ipairs(folder:GetChildren()) do
-        -- Collectibles are expected to be token BaseParts or Models.
         if (object:IsA("BasePart") or object:IsA("Model"))
             and not AttemptedTokens[object] then
-
             local tokenCFrame = GetObjectCFrame(object)
             if tokenCFrame then
                 local tokenPosition = tokenCFrame.Position
-
-                -- First require the token to be inside the active field.
-                -- TokenRadius controls horizontal X/Z distance; TokenVerticalRadius
-                -- independently controls how far above/below the Sprout a token may be.
                 local insideCurrentField = IsTokenInsideField(tokenPosition, field)
+
                 if insideCurrentField then
                     local delta = tokenPosition - sproutPosition
                     local horizontalDistance = Vector2.new(delta.X, delta.Z).Magnitude
@@ -899,10 +972,19 @@ local function FindNearbyCollectible(sproutPosition)
                     if horizontalDistance <= Config.TokenRadius
                         and verticalDistance <= Config.TokenVerticalRadius then
                         local fromPlayer = (tokenPosition - root.Position).Magnitude
-                        if fromPlayer < bestDistance then
-                            bestDistance = fromPlayer
-                            bestToken = object
-                            bestCFrame = tokenCFrame
+                        local priorityName = GetPriorityCollectibleName(object)
+
+                        if priorityName then
+                            if fromPlayer < bestPriorityDistance then
+                                bestPriorityDistance = fromPlayer
+                                bestPriorityToken = object
+                                bestPriorityCFrame = tokenCFrame
+                                bestPriorityName = priorityName
+                            end
+                        elseif fromPlayer < bestNormalDistance then
+                            bestNormalDistance = fromPlayer
+                            bestNormalToken = object
+                            bestNormalCFrame = tokenCFrame
                         end
                     end
                 end
@@ -917,7 +999,12 @@ local function FindNearbyCollectible(sproutPosition)
         end
     end
 
-    return bestToken, bestCFrame
+    -- Any eligible priority item wins over every ordinary collectible.
+    if bestPriorityToken then
+        return bestPriorityToken, bestPriorityCFrame, bestPriorityName
+    end
+
+    return bestNormalToken, bestNormalCFrame, nil
 end
 
 local function FarmNearSprout(sprout, sproutCFrame)
@@ -933,13 +1020,40 @@ local function FarmNearSprout(sprout, sproutCFrame)
     -- No tween once inside the field: walk normally at speed 50.
     SetFieldWalkMode(true)
 
-    local token, tokenCFrame = FindNearbyCollectible(sproutCFrame.Position)
+    local token, tokenCFrame, priorityName = FindNearbyCollectible(sproutCFrame.Position)
     if token and tokenCFrame then
-        SetStatus("Walking to Sprout token - Speed 50")
-        local reached = WalkToTarget(token, tokenCFrame)
-        if reached then
-            AttemptedTokens[token] = true
-            task.wait(0.2)
+        if priorityName then
+            -- Priority drops use a dedicated faster tween even after entering the field.
+            SetStatus("Priority: " .. priorityName .. " - Tween " .. tostring(Config.PriorityTokenSpeed))
+            local reached = TweenTo(
+                token,
+                tokenCFrame,
+                Config.PriorityTokenHeight,
+                Config.PriorityTokenSpeed
+            )
+
+            if reached or not IsValidTarget(token) then
+                AttemptedTokens[token] = true
+            end
+
+            -- Re-enable field walking / ToolCollect after the priority-item trip,
+            -- provided the character is still inside the active field.
+            local root = GetRoot()
+            if Config.Enabled and ActiveField and IsValidTarget(ActiveField)
+                and root and IsPositionInsideField(root.Position, ActiveField) then
+                IsAtActiveField = true
+                SetFieldWalkMode(true)
+                task.wait(0.15)
+            else
+                IsAtActiveField = false
+            end
+        else
+            SetStatus("Walking to Sprout token - Speed 50")
+            local reached = WalkToTarget(token, tokenCFrame)
+            if reached then
+                AttemptedTokens[token] = true
+                task.wait(0.2)
+            end
         end
     else
         local root = GetRoot()
