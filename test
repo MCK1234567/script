@@ -1,5 +1,5 @@
 --==================================================
--- MCK SPROUT HUNTER V3.6 - COLOR TOKEN FILTER + POST-SPROUT SWEEP
+-- MCK SPROUT HUNTER V3.8 - ALL AQUA COLOR TOKEN COLLECTION + POST-SPROUT SWEEP
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -18,7 +18,7 @@
 --   * Search public servers and attempt to hop when no Sprout is found
 --   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
 --   * Exclude Honey tokens by label, texture, and gold color #DFBB1B
---   * Detect aqua Sprout drops #6EF4F0 and prioritize them with the fast tween
+--   * Collect every collectible whose detected color matches aqua #6EF4F0, regardless of its name (subject to the existing Honey-token exclusion)
 --   * Performance optimization: weak-key metadata caches, throttled scans,
 --     cached FlowerZones parts, and event-driven noclip / WalkSpeed handling
 --   * Automatically reset the character when CoreStats.Pollen reaches Capacity
@@ -56,14 +56,16 @@ local Config = {
     TokenVerticalRadius = 5, -- maximum absolute Y difference from the Sprout; higher/lower tokens are rejected
     TokenFieldPadding = 0, -- strict field footprint; 0 means no expansion beyond the field edge
     ExcludeHoneyTokens = true, -- skip Honey / Honey Token collectibles, including labeled descendants
-    -- Color-based collectible recognition supplied by the user.
-    -- Aqua tokens are treated as high-priority Sprout drops (tween at PriorityTokenSpeed).
-    -- Gold Honey tokens are identified by color and remain excluded while ExcludeHoneyTokens is true.
+    -- Color-based collectible recognition.
+    -- EVERY collectible matching aqua #6EF4F0 is eligible, independent of
+    -- Instance name / item label (including Treat if it has this exact tint).
+    -- Honey tokens remain excluded by label, texture, or gold color #DFBB1B.
     SproutDropTokenColor = Color3.fromRGB(110, 244, 240), -- #6EF4F0
     HoneyTokenColor = Color3.fromRGB(223, 187, 27), -- #DFBB1B
     CollectibleColorTolerance = 0.10, -- normalized RGB distance; lower is stricter
+    CollectAllAquaColorTokens = true,
     PrioritizeSproutDropColor = true,
-    SproutDropPriorityName = "Sprout Drop Token",
+    SproutDropPriorityName = "Aqua Color Token", -- fallback label so all aqua tokens receive priority tween
 
     -- Only farm these Sprout variants. Unknown / unlisted variants are ignored.
     AllowedSproutTypes = {
@@ -1657,6 +1659,21 @@ local function NormalizeCollectibleLabel(value)
     return string.lower(value):gsub("[%s%p_]+", "")
 end
 
+local function MatchConfiguredCollectibleName(value, configuredNames)
+    local normalized = NormalizeCollectibleLabel(value)
+    if not normalized or type(configuredNames) ~= "table" then
+        return nil
+    end
+
+    for displayName, enabled in pairs(configuredNames) do
+        if enabled and NormalizeCollectibleLabel(displayName) == normalized then
+            return displayName
+        end
+    end
+
+    return nil
+end
+
 local HoneyTokenLabels = {
     honey = true,
     honeytoken = true,
@@ -1786,7 +1803,7 @@ local function GetCollectibleMetadata(object)
     local cached = CollectibleMetadataCache[object]
     local ttl = math.max(0.2, tonumber(Config.CollectibleMetadataCacheTTL) or 1.0)
     if cached and (now - cached.at) < ttl then
-        return cached.isHoney, cached.priorityName, cached.isSproutDropColor
+        return cached.isHoney, cached.priorityName, cached.isSproutDropColor, cached.isExcludedAquaToken
     end
 
     local function isHoneyLabel(value)
@@ -1803,7 +1820,9 @@ local function GetCollectibleMetadata(object)
 
     local priorityName = priorityMap[object.Name] and object.Name or nil
     if not priorityName then
-        local itemName = object:GetAttribute("ItemName") or object:GetAttribute("Name")
+        local itemName = object:GetAttribute("ItemName")
+            or object:GetAttribute("Name")
+            or object:GetAttribute("TokenName")
         if type(itemName) == "string" and priorityMap[itemName] then
             priorityName = itemName
         end
@@ -1862,13 +1881,18 @@ local function GetCollectibleMetadata(object)
         Config.SproutDropTokenColor or Color3.fromRGB(110, 244, 240)
     )
 
-    -- Aqua (#6EF4F0) Sprout drops are selected as priority collectibles so
-    -- they use the configured fast priority tween, including after a Sprout pops.
+    -- Color is the sole allow-condition for aqua tokens: every object with
+    -- a matching #6EF4F0 sample is eligible, regardless of its name or label.
+    -- Do not exclude Treat by name anymore. The independent Honey filters above
+    -- still win, so gold Honey tokens (#DFBB1B) remain excluded.
+    local isExcludedAquaToken = false
+
     if not isHoney
-        and not priorityName
         and isSproutDropColor
-        and Config.PrioritizeSproutDropColor then
-        priorityName = Config.SproutDropPriorityName or "Sprout Drop Token"
+        and Config.CollectAllAquaColorTokens
+        and Config.PrioritizeSproutDropColor
+        and not priorityName then
+        priorityName = Config.SproutDropPriorityName or "Aqua Color Token"
     end
 
     CollectibleMetadataCache[object] = {
@@ -1876,16 +1900,15 @@ local function GetCollectibleMetadata(object)
         isHoney = isHoney,
         priorityName = priorityName,
         isSproutDropColor = isSproutDropColor,
+        isExcludedAquaToken = isExcludedAquaToken,
     }
-    return isHoney, priorityName, isSproutDropColor
+    return isHoney, priorityName, isSproutDropColor, isExcludedAquaToken
 end
 
-local function IsHoneyToken(object)
-    if not Config.ExcludeHoneyTokens then
-        return false
-    end
-    local isHoney = GetCollectibleMetadata(object)
-    return isHoney
+local function IsExcludedCollectible(object)
+    local isHoney, _, _, isExcludedAquaToken = GetCollectibleMetadata(object)
+    local excludeHoney = Config.ExcludeHoneyTokens and isHoney
+    return excludeHoney or isExcludedAquaToken
 end
 
 local function GetPriorityCollectibleName(object)
@@ -1921,7 +1944,7 @@ local function FindNearbyCollectible(sproutPosition)
         local cachedToken = TokenScanCacheToken
         if cachedToken and IsValidTarget(cachedToken)
             and not AttemptedTokens[cachedToken]
-            and not IsHoneyToken(cachedToken) then
+            and not IsExcludedCollectible(cachedToken) then
             local cachedCFrame = GetObjectCFrame(cachedToken)
             if cachedCFrame and IsTokenEligibleForSprout(
                 cachedCFrame.Position, sproutPosition, field
@@ -1949,7 +1972,7 @@ local function FindNearbyCollectible(sproutPosition)
     for _, object in ipairs(folder:GetChildren()) do
         if (object:IsA("BasePart") or object:IsA("Model"))
             and not AttemptedTokens[object]
-            and not IsHoneyToken(object) then
+            and not IsExcludedCollectible(object) then
 
             local tokenCFrame = GetObjectCFrame(object)
             if tokenCFrame then
@@ -2020,8 +2043,8 @@ local function FarmNearSprout(sprout, sproutCFrame, allowMissingSprout)
         -- Re-read the token immediately before moving. This prevents chasing a
         -- token that moved outside the field or above/below the allowed height.
         local latestCFrame = GetObjectCFrame(token)
-        if IsHoneyToken(token) then
-            SetStatus("Honey token skipped")
+        if IsExcludedCollectible(token) then
+            SetStatus("Excluded collectible skipped")
             AttemptedTokens[token] = true
             return
         end
@@ -2424,4 +2447,4 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V3.6] Aqua Sprout-drop priority + gold Honey exclusion + post-Sprout sweep + AutoStart Enabled")
+print("[MCK V3.8] Collect all #6EF4F0 tokens + gold Honey exclusion + post-Sprout sweep + AutoStart Enabled")
