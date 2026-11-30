@@ -118,8 +118,8 @@ local Config = {
     },
 
     SearchInterval = 0.1,
-    HopAfter = 10,
-    HopCooldown = 10,
+    HopAfter = 5,
+    HopCooldown = 5,
     MaxPages = 5,
     MaxHives = 6,
     ClaimTimeout = 3,
