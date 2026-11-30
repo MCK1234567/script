@@ -20,8 +20,8 @@ local Config = {
     Enabled = false,
     AutoStart = true, -- automatically start when the script finishes loading
 
-    Speed = 60, -- travel speed while tweening to a hive / field
-    FieldWalkSpeed = 50, -- idle / normal walking speed while staying in the field
+    Speed = 120, -- travel speed while tweening to a hive / field
+    FieldWalkSpeed = 60, -- idle / normal walking speed while staying in the field
     TokenWalkSpeed = 60, -- walk speed while approaching every collectible; token pickup never uses TweenService
     WalkToTimeout = 7,
     SproutHeight = 5,
