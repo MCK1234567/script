@@ -1,7 +1,6 @@
 --==================================================
 -- MCK SPROUT
 --==================================================
-
 -- Services
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -22,7 +21,8 @@ local Config = {
     AutoStart = true, -- automatically start when the script finishes loading
 
     Speed = 60, -- travel speed while tweening to a hive / field
-    FieldWalkSpeed = 50, -- normal Humanoid walking speed after reaching the field
+    FieldWalkSpeed = 50, -- idle / normal walking speed while staying in the field
+    TokenWalkSpeed = 60, -- walk speed while approaching every collectible; token pickup never uses TweenService
     WalkToTimeout = 7,
     SproutHeight = 5,
     ArrivalDistance = 8,
@@ -82,8 +82,6 @@ local Config = {
     -- Listed items are selected before ordinary collectibles.
     -- Matching uses the collectible Instance name, an ItemName/Name attribute,
     -- or a matching descendant name when the game exposes one.
-    PriorityTokenSpeed = 120, -- tween speed for priority collectibles (studs/second)
-    PriorityTokenHeight = 2.5, -- place the character body through the token pickup area
     PriorityCollectibles = {
         ["Blue Extract"] = true,
         ["Caustic Wax"] = true,
@@ -119,12 +117,15 @@ local Config = {
 
     SearchInterval = 0.1, -- lightweight control-loop tick; expensive scans are throttled below
     SproutScanInterval = 0.35, -- full Sprout discovery at most ~3 times/second
-    TokenScanInterval = 0.15, -- refresh collectible targets about 6-7 times/second
+    TokenScanInterval = 0.10, -- refresh targets up to 10 times/second
+    TokenWalkTimeout = 3.5, -- avoid long pauses on unreachable drops
+    TokenPickupConfirmSeconds = 0.25, -- short confirmation window after walking over a token
+    AquaTokenEmptyConfirmSeconds = 2.0, -- after the Sprout pops, confirm the field has no aqua tokens before hopping
     SproutMetadataCacheTTL = 0.50, -- avoid repeated recursive metadata/color scans
     CollectibleMetadataCacheTTL = 1.00, -- item labels/textures are cached per token
     FieldCacheRefresh = 10, -- safety refresh; field additions/removals also invalidate immediately
     HopAfter = 5,
-    PostSproutTokenSweepSeconds = 15, -- collect remaining drops after the Sprout disappears
+    PostSproutTokenSweepSeconds = 25, -- keep the old field active while its aqua drops are collected
     HopCooldown = 5,
     MaxPages = 5,
     MaxHives = 6,
@@ -151,7 +152,9 @@ local NoclipOriginal = {}
 local WalkSpeedConnection = nil
 local SavedWalkHumanoid = nil
 local SavedWalkSpeed = nil
+local ActiveWalkSpeedTarget = nil
 local IsTeleporting = false
+local IsServerHopSearching = false
 local IsClaimingHive = false
 local IsRespawningForFullBag = false
 local BagFullLatched = false
@@ -175,7 +178,18 @@ local TokenScanCacheSprout = nil
 local TokenScanCacheToken = nil
 local TokenScanCacheCFrame = nil
 local TokenScanCachePriorityName = nil
+local TokenScanCacheAquaOnly = nil
 local TokenScanCacheValid = false
+
+-- One background collector owns token movement. The main control loop stays
+-- responsive while Humanoid:MoveTo is travelling to the current token.
+local TokenPickupWorkerRunning = false
+local TokenPickupWorkerGeneration = 0
+local TokenPickupWorkerSprout = nil
+local TokenPickupWorkerPosition = nil
+local TokenPickupWorkerField = nil
+local TokenPickupWorkerAquaOnly = false
+local TokenSweepHopRequested = false
 
 local ActiveField = nil
 local IsAtActiveField = false
@@ -193,6 +207,7 @@ local function InvalidateTokenScanCache()
     TokenScanCacheToken = nil
     TokenScanCacheCFrame = nil
     TokenScanCachePriorityName = nil
+    TokenScanCacheAquaOnly = nil
     TokenScanNextAt = 0
 end
 
@@ -424,9 +439,10 @@ local function StopFieldWalkMode()
 
     SavedWalkHumanoid = nil
     SavedWalkSpeed = nil
+    ActiveWalkSpeedTarget = nil
 end
 
-local function SetFieldWalkMode(enabled)
+local function SetFieldWalkMode(enabled, speedOverride)
     if not enabled then
         StopFieldWalkMode()
         return false
@@ -437,26 +453,33 @@ local function SetFieldWalkMode(enabled)
         return false
     end
 
+    local desiredSpeed = tonumber(speedOverride) or tonumber(Config.FieldWalkSpeed) or 16
+
     if SavedWalkHumanoid == humanoid and WalkSpeedConnection then
-        humanoid.WalkSpeed = Config.FieldWalkSpeed
+        ActiveWalkSpeedTarget = desiredSpeed
+        if humanoid.WalkSpeed ~= desiredSpeed then
+            humanoid.WalkSpeed = desiredSpeed
+        end
         return true
     end
 
     StopFieldWalkMode()
     SavedWalkHumanoid = humanoid
     SavedWalkSpeed = humanoid.WalkSpeed
-    humanoid.WalkSpeed = Config.FieldWalkSpeed
+    ActiveWalkSpeedTarget = desiredSpeed
+    humanoid.WalkSpeed = desiredSpeed
 
-    -- Event-driven lock: re-apply only when another script changes WalkSpeed,
-    -- instead of checking it on every Heartbeat frame.
+    -- Event-driven speed lock: update only when the target speed changes,
+    -- rather than checking the Humanoid every Heartbeat frame.
     WalkSpeedConnection = humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
         if not humanoid.Parent or not IsAtActiveField or not Config.Enabled then
             StopFieldWalkMode()
             return
         end
 
-        if humanoid.WalkSpeed ~= Config.FieldWalkSpeed then
-            humanoid.WalkSpeed = Config.FieldWalkSpeed
+        local targetSpeed = ActiveWalkSpeedTarget or Config.FieldWalkSpeed
+        if humanoid.WalkSpeed ~= targetSpeed then
+            humanoid.WalkSpeed = targetSpeed
         end
     end)
 
@@ -1262,27 +1285,41 @@ local function WalkToTarget(targetObject, targetCFrame)
         return false
     end
 
-    SetFieldWalkMode(true)
-    humanoid:MoveTo(targetCFrame.Position)
+    SetFieldWalkMode(true, Config.TokenWalkSpeed)
+
+    -- Collectibles float above the field. Move toward their X/Z position while
+    -- keeping the Humanoid at its current walking height; trying to MoveTo the
+    -- token's exact Y position can make the character stall or repeatedly jump.
+    local targetPosition = targetCFrame.Position
+    local moveGoal = Vector3.new(targetPosition.X, root.Position.Y, targetPosition.Z)
+    humanoid:MoveTo(moveGoal)
 
     local started = os.clock()
+    local timeout = math.max(1, tonumber(Config.TokenWalkTimeout) or 3.5)
     while Config.Enabled and IsAtActiveField and IsValidTarget(targetObject) do
         if not root.Parent or not humanoid.Parent then
             return false
         end
 
-        if (root.Position - targetCFrame.Position).Magnitude <= 5 then
+        local currentTargetCFrame = GetObjectCFrame(targetObject)
+        if not currentTargetCFrame then
+            return not IsValidTarget(targetObject)
+        end
+
+        local delta = currentTargetCFrame.Position - root.Position
+        local horizontalDistance = Vector2.new(delta.X, delta.Z).Magnitude
+        if horizontalDistance <= 3.5 then
             return true
         end
 
-        if os.clock() - started >= Config.WalkToTimeout then
+        if os.clock() - started >= timeout then
             return false
         end
 
-        task.wait(0.15)
+        task.wait(0.05)
     end
 
-    return false
+    return not IsValidTarget(targetObject)
 end
 
 --==================================================
@@ -1447,9 +1484,12 @@ local function EnsureSprinklerAtField(field)
         end
     end
 
-    -- Tween/noclip ends here. From now on the character walks at speed 50.
+    -- Tween/noclip ends here. Use normal field speed while idle, but preserve
+    -- token speed when the background collector is already moving between drops.
     IsAtActiveField = true
-    SetFieldWalkMode(true)
+    local preserveTokenSpeed = TokenPickupWorkerRunning
+        and ActiveWalkSpeedTarget == tonumber(Config.TokenWalkSpeed)
+    SetFieldWalkMode(true, preserveTokenSpeed and Config.TokenWalkSpeed or Config.FieldWalkSpeed)
 
     if SprinklerAttemptedFields[field] then
         SetStatus("At field - walking speed 50")
@@ -1994,7 +2034,7 @@ local function GetCollectibleMetadata(object)
     end
 
     -- Ability Tokens of any of the three configured colors are collected as
-    -- priority drops (Tween speed uses Config.PriorityTokenSpeed = 120).
+    -- priority drops are selected first, but all token approaches use normal walking.
     -- Honey label / texture / gold-color exclusions always take precedence.
     if not isHoney
         and isAbilityTokenColor
@@ -2032,7 +2072,7 @@ local function GetLiveCollectiblesFolder()
     return Workspace:FindFirstChild("Collectibles")
 end
 
-local function FindNearbyCollectible(sproutPosition)
+local function FindNearbyCollectible(sproutPosition, aquaOnly)
     local folder = GetLiveCollectiblesFolder()
     local root = GetRoot()
     local field = ActiveField
@@ -2041,21 +2081,20 @@ local function FindNearbyCollectible(sproutPosition)
         return nil, nil, nil
     end
 
-    -- Do not scan while the player has left the active field.
     if not IsPositionInsideField(root.Position, field) then
         return nil, nil, nil
     end
 
-    -- Ensure this is still the field containing the current Sprout.
     local sproutField = FindFieldAtPosition(sproutPosition)
     if sproutField ~= field or not IsTokenInsideField(sproutPosition, field) then
         return nil, nil, nil
     end
 
     local now = os.clock()
-    local tokenScanInterval = math.max(0.1, tonumber(Config.TokenScanInterval) or 0.30)
+    local tokenScanInterval = math.max(0.08, tonumber(Config.TokenScanInterval) or 0.10)
     if TokenScanCacheValid
         and TokenScanCacheSprout == CurrentSprout
+        and TokenScanCacheAquaOnly == (aquaOnly == true)
         and now < TokenScanNextAt then
         local cachedToken = TokenScanCacheToken
         if cachedToken and IsValidTarget(cachedToken)
@@ -2074,71 +2113,81 @@ local function FindNearbyCollectible(sproutPosition)
 
     TokenScanNextAt = now + tokenScanInterval
     TokenScanCacheSprout = CurrentSprout
+    TokenScanCacheAquaOnly = (aquaOnly == true)
     TokenScanCacheValid = true
 
-    local bestPriorityToken = nil
-    local bestPriorityCFrame = nil
+    local bestToken = nil
+    local bestCFrame = nil
     local bestPriorityName = nil
-    local bestPriorityDistance = math.huge
-
-    local bestNormalToken = nil
-    local bestNormalCFrame = nil
-    local bestNormalDistance = math.huge
+    local bestDistance = math.huge
 
     local stats = {
         c = 0, honey = 0, noPosition = 0,
         outsideField = 0, outsideRadius = 0, outsideHeight = 0,
-        eligible = 0, priority = 0,
+        eligible = 0, aqua = 0, ability = 0, namedPriority = 0,
+        skippedOtherColor = 0,
     }
 
     for _, object in ipairs(folder:GetChildren()) do
-        -- The supplied Explorer view confirms that live token Parts are direct
-        -- children named "C" under Workspace.Collectibles.
         if object.Name == "C" then
             stats.c = stats.c + 1
 
-            local isHoney = IsExcludedCollectible(object)
+            local isHoney, priorityName, isAquaColor, _, isAbilityColor = GetCollectibleMetadata(object)
             if isHoney then
                 stats.honey = stats.honey + 1
-            elseif not AttemptedTokens[object]
-                and (not TokenRetryAfter[object] or now >= TokenRetryAfter[object]) then
+            else
+                local isAqua = isAquaColor == true
+                local isAbility = isAbilityColor == true
+                local isNamedPriority = priorityName ~= nil
+                    and priorityName ~= (Config.SproutDropPriorityName or "Aqua Color Token")
+                    and priorityName ~= (Config.AbilityTokenPriorityName or "Ability Token")
 
-                local tokenCFrame = GetObjectCFrame(object)
-                if not tokenCFrame then
-                    stats.noPosition = stats.noPosition + 1
-                else
-                    local tokenPosition = tokenCFrame.Position
-                    local eligible, rejectReason = IsTokenEligibleForSprout(
-                        tokenPosition, sproutPosition, field
-                    )
+                -- During the post-Sprout sweep, only #6EF4F0 tokens are
+                -- considered. While a Sprout is alive, preserve the configured
+                -- Ability Token colors and named priority drops as well.
+                local selected = aquaOnly and isAqua
+                    or (not aquaOnly and (isAqua or isAbility or isNamedPriority))
 
-                    if not eligible then
-                        if rejectReason == "outside-field" then
-                            stats.outsideField = stats.outsideField + 1
-                        elseif rejectReason == "outside-radius" then
-                            stats.outsideRadius = stats.outsideRadius + 1
-                        elseif rejectReason == "outside-height" then
-                            stats.outsideHeight = stats.outsideHeight + 1
-                        else
-                            stats.noPosition = stats.noPosition + 1
-                        end
+                if not selected then
+                    stats.skippedOtherColor = stats.skippedOtherColor + 1
+                elseif not AttemptedTokens[object]
+                    and (not TokenRetryAfter[object] or now >= TokenRetryAfter[object]) then
+
+                    local tokenCFrame = GetObjectCFrame(object)
+                    if not tokenCFrame then
+                        stats.noPosition = stats.noPosition + 1
                     else
-                        stats.eligible = stats.eligible + 1
-                        local fromPlayer = (tokenPosition - root.Position).Magnitude
-                        local priorityName = GetPriorityCollectibleName(object)
+                        local tokenPosition = tokenCFrame.Position
+                        local eligible, rejectReason = IsTokenEligibleForSprout(
+                            tokenPosition, sproutPosition, field
+                        )
 
-                        if priorityName then
-                            stats.priority = stats.priority + 1
-                            if fromPlayer < bestPriorityDistance then
-                                bestPriorityDistance = fromPlayer
-                                bestPriorityToken = object
-                                bestPriorityCFrame = tokenCFrame
-                                bestPriorityName = priorityName
+                        if not eligible then
+                            if rejectReason == "outside-field" then
+                                stats.outsideField = stats.outsideField + 1
+                            elseif rejectReason == "outside-radius" then
+                                stats.outsideRadius = stats.outsideRadius + 1
+                            elseif rejectReason == "outside-height" then
+                                stats.outsideHeight = stats.outsideHeight + 1
+                            else
+                                stats.noPosition = stats.noPosition + 1
                             end
-                        elseif fromPlayer < bestNormalDistance then
-                            bestNormalDistance = fromPlayer
-                            bestNormalToken = object
-                            bestNormalCFrame = tokenCFrame
+                        else
+                            stats.eligible = stats.eligible + 1
+                            if isAqua then stats.aqua = stats.aqua + 1 end
+                            if isAbility then stats.ability = stats.ability + 1 end
+                            if isNamedPriority then stats.namedPriority = stats.namedPriority + 1 end
+
+                            local fromPlayer = (tokenPosition - root.Position).Magnitude
+                            local displayPriority = isAqua
+                                and "Aqua #6EF4F0"
+                                or (priorityName or "Ability Token")
+                            if fromPlayer < bestDistance then
+                                bestDistance = fromPlayer
+                                bestToken = object
+                                bestCFrame = tokenCFrame
+                                bestPriorityName = displayPriority
+                            end
                         end
                     end
                 end
@@ -2147,39 +2196,34 @@ local function FindNearbyCollectible(sproutPosition)
     end
 
     LastTokenScanSummary = string.format(
-        "C:%d eligible:%d priority:%d honey:%d field:%d radius:%d height:%d pos:%d",
-        stats.c, stats.eligible, stats.priority, stats.honey,
-        stats.outsideField, stats.outsideRadius, stats.outsideHeight, stats.noPosition
+        "C:%d eligible:%d aqua:%d ability:%d named:%d honey:%d field:%d radius:%d height:%d other:%d",
+        stats.c, stats.eligible, stats.aqua, stats.ability, stats.namedPriority,
+        stats.honey, stats.outsideField, stats.outsideRadius, stats.outsideHeight,
+        stats.skippedOtherColor
     )
 
-    -- Remove references to tokens that no longer exist.
     for token in pairs(AttemptedTokens) do
         if typeof(token) ~= "Instance" or not token.Parent then
             AttemptedTokens[token] = nil
         end
     end
 
-    -- Any eligible priority item wins over every ordinary collectible.
-    if bestPriorityToken then
-        TokenScanCacheToken = bestPriorityToken
-        TokenScanCacheCFrame = bestPriorityCFrame
-        TokenScanCachePriorityName = bestPriorityName
-        return bestPriorityToken, bestPriorityCFrame, bestPriorityName
-    end
-
-    TokenScanCacheToken = bestNormalToken
-    TokenScanCacheCFrame = bestNormalCFrame
-    TokenScanCachePriorityName = nil
-    return bestNormalToken, bestNormalCFrame, nil
+    TokenScanCacheToken = bestToken
+    TokenScanCacheCFrame = bestCFrame
+    TokenScanCachePriorityName = bestPriorityName
+    return bestToken, bestCFrame, bestPriorityName
 end
 
 local function WaitForTokenPickup(token, waitSeconds)
-    local deadline = os.clock() + math.max(0, tonumber(waitSeconds) or 0.6)
+    local deadline = os.clock() + math.max(
+        0.05,
+        tonumber(waitSeconds) or tonumber(Config.TokenPickupConfirmSeconds) or 0.25
+    )
     repeat
         if not IsValidTarget(token) then
             return true
         end
-        task.wait(0.1)
+        task.wait(0.05)
     until os.clock() >= deadline
     return not IsValidTarget(token)
 end
@@ -2226,106 +2270,180 @@ local function FarmNearSprout(sprout, sproutCFrame, allowMissingSprout)
         return false
     end
 
-    -- No tween to the Sprout once inside the field. Walk mode remains active
-    -- between pickups, while selected colored/priority tokens use the pickup tween.
-    SetFieldWalkMode(true)
+    -- Update the active worker's live target. The main loop is free to keep
+    -- checking Sprouts / the sweep timer while the worker walks to a token.
+    TokenPickupWorkerSprout = sprout
+    TokenPickupWorkerPosition = sproutCFrame.Position
+    TokenPickupWorkerField = ActiveField
+    TokenPickupWorkerAquaOnly = allowMissingSprout == true
 
-    local token, tokenCFrame, priorityName = FindNearbyCollectible(sproutCFrame.Position)
-    if token and tokenCFrame then
-        local latestCFrame = GetObjectCFrame(token)
-        if IsExcludedCollectible(token) then
-            AttemptedTokens[token] = true
-            InvalidateTokenScanCache()
-            SetStatus("Honey token skipped")
-            return false
-        end
-
-        local eligible = latestCFrame and IsTokenEligibleForSprout(
-            latestCFrame.Position,
-            sproutCFrame.Position,
-            ActiveField
-        )
-        if not latestCFrame or not eligible then
-            -- Position may have changed between scan and movement. Retry soon;
-            -- do not mark the token as attempted while it remains in the world.
-            TokenRetryAfter[token] = os.clock() + 0.5
-            InvalidateTokenScanCache()
-            SetStatus("Token moved outside pickup range - rescanning")
-            return false
-        end
-        tokenCFrame = latestCFrame
-
-        if priorityName then
-            SetStatus("Priority: " .. priorityName .. " - Tween " .. tostring(Config.PriorityTokenSpeed))
-            local arrived = TweenTo(
-                token,
-                tokenCFrame,
-                Config.PriorityTokenHeight,
-                Config.PriorityTokenSpeed
-            )
-
-            -- Give the game a brief window to register character/token contact.
-            local collected = WaitForTokenPickup(token, arrived and 0.8 or 0.15)
-            if not collected then
-                collected = RecordTokenAttempt(token, arrived)
-            else
-                AttemptedTokens[token] = true
-                TokenRetryAfter[token] = nil
-                TokenAttemptCounts[token] = nil
-            end
-
-            InvalidateTokenScanCache()
-            ExtendPostSproutSweepDeadline()
-
-            local root = GetRoot()
-            if Config.Enabled and ActiveField and IsValidTarget(ActiveField)
-                and root and IsPositionInsideField(root.Position, ActiveField) then
-                IsAtActiveField = true
-                SetFieldWalkMode(true)
-            else
-                IsAtActiveField = false
-            end
-
-            if collected then
-                SetStatus("Token collected - searching next token")
-            else
-                SetStatus("Pickup retry queued - searching another token")
-            end
-        else
-            SetStatus("Walking to token - Speed " .. tostring(Config.FieldWalkSpeed))
-            local reached = WalkToTarget(token, tokenCFrame)
-            local collected = WaitForTokenPickup(token, reached and 0.8 or 0.15)
-            if not collected then
-                collected = RecordTokenAttempt(token, reached)
-            else
-                AttemptedTokens[token] = true
-                TokenRetryAfter[token] = nil
-                TokenAttemptCounts[token] = nil
-            end
-
-            InvalidateTokenScanCache()
-            ExtendPostSproutSweepDeadline()
-            if collected then
-                SetStatus("Token collected - searching next token")
-            else
-                SetStatus("Pickup retry queued - searching another token")
-            end
-            if reached then
-                task.wait(0.1)
-            end
-        end
-
+    if TokenPickupWorkerRunning then
         return true
     end
 
-    -- Do not return to the Sprout between scans. Stay within the field and
-    -- show scan counters so a restrictive filter can be diagnosed in-game.
-    if allowMissingSprout then
-        SetStatus("Sprout popped - " .. LastTokenScanSummary)
-    else
-        SetStatus("No eligible token - " .. LastTokenScanSummary)
-    end
-    return false
+    TokenPickupWorkerRunning = true
+    TokenPickupWorkerGeneration = TokenPickupWorkerGeneration + 1
+    local workerGeneration = TokenPickupWorkerGeneration
+
+    task.spawn(function()
+        local emptySince = nil
+
+        while Config.Enabled
+            and workerGeneration == TokenPickupWorkerGeneration
+            and not IsTeleporting
+            and not IsRespawningForFullBag do
+
+            local field = TokenPickupWorkerField
+            if not field or not IsValidTarget(field) or ActiveField ~= field then
+                break
+            end
+
+            local currentSprout = TokenPickupWorkerSprout
+            local sproutAlive = currentSprout ~= nil and IsValidTarget(currentSprout)
+            local sweepActive = PostSproutSweepActive
+                and PostSproutSweepDeadline ~= nil
+                and os.clock() <= PostSproutSweepDeadline
+
+            -- While the Sprout exists, collect configured color / named targets.
+            -- Once it disappears, only sweep aqua #6EF4F0 drops and then hop.
+            if not sproutAlive and not sweepActive then
+                break
+            end
+
+            local root = GetRoot()
+            if not root then
+                task.wait(0.1)
+                continue
+            end
+
+            if not IsPositionInsideField(root.Position, field) then
+                IsAtActiveField = false
+                StopFieldWalkMode()
+                SetStatus("Returning to active field")
+                task.wait(0.2)
+                continue
+            end
+
+            IsAtActiveField = true
+            -- Do not reset to FieldWalkSpeed here: when a chain of aqua tokens
+            -- is available, keep TokenWalkSpeed active between pickups so the
+            -- character does not visibly slow down / accelerate every token.
+
+            local sproutPosition = TokenPickupWorkerPosition or LastKnownSproutPosition
+            if sproutAlive then
+                local liveCFrame = GetObjectCFrame(currentSprout)
+                if liveCFrame then
+                    sproutPosition = liveCFrame.Position
+                    TokenPickupWorkerPosition = sproutPosition
+                    LastKnownSproutPosition = sproutPosition
+                end
+            end
+
+            if not sproutPosition then
+                task.wait(0.1)
+                continue
+            end
+
+            local aquaOnly = TokenPickupWorkerAquaOnly or not sproutAlive
+            local token, tokenCFrame, priorityName = FindNearbyCollectible(
+                sproutPosition,
+                aquaOnly
+            )
+
+            if token and tokenCFrame then
+                emptySince = nil
+                ExtendPostSproutSweepDeadline()
+
+                local latestCFrame = GetObjectCFrame(token)
+                if IsExcludedCollectible(token) then
+                    AttemptedTokens[token] = true
+                    InvalidateTokenScanCache()
+                    task.wait(0.03)
+                    continue
+                end
+
+                local eligible = latestCFrame and IsTokenEligibleForSprout(
+                    latestCFrame.Position,
+                    sproutPosition,
+                    field
+                )
+                if not latestCFrame or not eligible then
+                    TokenRetryAfter[token] = os.clock() + 0.25
+                    InvalidateTokenScanCache()
+                    task.wait(0.05)
+                    continue
+                end
+
+                SetFieldWalkMode(true, Config.TokenWalkSpeed)
+                SetStatus((priorityName or "Token") .. " - walking at speed " .. tostring(Config.TokenWalkSpeed))
+
+                local reached = WalkToTarget(token, latestCFrame)
+                local collected = WaitForTokenPickup(
+                    token,
+                    reached and Config.TokenPickupConfirmSeconds or 0.05
+                )
+
+                if collected then
+                    AttemptedTokens[token] = true
+                    TokenRetryAfter[token] = nil
+                    TokenAttemptCounts[token] = nil
+                    ExtendPostSproutSweepDeadline()
+                    SetStatus("Token collected - moving to next token")
+                else
+                    RecordTokenAttempt(token, reached)
+                    SetStatus("Token not collected - selecting next token")
+                end
+
+                local liveRoot = GetRoot()
+                if liveRoot and IsPositionInsideField(liveRoot.Position, field) then
+                    IsAtActiveField = true
+                    -- Keep speed 60 until the selected-token queue is empty.
+                    SetFieldWalkMode(true, Config.TokenWalkSpeed)
+                end
+
+                InvalidateTokenScanCache()
+                task.wait(0.02)
+            else
+                if sproutAlive then
+                    emptySince = nil
+                    SetFieldWalkMode(true, Config.FieldWalkSpeed)
+                    SetStatus("Sprout active - scanning for aqua / ability tokens")
+                    task.wait(0.08)
+                else
+                    SetFieldWalkMode(true, Config.FieldWalkSpeed)
+                    emptySince = emptySince or os.clock()
+                    local emptyDuration = os.clock() - emptySince
+                    local confirmSeconds = math.max(
+                        0.5,
+                        tonumber(Config.AquaTokenEmptyConfirmSeconds) or 2.0
+                    )
+                    SetStatus("Aqua tokens remaining: 0 - confirming "
+                        .. string.format("%.1f", math.max(0, confirmSeconds - emptyDuration)) .. "s")
+
+                    if emptyDuration >= confirmSeconds then
+                        -- No eligible #6EF4F0 tokens have appeared for the
+                        -- confirmation window. Stop the sweep and request a hop.
+                        TokenSweepHopRequested = true
+                        PostSproutSweepActive = false
+                        PostSproutSweepDeadline = nil
+                        SetStatus("Field aqua tokens exhausted - server hopping")
+                        break
+                    end
+                    task.wait(0.08)
+                end
+            end
+        end
+
+        if workerGeneration == TokenPickupWorkerGeneration then
+            TokenPickupWorkerRunning = false
+            TokenPickupWorkerSprout = nil
+            TokenPickupWorkerPosition = nil
+            TokenPickupWorkerField = nil
+            TokenPickupWorkerAquaOnly = false
+        end
+    end)
+
+    return true
 end
 
 --==================================================
@@ -2399,7 +2517,7 @@ local function FindPublicServer()
 end
 
 local function ServerHop()
-    if not Config.Enabled or IsTeleporting then
+    if not Config.Enabled or IsTeleporting or IsServerHopSearching then
         return
     end
 
@@ -2408,11 +2526,13 @@ local function ServerHop()
         return
     end
 
+    IsServerHopSearching = true
     LastHopTime = os.clock()
     SetStatus("Searching public servers")
 
     local targetServer = FindPublicServer()
     if not targetServer then
+        IsServerHopSearching = false
         SetStatus("No public server found / HTTP unavailable")
         return
     end
@@ -2432,6 +2552,7 @@ local function ServerHop()
 
     if not success then
         IsTeleporting = false
+        IsServerHopSearching = false
         SetStatus("Teleport request failed")
         warn("[SproutHunter] Teleport failed:", teleportError)
     end
@@ -2440,6 +2561,7 @@ end
 TeleportService.TeleportInitFailed:Connect(function(failedPlayer, result)
     if failedPlayer == Player then
         IsTeleporting = false
+        IsServerHopSearching = false
         SetStatus("Teleport failed: " .. tostring(result))
     end
 end)
@@ -2461,12 +2583,28 @@ Button.MouseButton1Click:Connect(function()
         AttemptedTokens = {}
         TokenRetryAfter = setmetatable({}, {__mode = "k"})
         TokenAttemptCounts = setmetatable({}, {__mode = "k"})
+        TokenSweepHopRequested = false
+        IsServerHopSearching = false
+        TokenPickupWorkerGeneration = TokenPickupWorkerGeneration + 1
+        TokenPickupWorkerRunning = false
+        TokenPickupWorkerSprout = nil
+        TokenPickupWorkerPosition = nil
+        TokenPickupWorkerField = nil
+        TokenPickupWorkerAquaOnly = false
 
         Button.Text = "STOP"
         Button.BackgroundColor3 = Color3.fromRGB(190, 60, 60)
         SetStatus("Searching Sprout")
     else
         CancelTween()
+        TokenPickupWorkerGeneration = TokenPickupWorkerGeneration + 1
+        TokenPickupWorkerRunning = false
+        TokenPickupWorkerSprout = nil
+        TokenPickupWorkerPosition = nil
+        TokenPickupWorkerField = nil
+        TokenPickupWorkerAquaOnly = false
+        TokenSweepHopRequested = false
+        IsServerHopSearching = false
         IsAtActiveField = false
         IsRespawningForFullBag = false
         PostSproutSweepActive = false
@@ -2496,7 +2634,15 @@ if Config.AutoStart then
     AttemptedTokens = {}
     TokenScanCacheValid = false
     TokenScanCacheToken = nil
+    TokenScanCacheAquaOnly = nil
     TokenScanNextAt = 0
+    TokenSweepHopRequested = false
+    TokenPickupWorkerGeneration = TokenPickupWorkerGeneration + 1
+    TokenPickupWorkerRunning = false
+    TokenPickupWorkerSprout = nil
+    TokenPickupWorkerPosition = nil
+    TokenPickupWorkerField = nil
+    TokenPickupWorkerAquaOnly = false
     LastSproutScanAt = -math.huge
 
     Button.Text = "STOP"
@@ -2512,6 +2658,16 @@ task.spawn(function()
         task.wait(Config.SearchInterval)
 
         if not Config.Enabled or IsTeleporting or IsRespawningForFullBag then
+            continue
+        end
+
+        if TokenSweepHopRequested then
+            if os.clock() - LastHopTime >= (tonumber(Config.HopCooldown) or 5) then
+                SetStatus("Aqua tokens exhausted - searching a new public server")
+                task.spawn(ServerHop)
+            else
+                SetStatus("Aqua tokens exhausted - hop cooldown")
+            end
             continue
         end
 
@@ -2578,6 +2734,7 @@ task.spawn(function()
                 TokenScanCacheValid = false
                 TokenScanCacheToken = nil
                 TokenScanCachePriorityName = nil
+                TokenScanCacheAquaOnly = nil
                 TokenScanNextAt = 0
             end
 
@@ -2592,6 +2749,7 @@ task.spawn(function()
                 TokenScanCacheValid = false
                 TokenScanCacheToken = nil
                 TokenScanCachePriorityName = nil
+                TokenScanCacheAquaOnly = nil
                 TokenScanNextAt = 0
             end
             PostSproutSweepActive = false
@@ -2647,6 +2805,7 @@ task.spawn(function()
                 TokenScanCacheValid = false
                 TokenScanCacheToken = nil
                 TokenScanCachePriorityName = nil
+                TokenScanCacheAquaOnly = nil
                 TokenScanNextAt = 0
             end
 
@@ -2666,4 +2825,4 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V4.3] Token movement fix: field-surface height filter + retry failed pickups + scan diagnostics; Direct C.Color detection: aqua #6EF4F0 + Ability Tokens RGB(144,255,142)/(250,250,250)/(0,0,0) + post-Sprout sweep + AutoStart Enabled")
+print("[MCK V4.6] Non-blocking continuous token walker at speed 60 (no token TweenService) + horizontal approach to floating drops + post-Sprout #6EF4F0-only sweep + hop after 2s empty-field confirmation + Ability Token RGBs during active Sprout + AutoStart Enabled")
