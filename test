@@ -9,7 +9,7 @@
 --   * Ignore all other Sprout variants and server-hop when none are found
 --   * Check up to 6 empty hives and claim one
 --   * Tween to Hive SpawnPos, then to Sprout
---   * Collect nearby Workspace.Camera.Collectibles (best effort)
+--   * Collect nearby Workspace.Collectibles (best effort)
 --   * Noclip only during travel tweens, restoring collisions afterward
 --   * After reaching the target field, stop tweening and walk at speed 50
 --   * Detect the Sprout's FlowerZones field and move to its center
@@ -2051,16 +2051,11 @@ local function GetPriorityCollectibleName(object)
     return priorityName
 end
 
--- BSS places live token instances named "C" under Workspace > Camera > Collectibles.
--- Resolve this path on each scan because the Camera may be replaced during
--- respawn / teleport transitions. Each direct child named C is treated as one token.
+-- The supplied Explorer view shows live token instances named "C" directly
+-- under Workspace > Collectibles. Resolve the folder on every scan so a
+-- recreated folder is picked up automatically after respawn / transitions.
 local function GetLiveCollectiblesFolder()
-    local camera = Workspace:FindFirstChild("Camera") or Workspace.CurrentCamera
-    if not camera then
-        return nil
-    end
-
-    return camera:FindFirstChild("Collectibles")
+    return Workspace:FindFirstChild("Collectibles")
 end
 
 local function FindNearbyCollectible(sproutPosition)
@@ -2124,7 +2119,7 @@ local function FindNearbyCollectible(sproutPosition)
 
     for _, object in ipairs(folder:GetChildren()) do
         -- The supplied Explorer view confirms that live token Parts are direct
-        -- children named "C" under Workspace.Camera.Collectibles.
+        -- children named "C" under Workspace.Collectibles.
         if object.Name == "C" then
             stats.c = stats.c + 1
 
