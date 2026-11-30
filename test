@@ -1,5 +1,5 @@
 --==================================================
--- CX MCK TIM SPROUT V3.1 - AUTO CLICK WITHOUT CURSOR MOVEMENT
+-- CX MCK TIM SPROUT V3.4 - TOKEN SWEEP + TARGET ROTATION FIX
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -18,8 +18,13 @@
 --   * Search public servers and attempt to hop when no Sprout is found
 --   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
 --   * Exclude Honey tokens from all collectible targeting
+--   * Performance optimization: weak-key metadata caches, throttled scans,
+--     cached FlowerZones parts, and event-driven noclip / WalkSpeed handling
 --   * Automatically reset the character when CoreStats.Pollen reaches Capacity
 --   * Prioritize selected rare items and tween to them at 120 studs/second
+--   * Keep collecting drops after a Sprout disappears; refresh sweep timeout as tokens are handled
+--   * Stay at the current field position between token scans instead of walking back to the Sprout
+--   * Invalidate token target cache after every collection attempt so the next token is selected
 --==================================================
 
 -- Services
@@ -29,7 +34,6 @@ local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
 
 local Player = Players.LocalPlayer
 local PlaceId = game.PlaceId
@@ -54,8 +58,8 @@ local Config = {
 
     -- Only farm these Sprout variants. Unknown / unlisted variants are ignored.
     AllowedSproutTypes = {
-        ["Common Sprout"] = false,
-        ["Rare Sprout"] = false,
+        ["Common Sprout"] = true,
+        ["Rare Sprout"] = true,
         ["Epic Sprout"] = true,
         ["Legendary Sprout"] = true,
         ["Supreme Sprout"] = true,
@@ -117,8 +121,14 @@ local Config = {
         ["Turpentine"] = true,
     },
 
-    SearchInterval = 0.1,
-    HopAfter = 10,
+    SearchInterval = 0.1, -- lightweight control-loop tick; expensive scans are throttled below
+    SproutScanInterval = 0.35, -- full Sprout discovery at most ~3 times/second
+    TokenScanInterval = 0.30, -- full collectible scan at most ~3.3 times/second
+    SproutMetadataCacheTTL = 0.50, -- avoid repeated recursive metadata/color scans
+    CollectibleMetadataCacheTTL = 1.00, -- item labels/textures are cached per token
+    FieldCacheRefresh = 10, -- safety refresh; field additions/removals also invalidate immediately
+    HopAfter = 5,
+    PostSproutTokenSweepSeconds = 15, -- collect remaining drops after the Sprout disappears
     HopCooldown = 5,
     MaxPages = 5,
     MaxHives = 6,
@@ -152,9 +162,47 @@ local BagFullLatched = false
 local AttemptedTokens = {}
 local VisitedServers = {[CurrentJobId] = true}
 
+-- Weak-key caches: removed Sprout/token Instances do not stay in memory.
+local SproutDetectionCache = setmetatable({}, {__mode = "k"})
+local CollectibleMetadataCache = setmetatable({}, {__mode = "k"})
+local LastSproutScanAt = -math.huge
+local CachedSprout = nil
+local CachedSproutType = nil
+local TokenScanNextAt = 0
+local TokenScanCacheSprout = nil
+local TokenScanCacheToken = nil
+local TokenScanCacheCFrame = nil
+local TokenScanCachePriorityName = nil
+local TokenScanCacheValid = false
+
 local ActiveField = nil
 local IsAtActiveField = false
 local SprinklerAttemptedFields = {}
+
+-- The Sprout can disappear before its spawned tokens are collected.
+-- Keep the last valid position and field for a short post-Sprout sweep.
+local LastKnownSproutPosition = nil
+local LastKnownSproutField = nil
+local PostSproutSweepActive = false
+local PostSproutSweepDeadline = nil
+
+local function InvalidateTokenScanCache()
+    TokenScanCacheValid = false
+    TokenScanCacheToken = nil
+    TokenScanCacheCFrame = nil
+    TokenScanCachePriorityName = nil
+    TokenScanNextAt = 0
+end
+
+local function ExtendPostSproutSweepDeadline()
+    if PostSproutSweepActive then
+        local duration = math.max(
+            5,
+            tonumber(Config.PostSproutTokenSweepSeconds) or 15
+        )
+        PostSproutSweepDeadline = os.clock() + duration
+    end
+end
 
 --==================================================
 -- GUI
@@ -274,7 +322,10 @@ local DragStart = nil
 local StartPosition = nil
 
 local function SetStatus(value)
-    Status.Text = "Status: " .. tostring(value)
+    local text = "Status: " .. tostring(value)
+    if Status.Text ~= text then
+        Status.Text = text
+    end
 end
 
 MinimizeButton.MouseButton1Click:Connect(function()
@@ -396,7 +447,9 @@ local function SetFieldWalkMode(enabled)
     SavedWalkSpeed = humanoid.WalkSpeed
     humanoid.WalkSpeed = Config.FieldWalkSpeed
 
-    WalkSpeedConnection = RunService.Heartbeat:Connect(function()
+    -- Event-driven lock: re-apply only when another script changes WalkSpeed,
+    -- instead of checking it on every Heartbeat frame.
+    WalkSpeedConnection = humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
         if not humanoid.Parent or not IsAtActiveField or not Config.Enabled then
             StopFieldWalkMode()
             return
@@ -563,7 +616,7 @@ local function AddSproutColorSequenceSamples(samples, sequence)
     end
 end
 
-local function CollectSproutColors(object)
+local function CollectSproutColors(object, descendants)
     local samples = {}
 
     local function sampleInstance(instance)
@@ -593,13 +646,15 @@ local function CollectSproutColors(object)
 
     sampleInstance(object)
 
-    local ok, descendants = pcall(function()
-        return object:GetDescendants()
-    end)
-    if ok and type(descendants) == "table" then
-        for _, descendant in ipairs(descendants) do
-            sampleInstance(descendant)
-        end
+    if type(descendants) ~= "table" then
+        local ok, result = pcall(function()
+            return object:GetDescendants()
+        end)
+        descendants = (ok and type(result) == "table") and result or {}
+    end
+
+    for _, descendant in ipairs(descendants) do
+        sampleInstance(descendant)
     end
 
     return samples
@@ -651,12 +706,12 @@ local function IsStickerSproutByRainbow(object, samples)
     return distinctBins >= Config.StickerRainbowMinHueBins
 end
 
-local function GetSproutTypeByColor(object)
+local function GetSproutTypeByColor(object, descendants)
     if not Config.SproutColorDetection then
         return nil
     end
 
-    local samples = CollectSproutColors(object)
+    local samples = CollectSproutColors(object, descendants)
     if #samples == 0 then
         return nil
     end
@@ -700,18 +755,17 @@ local function GetSproutTypeByColor(object)
     return bestType
 end
 
-local function GetSproutType(object)
+local function DetectSproutType(object)
     if not object then
         return nil
     end
 
-    -- Check the root instance name first (supports names such as "EpicSprout").
+    -- Fast path: root name and root attributes do not require a recursive scan.
     local detected = NormalizeSproutText(object.Name)
     if detected and Config.AllowedSproutTypes[detected] then
         return detected
     end
 
-    -- Check attributes on the Sprout root.
     local okAttributes, attributes = pcall(function()
         return object:GetAttributes()
     end)
@@ -724,47 +778,50 @@ local function GetSproutType(object)
         end
     end
 
-    -- Check descendant names, StringValue values, and visible text labels.
+    -- Fetch descendants once and reuse the same array for text and color checks.
     local okDescendants, descendants = pcall(function()
         return object:GetDescendants()
     end)
-    if okDescendants and type(descendants) == "table" then
-        for _, descendant in ipairs(descendants) do
-            detected = NormalizeSproutText(descendant.Name)
+    if not okDescendants or type(descendants) ~= "table" then
+        descendants = {}
+    end
+
+    for _, descendant in ipairs(descendants) do
+        detected = NormalizeSproutText(descendant.Name)
+        if detected and Config.AllowedSproutTypes[detected] then
+            return detected
+        end
+
+        if descendant:IsA("StringValue") then
+            detected = NormalizeSproutText(descendant.Value)
             if detected and Config.AllowedSproutTypes[detected] then
                 return detected
             end
-
-            if descendant:IsA("StringValue") then
-                detected = NormalizeSproutText(descendant.Value)
-                if detected and Config.AllowedSproutTypes[detected] then
-                    return detected
-                end
-            elseif descendant:IsA("TextLabel")
-                or descendant:IsA("TextButton")
-                or descendant:IsA("TextBox") then
-                detected = NormalizeSproutText(descendant.Text)
-                if detected and Config.AllowedSproutTypes[detected] then
-                    return detected
-                end
+        elseif descendant:IsA("TextLabel")
+            or descendant:IsA("TextButton")
+            or descendant:IsA("TextBox") then
+            detected = NormalizeSproutText(descendant.Text)
+            if detected and Config.AllowedSproutTypes[detected] then
+                return detected
             end
+        end
 
-            local okChildAttributes, childAttributes = pcall(function()
-                return descendant:GetAttributes()
-            end)
-            if okChildAttributes and type(childAttributes) == "table" then
-                for _, value in pairs(childAttributes) do
-                    detected = NormalizeSproutText(value)
-                    if detected and Config.AllowedSproutTypes[detected] then
-                        return detected
-                    end
+        local okChildAttributes, childAttributes = pcall(function()
+            return descendant:GetAttributes()
+        end)
+        if okChildAttributes and type(childAttributes) == "table" then
+            for _, value in pairs(childAttributes) do
+                detected = NormalizeSproutText(value)
+                if detected and Config.AllowedSproutTypes[detected] then
+                    return detected
                 end
             end
         end
     end
 
-    -- Fall back to the Sprout's actual BasePart / Color3 attribute colors.
-    detected = GetSproutTypeByColor(object)
+    -- Sticker hue history still receives periodic samples, but the object tree
+    -- is traversed only once per uncached detection pass.
+    detected = GetSproutTypeByColor(object, descendants)
     if detected and Config.AllowedSproutTypes[detected] then
         return detected
     end
@@ -772,9 +829,49 @@ local function GetSproutType(object)
     return nil
 end
 
+local function GetSproutType(object)
+    if not object then
+        return nil
+    end
+
+    local now = os.clock()
+    local cached = SproutDetectionCache[object]
+    local ttl = math.max(0.1, tonumber(Config.SproutMetadataCacheTTL) or 0.5)
+
+    if cached and (now - cached.at) < ttl then
+        return cached.value
+    end
+
+    local detected = DetectSproutType(object)
+    SproutDetectionCache[object] = {
+        at = now,
+        value = detected,
+    }
+    return detected
+end
+
 local function FindSprout()
+    local now = os.clock()
+    local scanInterval = math.max(0.1, tonumber(Config.SproutScanInterval) or 0.35)
+
+    -- Between full scans, keep following the cached target's live position.
+    if (now - LastSproutScanAt) < scanInterval then
+        if IsValidTarget(CachedSprout) then
+            local liveCFrame = GetObjectCFrame(CachedSprout)
+            if liveCFrame then
+                return CachedSprout, liveCFrame, CachedSproutType
+            end
+        elseif CachedSprout == nil then
+            return nil, nil, nil
+        end
+    end
+
+    LastSproutScanAt = now
+
     local folder = Workspace:FindFirstChild("Sprouts")
     if not folder then
+        CachedSprout = nil
+        CachedSproutType = nil
         return nil, nil, nil
     end
 
@@ -789,10 +886,9 @@ local function FindSprout()
         if sproutType and Config.AllowedSproutTypes[sproutType] then
             local targetCFrame = GetObjectCFrame(object)
             if targetCFrame then
-                local distance = 0
-                if root then
-                    distance = (root.Position - targetCFrame.Position).Magnitude
-                end
+                local distance = root
+                    and (root.Position - targetCFrame.Position).Magnitude
+                    or 0
 
                 if distance < bestDistance then
                     bestDistance = distance
@@ -804,6 +900,8 @@ local function FindSprout()
         end
     end
 
+    CachedSprout = bestSprout
+    CachedSproutType = bestType
     return bestSprout, bestCFrame, bestType
 end
 
@@ -822,21 +920,63 @@ local function IsPositionInsideField(position, field)
         and math.abs(localPosition.Z) <= field.Size.Z / 2 + 2
 end
 
-local function FindFieldAtPosition(position)
+local CachedFlowerZones = nil
+local CachedFieldParts = {}
+local FieldPartsDirty = true
+local FieldPartsCacheAt = 0
+local FieldAddedConnection = nil
+local FieldRemovingConnection = nil
+
+local function GetCachedFieldParts()
     local zones = Workspace:FindFirstChild("FlowerZones")
-    if not zones then
-        return nil
+    if zones ~= CachedFlowerZones then
+        if FieldAddedConnection then FieldAddedConnection:Disconnect() end
+        if FieldRemovingConnection then FieldRemovingConnection:Disconnect() end
+
+        CachedFlowerZones = zones
+        FieldPartsDirty = true
+        if zones then
+            FieldAddedConnection = zones.DescendantAdded:Connect(function()
+                FieldPartsDirty = true
+            end)
+            FieldRemovingConnection = zones.DescendantRemoving:Connect(function()
+                FieldPartsDirty = true
+            end)
+        end
     end
 
+    if not zones then
+        table.clear(CachedFieldParts)
+        FieldPartsDirty = false
+        return CachedFieldParts
+    end
+
+    local refreshInterval = math.max(2, tonumber(Config.FieldCacheRefresh) or 10)
+    if FieldPartsDirty or (os.clock() - FieldPartsCacheAt) >= refreshInterval then
+        table.clear(CachedFieldParts)
+        for _, object in ipairs(zones:GetDescendants()) do
+            if object:IsA("BasePart") then
+                table.insert(CachedFieldParts, object)
+            end
+        end
+        FieldPartsCacheAt = os.clock()
+        FieldPartsDirty = false
+    end
+
+    return CachedFieldParts
+end
+
+local function FindFieldAtPosition(position)
+    local fields = GetCachedFieldParts()
     local bestField = nil
     local bestDistance = math.huge
 
-    for _, object in ipairs(zones:GetDescendants()) do
-        if object:IsA("BasePart") and IsPositionInsideField(position, object) then
-            local distance = (object.Position - position).Magnitude
+    for _, field in ipairs(fields) do
+        if field.Parent and IsPositionInsideField(position, field) then
+            local distance = (field.Position - position).Magnitude
             if distance < bestDistance then
                 bestDistance = distance
-                bestField = object
+                bestField = field
             end
         end
     end
@@ -856,24 +996,28 @@ local function StartTweenNoclip()
 
     table.clear(NoclipOriginal)
 
-    local function applyNoclip()
-        local character = Player.Character
-        if not character then
-            return
-        end
+    local character = Player.Character
+    if not character then
+        return
+    end
 
-        for _, descendant in ipairs(character:GetDescendants()) do
-            if descendant:IsA("BasePart") then
-                if NoclipOriginal[descendant] == nil then
-                    NoclipOriginal[descendant] = descendant.CanCollide
-                end
-                descendant.CanCollide = false
+    local function applyNoclip(instance)
+        if instance:IsA("BasePart") then
+            if NoclipOriginal[instance] == nil then
+                NoclipOriginal[instance] = instance.CanCollide
+            end
+            if instance.CanCollide then
+                instance.CanCollide = false
             end
         end
     end
 
-    applyNoclip()
-    NoclipConnection = RunService.Stepped:Connect(applyNoclip)
+    -- One initial scan per tween, then handle newly created parts by event.
+    for _, descendant in ipairs(character:GetDescendants()) do
+        applyNoclip(descendant)
+    end
+
+    NoclipConnection = character.DescendantAdded:Connect(applyNoclip)
 end
 
 local function StopTweenNoclip()
@@ -1556,77 +1700,88 @@ local function HasHoneyTokenTexture(instance)
     return false
 end
 
-local function IsHoneyToken(object)
-    if not Config.ExcludeHoneyTokens or not object then
-        return false
+local function GetCollectibleMetadata(object)
+    if not object then
+        return false, nil
     end
 
-    local function IsHoneyLabel(value)
+    local now = os.clock()
+    local cached = CollectibleMetadataCache[object]
+    local ttl = math.max(0.2, tonumber(Config.CollectibleMetadataCacheTTL) or 1.0)
+    if cached and (now - cached.at) < ttl then
+        return cached.isHoney, cached.priorityName
+    end
+
+    local function isHoneyLabel(value)
         local normalized = NormalizeCollectibleLabel(value)
         return normalized ~= nil and HoneyTokenLabels[normalized] == true
     end
 
-    if IsHoneyLabel(object.Name)
-        or IsHoneyLabel(object:GetAttribute("ItemName"))
-        or IsHoneyLabel(object:GetAttribute("Name"))
-        or IsHoneyLabel(object:GetAttribute("TokenName"))
-        or HasHoneyTokenTexture(object) then
-        return true
-    end
+    local priorityMap = Config.PriorityCollectibles or {}
+    local isHoney = isHoneyLabel(object.Name)
+        or isHoneyLabel(object:GetAttribute("ItemName"))
+        or isHoneyLabel(object:GetAttribute("Name"))
+        or isHoneyLabel(object:GetAttribute("TokenName"))
+        or HasHoneyTokenTexture(object)
 
-    for _, descendant in ipairs(object:GetDescendants()) do
-        if IsHoneyLabel(descendant.Name)
-            or IsHoneyLabel(descendant:GetAttribute("ItemName"))
-            or IsHoneyLabel(descendant:GetAttribute("Name"))
-            or IsHoneyLabel(descendant:GetAttribute("TokenName"))
-            or HasHoneyTokenTexture(descendant) then
-            return true
+    local priorityName = priorityMap[object.Name] and object.Name or nil
+    if not priorityName then
+        local itemName = object:GetAttribute("ItemName") or object:GetAttribute("Name")
+        if type(itemName) == "string" and priorityMap[itemName] then
+            priorityName = itemName
         end
     end
 
-    -- Many BSS collectible tokens store the honey icon specifically in BackDecal.
-    local backDecal = object:FindFirstChild("BackDecal")
-    if backDecal and (backDecal:IsA("Decal") or backDecal:IsA("Texture")) then
-        if IsHoneyTexture(backDecal.Texture) then
-            return true
+    if not isHoney then
+        local ok, descendants = pcall(function()
+            return object:GetDescendants()
+        end)
+        if ok and type(descendants) == "table" then
+            for _, descendant in ipairs(descendants) do
+                if isHoneyLabel(descendant.Name)
+                    or isHoneyLabel(descendant:GetAttribute("ItemName"))
+                    or isHoneyLabel(descendant:GetAttribute("Name"))
+                    or isHoneyLabel(descendant:GetAttribute("TokenName"))
+                    or HasHoneyTokenTexture(descendant) then
+                    isHoney = true
+                    break
+                end
+
+                if not priorityName then
+                    if priorityMap[descendant.Name] then
+                        priorityName = descendant.Name
+                    else
+                        local descendantItemName = descendant:GetAttribute("ItemName")
+                            or descendant:GetAttribute("Name")
+                        if type(descendantItemName) == "string"
+                            and priorityMap[descendantItemName] then
+                            priorityName = descendantItemName
+                        end
+                    end
+                end
+            end
         end
     end
 
-    return false
+    CollectibleMetadataCache[object] = {
+        at = now,
+        isHoney = isHoney,
+        priorityName = priorityName,
+    }
+    return isHoney, priorityName
+end
+
+local function IsHoneyToken(object)
+    if not Config.ExcludeHoneyTokens then
+        return false
+    end
+    local isHoney = GetCollectibleMetadata(object)
+    return isHoney
 end
 
 local function GetPriorityCollectibleName(object)
-    if not object then
-        return nil
-    end
-
-    local priorityMap = Config.PriorityCollectibles or {}
-
-    if priorityMap[object.Name] then
-        return object.Name
-    end
-
-    local itemName = object:GetAttribute("ItemName")
-        or object:GetAttribute("Name")
-    if type(itemName) == "string" and priorityMap[itemName] then
-        return itemName
-    end
-
-    -- Some collectible wrappers expose the item label on a child instance.
-    for _, descendant in ipairs(object:GetDescendants()) do
-        if priorityMap[descendant.Name] then
-            return descendant.Name
-        end
-
-        local descendantItemName = descendant:GetAttribute("ItemName")
-            or descendant:GetAttribute("Name")
-        if type(descendantItemName) == "string"
-            and priorityMap[descendantItemName] then
-            return descendantItemName
-        end
-    end
-
-    return nil
+    local _, priorityName = GetCollectibleMetadata(object)
+    return priorityName
 end
 
 local function FindNearbyCollectible(sproutPosition)
@@ -1648,6 +1803,30 @@ local function FindNearbyCollectible(sproutPosition)
     if sproutField ~= field or not IsTokenInsideField(sproutPosition, field) then
         return nil, nil, nil
     end
+
+    local now = os.clock()
+    local tokenScanInterval = math.max(0.1, tonumber(Config.TokenScanInterval) or 0.30)
+    if TokenScanCacheValid
+        and TokenScanCacheSprout == CurrentSprout
+        and now < TokenScanNextAt then
+        local cachedToken = TokenScanCacheToken
+        if cachedToken and IsValidTarget(cachedToken)
+            and not AttemptedTokens[cachedToken]
+            and not IsHoneyToken(cachedToken) then
+            local cachedCFrame = GetObjectCFrame(cachedToken)
+            if cachedCFrame and IsTokenEligibleForSprout(
+                cachedCFrame.Position, sproutPosition, field
+            ) then
+                return cachedToken, cachedCFrame, TokenScanCachePriorityName
+            end
+        elseif not cachedToken then
+            return nil, nil, nil
+        end
+    end
+
+    TokenScanNextAt = now + tokenScanInterval
+    TokenScanCacheSprout = CurrentSprout
+    TokenScanCacheValid = true
 
     local bestPriorityToken = nil
     local bestPriorityCFrame = nil
@@ -1699,20 +1878,29 @@ local function FindNearbyCollectible(sproutPosition)
 
     -- Any eligible priority item wins over every ordinary collectible.
     if bestPriorityToken then
+        TokenScanCacheToken = bestPriorityToken
+        TokenScanCacheCFrame = bestPriorityCFrame
+        TokenScanCachePriorityName = bestPriorityName
         return bestPriorityToken, bestPriorityCFrame, bestPriorityName
     end
 
+    TokenScanCacheToken = bestNormalToken
+    TokenScanCacheCFrame = bestNormalCFrame
+    TokenScanCachePriorityName = nil
     return bestNormalToken, bestNormalCFrame, nil
 end
 
-local function FarmNearSprout(sprout, sproutCFrame)
-    if not Config.Enabled or not IsValidTarget(sprout) then
-        return
+local function FarmNearSprout(sprout, sproutCFrame, allowMissingSprout)
+    if not Config.Enabled or not sproutCFrame then
+        return false
+    end
+    if not allowMissingSprout and not IsValidTarget(sprout) then
+        return false
     end
 
     if not ActiveField or not IsAtActiveField then
         SetStatus("Waiting to reach Sprout field")
-        return
+        return false
     end
 
     -- No tween once inside the field: walk normally at speed 50.
@@ -1744,16 +1932,18 @@ local function FarmNearSprout(sprout, sproutCFrame)
             -- Priority drops use a dedicated faster tween only after the same
             -- strict field + horizontal radius + vertical height validation.
             SetStatus("Priority: " .. priorityName .. " - Tween " .. tostring(Config.PriorityTokenSpeed))
-            local reached = TweenTo(
+            TweenTo(
                 token,
                 tokenCFrame,
                 Config.PriorityTokenHeight,
                 Config.PriorityTokenSpeed
             )
 
-            if reached or not IsValidTarget(token) then
-                AttemptedTokens[token] = true
-            end
+            -- Record one attempt even if pathing times out. This lets the next
+            -- scan select a different ability token instead of looping on one drop.
+            AttemptedTokens[token] = true
+            InvalidateTokenScanCache()
+            ExtendPostSproutSweepDeadline()
 
             -- Re-enable field walking / AutoClick after the priority-item trip,
             -- provided the character is still inside the active field.
@@ -1769,22 +1959,25 @@ local function FarmNearSprout(sprout, sproutCFrame)
         else
             SetStatus("Walking to Sprout token - Speed 50")
             local reached = WalkToTarget(token, tokenCFrame)
+            AttemptedTokens[token] = true
+            InvalidateTokenScanCache()
+            ExtendPostSproutSweepDeadline()
             if reached then
-                AttemptedTokens[token] = true
                 task.wait(0.2)
             end
         end
+        -- A token attempt is complete. The next main-loop pass will scan again
+        -- and choose a different unattempted collectible in the same field.
+        return true
     else
-        local root = GetRoot()
-        if root and (root.Position - sproutCFrame.Position).Magnitude > Config.ArrivalDistance then
-            SetStatus("Walking inside field - Speed 50")
-            local _, humanoid = GetCharacterParts()
-            if humanoid then
-                humanoid:MoveTo(sproutCFrame.Position)
-            end
+        -- Do not send the character back to the Sprout between token scans.
+        -- Stay in the current field position and keep looking for the next drop.
+        if allowMissingSprout then
+            SetStatus("Sprout popped - collecting remaining field tokens")
         else
-            SetStatus("Sprout Found - AutoClick 100ms - Speed 50")
+            SetStatus("No eligible token - waiting in field")
         end
+        return false
     end
 end
 
@@ -1913,6 +2106,11 @@ Button.MouseButton1Click:Connect(function()
     if Config.Enabled then
         LastSproutTime = os.clock()
         CurrentSprout = nil
+        LastKnownSproutPosition = nil
+        LastKnownSproutField = nil
+        PostSproutSweepActive = false
+        PostSproutSweepDeadline = nil
+        ActiveField = nil
         AttemptedTokens = {}
 
         Button.Text = "STOP"
@@ -1922,6 +2120,8 @@ Button.MouseButton1Click:Connect(function()
         CancelTween()
         IsAtActiveField = false
         IsRespawningForFullBag = false
+        PostSproutSweepActive = false
+        PostSproutSweepDeadline = nil
         StopFieldWalkMode()
         StopTweenNoclip()
         Button.Text = "START"
@@ -1939,7 +2139,16 @@ if Config.AutoStart then
     Config.Enabled = true
     LastSproutTime = os.clock()
     CurrentSprout = nil
+    LastKnownSproutPosition = nil
+    LastKnownSproutField = nil
+    PostSproutSweepActive = false
+    PostSproutSweepDeadline = nil
+    ActiveField = nil
     AttemptedTokens = {}
+    TokenScanCacheValid = false
+    TokenScanCacheToken = nil
+    TokenScanNextAt = 0
+    LastSproutScanAt = -math.huge
 
     Button.Text = "STOP"
     Button.BackgroundColor3 = Color3.fromRGB(190, 60, 60)
@@ -1958,15 +2167,84 @@ task.spawn(function()
         end
 
         local sprout, targetCFrame, sproutType = FindSprout()
+        local now = os.clock()
+        local missingTime = now - LastSproutTime
+        local sweepSeconds = math.max(
+            tonumber(Config.PostSproutTokenSweepSeconds) or 15,
+            tonumber(Config.HopAfter) or 0
+        )
+        local previousSproutWasPopped = CurrentSprout ~= nil
+            and not IsValidTarget(CurrentSprout)
+        local savedField = LastKnownSproutField
+        local savedPosition = LastKnownSproutPosition
+        local canSweepPreviousSprout = previousSproutWasPopped
+            and savedPosition ~= nil
+            and savedField ~= nil
+            and IsValidTarget(savedField)
 
-        if sprout and targetCFrame and sproutType then
+        -- Start one post-Sprout collection window when the active Sprout vanishes.
+        -- Its deadline is refreshed whenever a token is selected/processed, so
+        -- a long chain of Ability Tokens cannot be cut off by the original timer.
+        if canSweepPreviousSprout and not PostSproutSweepActive then
+            PostSproutSweepActive = true
+            PostSproutSweepDeadline = now + sweepSeconds
+            InvalidateTokenScanCache()
+        end
+
+        -- Give the previous Sprout's drops priority over a different Sprout.
+        -- Keep the previous field active until the quiet-window deadline expires.
+        local shouldSweepPreviousSprout = canSweepPreviousSprout
+            and PostSproutSweepActive
+            and PostSproutSweepDeadline ~= nil
+            and now <= PostSproutSweepDeadline
+
+        if shouldSweepPreviousSprout then
+
+            ActiveField = savedField
+            local root = GetRoot()
+            if root and IsPositionInsideField(root.Position, savedField) then
+                IsAtActiveField = true
+                SetFieldWalkMode(true)
+            else
+                IsAtActiveField = false
+                EnsureSprinklerAtField(savedField)
+            end
+
+            if IsAtActiveField and Config.Enabled then
+                FarmNearSprout(nil, CFrame.new(savedPosition), true)
+            else
+                SetStatus("Returning to last Sprout field to collect drops")
+            end
+
+        elseif sprout and targetCFrame and sproutType then
+            -- The previous Sprout's sweep window has ended; switch to the new target.
+            if previousSproutWasPopped then
+                CurrentSprout = nil
+                LastKnownSproutPosition = nil
+                LastKnownSproutField = nil
+                PostSproutSweepActive = false
+                PostSproutSweepDeadline = nil
+                ActiveField = nil
+                IsAtActiveField = false
+                TokenScanCacheValid = false
+                TokenScanCacheToken = nil
+                TokenScanCachePriorityName = nil
+                TokenScanNextAt = 0
+            end
+
             LastSproutTime = os.clock()
             SetStatus("Found allowed target: " .. sproutType)
 
             if CurrentSprout ~= sprout then
                 CurrentSprout = sprout
                 AttemptedTokens = {}
+                TokenScanCacheValid = false
+                TokenScanCacheToken = nil
+                TokenScanCachePriorityName = nil
+                TokenScanNextAt = 0
             end
+            PostSproutSweepActive = false
+            LastKnownSproutPosition = targetCFrame.Position
 
             -- Identify the field containing this Sprout.
             local field = FindFieldAtPosition(targetCFrame.Position)
@@ -1976,10 +2254,12 @@ task.spawn(function()
                     StopFieldWalkMode()
                     ActiveField = field
                 end
+                LastKnownSproutField = field
             else
                 IsAtActiveField = false
                 StopFieldWalkMode()
                 ActiveField = nil
+                LastKnownSproutField = nil
             end
 
             -- Claim a hive first if the player does not own one.
@@ -1998,25 +2278,41 @@ task.spawn(function()
                 -- Refresh the Sprout position after the hive/field trip.
                 local refreshedCFrame = GetObjectCFrame(sprout)
                 if refreshedCFrame then
-                    FarmNearSprout(sprout, refreshedCFrame)
+                    LastKnownSproutPosition = refreshedCFrame.Position
+                    LastKnownSproutField = field
+                    FarmNearSprout(sprout, refreshedCFrame, false)
                 end
             end
+
         else
-            CurrentSprout = nil
+            -- No previous Sprout remains to sweep. For an empty server, keep
+            -- the original shorter HopAfter behavior.
+            if previousSproutWasPopped then
+                CurrentSprout = nil
+                LastKnownSproutPosition = nil
+                LastKnownSproutField = nil
+                PostSproutSweepActive = false
+                PostSproutSweepDeadline = nil
+                TokenScanCacheValid = false
+                TokenScanCacheToken = nil
+                TokenScanCachePriorityName = nil
+                TokenScanNextAt = 0
+            end
+
             ActiveField = nil
             IsAtActiveField = false
             StopFieldWalkMode()
-            AttemptedTokens = {}
 
-            local missingTime = os.clock() - LastSproutTime
-            if missingTime >= Config.HopAfter then
+            local waitBeforeHop = previousSproutWasPopped and sweepSeconds
+                or math.max(0, tonumber(Config.HopAfter) or 5)
+            if missingTime >= waitBeforeHop then
                 task.spawn(ServerHop)
             else
                 SetStatus("No allowed Sprout - hopping in "
-                    .. math.max(0, math.ceil(Config.HopAfter - missingTime)) .. "s")
+                    .. math.max(0, math.ceil(waitBeforeHop - missingTime)) .. "s")
             end
         end
     end
 end)
 
-print("[Cx mck tìm sprout V2.8] Color-based Sprout Detection + AutoStart Enabled")
+print("[Cx mck tìm sprout V3.4] Sliding post-Sprout token sweep + ability token rotation + AutoStart Enabled")
