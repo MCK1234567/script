@@ -46,7 +46,7 @@ local Config = {
     Enabled = false,
     AutoStart = true, -- automatically start when the script finishes loading
 
-    Speed = 120, -- travel speed while tweening to a hive / field
+    Speed = 60, -- travel speed while tweening to a hive / field
     FieldWalkSpeed = 50, -- normal Humanoid walking speed after reaching the field
     WalkToTimeout = 7,
     SproutHeight = 5,
@@ -209,17 +209,15 @@ end
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
 -- Remove previous versions to avoid duplicate GUIs
-local OldGui = PlayerGui:FindFirstChild("Cx mck tìm sprout")
-if OldGui then
-    OldGui:Destroy()
-end
-local PreviousGui = PlayerGui:FindFirstChild("BSS_SproutHunter")
-if PreviousGui then
-    PreviousGui:Destroy()
+for _, oldName in ipairs({"MCK", "Cx mck tìm sprout", "BSS_SproutHunter"}) do
+    local oldGui = PlayerGui:FindFirstChild(oldName)
+    if oldGui then
+        oldGui:Destroy()
+    end
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "Cx mck tìm sprout"
+Gui.Name = "MCK"
 Gui.ResetOnSpawn = false
 Gui.IgnoreGuiInset = false
 Gui.DisplayOrder = 50
@@ -243,8 +241,8 @@ Title.Name = "Title"
 Title.Position = UDim2.fromOffset(18, 0)
 Title.Size = UDim2.new(1, -60, 0, 38)
 Title.BackgroundTransparency = 1
-Title.Text = "Cx mck tìm sprout"
-Title.TextColor3 = Color3.fromRGB(100, 220, 150)
+Title.Text = "MCK"
+Title.TextColor3 = Color3.fromRGB(77, 166, 255) -- #4DA6FF
 Title.TextSize = 15
 Title.Font = Enum.Font.GothamBold
 Title.TextXAlignment = Enum.TextXAlignment.Center
