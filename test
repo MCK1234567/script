@@ -1,5 +1,5 @@
 --==================================================
--- MCK SPROUT HUNTER V3.8 - ALL AQUA COLOR TOKEN COLLECTION + POST-SPROUT SWEEP
+-- MCK SPROUT HUNTER V4.1 - DIRECT C.COLOR DETECTION + CAMERA.COLLECTIBLES SCAN
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -9,7 +9,7 @@
 --   * Ignore all other Sprout variants and server-hop when none are found
 --   * Check up to 6 empty hives and claim one
 --   * Tween to Hive SpawnPos, then to Sprout
---   * Collect nearby Workspace.Collectibles (best effort)
+--   * Collect nearby Workspace.Camera.Collectibles (best effort)
 --   * Noclip only during travel tweens, restoring collisions afterward
 --   * After reaching the target field, stop tweening and walk at speed 50
 --   * Detect the Sprout's FlowerZones field and move to its center
@@ -60,7 +60,7 @@ local Config = {
     -- EVERY collectible matching aqua #6EF4F0 is eligible, independent of
     -- Instance name / item label (including Treat if it has this exact tint).
     -- Honey tokens remain excluded by label, texture, or gold color #DFBB1B.
-    SproutDropTokenColor = Color3.fromRGB(110, 244, 240), -- #6EF4F0
+    SproutDropTokenColor = Color3.fromRGB(110, 244, 240), -- #6EF4F0; direct C.Color is checked first
     HoneyTokenColor = Color3.fromRGB(223, 187, 27), -- #DFBB1B
     CollectibleColorTolerance = 0.10, -- normalized RGB distance; lower is stricter
     CollectAllAquaColorTokens = true,
@@ -1841,6 +1841,20 @@ local function GetCollectibleMetadata(object)
     local colorSamples = {}
     CollectInstanceColors(colorSamples, object)
 
+    -- The supplied Explorer screenshot shows each live token as a direct child
+    -- named "C" with BasePart properties. Its Properties panel reports
+    -- Color = [110, 244, 240] (RGB #6EF4F0). Check that exact BasePart.Color
+    -- first, rather than relying on BrickColor's display label, texture IDs,
+    -- descendant colors, or an item-name attribute.
+    local directBasePartAqua = false
+    if object:IsA("BasePart") then
+        directBasePartAqua = IsColorNear(
+            object.Color,
+            Config.SproutDropTokenColor or Color3.fromRGB(110, 244, 240),
+            math.max(0, tonumber(Config.CollectibleColorTolerance) or 0.10)
+        )
+    end
+
     for _, descendant in ipairs(descendants) do
         CollectInstanceColors(colorSamples, descendant)
 
@@ -1876,7 +1890,7 @@ local function GetCollectibleMetadata(object)
         isHoney = true
     end
 
-    local isSproutDropColor = HasCollectibleColor(
+    local isSproutDropColor = directBasePartAqua or HasCollectibleColor(
         colorSamples,
         Config.SproutDropTokenColor or Color3.fromRGB(110, 244, 240)
     )
@@ -1916,8 +1930,20 @@ local function GetPriorityCollectibleName(object)
     return priorityName
 end
 
+-- BSS places live token instances named "C" under Workspace > Camera > Collectibles.
+-- Resolve this path on each scan because the Camera may be replaced during
+-- respawn / teleport transitions. Each direct child named C is treated as one token.
+local function GetLiveCollectiblesFolder()
+    local camera = Workspace:FindFirstChild("Camera") or Workspace.CurrentCamera
+    if not camera then
+        return nil
+    end
+
+    return camera:FindFirstChild("Collectibles")
+end
+
 local function FindNearbyCollectible(sproutPosition)
-    local folder = Workspace:FindFirstChild("Collectibles")
+    local folder = GetLiveCollectiblesFolder()
     local root = GetRoot()
     local field = ActiveField
 
@@ -1970,7 +1996,10 @@ local function FindNearbyCollectible(sproutPosition)
     local bestNormalDistance = math.huge
 
     for _, object in ipairs(folder:GetChildren()) do
-        if (object:IsA("BasePart") or object:IsA("Model"))
+        -- In this BSS hierarchy every live collectible is a direct child named "C".
+        -- Do not depend on the token having a descriptive name such as "Token";
+        -- C may be a Part, MeshPart, Model, or a container holding a BasePart.
+        if object.Name == "C"
             and not AttemptedTokens[object]
             and not IsExcludedCollectible(object) then
 
@@ -2447,4 +2476,4 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V3.8] Collect all #6EF4F0 tokens + gold Honey exclusion + post-Sprout sweep + AutoStart Enabled")
+print("[MCK V4.1] Direct C.Color detection in Workspace.Camera.Collectibles (#6EF4F0) + post-Sprout sweep + AutoStart Enabled")
