@@ -1,5 +1,5 @@
 --==================================================
--- MCK SPROUT HUNTER V4.1 - DIRECT C.COLOR DETECTION + CAMERA.COLLECTIBLES SCAN
+-- MCK SPROUT HUNTER V4.3 - TOKEN COLLECTION MOVEMENT FIX
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -74,7 +74,7 @@ local Config = {
         Color3.fromRGB(250, 250, 250), -- near white
         Color3.fromRGB(0, 0, 0),       -- black
     },
-    AbilityTokenColorTolerance = 0.025, -- tight match to avoid unrelated similarly colored objects
+    AbilityTokenColorTolerance = 0.08, -- tolerate slight visual tint/rounding differences
     PrioritizeAbilityTokenColors = true,
     AbilityTokenPriorityName = "Ability Token",
 
@@ -109,7 +109,7 @@ local Config = {
     -- Matching uses the collectible Instance name, an ItemName/Name attribute,
     -- or a matching descendant name when the game exposes one.
     PriorityTokenSpeed = 120, -- tween speed for priority collectibles (studs/second)
-    PriorityTokenHeight = 1.5, -- hover offset above a priority collectible
+    PriorityTokenHeight = 2.5, -- place the character body through the token pickup area
     PriorityCollectibles = {
         ["Blue Extract"] = true,
         ["Caustic Wax"] = true,
@@ -145,7 +145,7 @@ local Config = {
 
     SearchInterval = 0.1, -- lightweight control-loop tick; expensive scans are throttled below
     SproutScanInterval = 0.35, -- full Sprout discovery at most ~3 times/second
-    TokenScanInterval = 0.30, -- full collectible scan at most ~3.3 times/second
+    TokenScanInterval = 0.15, -- refresh collectible targets about 6-7 times/second
     SproutMetadataCacheTTL = 0.50, -- avoid repeated recursive metadata/color scans
     CollectibleMetadataCacheTTL = 1.00, -- item labels/textures are cached per token
     FieldCacheRefresh = 10, -- safety refresh; field additions/removals also invalidate immediately
@@ -182,6 +182,12 @@ local IsClaimingHive = false
 local IsRespawningForFullBag = false
 local BagFullLatched = false
 local AttemptedTokens = {}
+-- Failed pathing/pickup attempts are cooled down instead of permanently
+-- blacklisting a live token. This prevents one missed touch from making the
+-- scanner report "No eligible token" while valid tokens remain in the field.
+local TokenRetryAfter = setmetatable({}, {__mode = "k"})
+local TokenAttemptCounts = setmetatable({}, {__mode = "k"})
+local LastTokenScanSummary = "not scanned yet"
 local VisitedServers = {[CurrentJobId] = true}
 
 -- Weak-key caches: removed Sprout/token Instances do not stay in memory.
@@ -1643,19 +1649,36 @@ local function IsTokenEligibleForSprout(tokenPosition, sproutPosition, field)
     if typeof(tokenPosition) ~= "Vector3"
         or typeof(sproutPosition) ~= "Vector3"
         or not field
-        or not IsTokenInsideField(sproutPosition, field)
+        or not field:IsA("BasePart") then
+        return false, "invalid-position"
+    end
+
+    if not IsTokenInsideField(sproutPosition, field)
         or not IsTokenInsideField(tokenPosition, field) then
-        return false
+        return false, "outside-field"
     end
 
     local delta = tokenPosition - sproutPosition
     local horizontalDistance = Vector2.new(delta.X, delta.Z).Magnitude
-    local verticalDistance = math.abs(delta.Y)
     local horizontalLimit = math.max(0, tonumber(Config.TokenRadius) or 0)
-    local verticalLimit = math.max(0, tonumber(Config.TokenVerticalRadius) or 0)
+    if horizontalDistance > horizontalLimit then
+        return false, "outside-radius"
+    end
 
-    return horizontalDistance <= horizontalLimit
-        and verticalDistance <= verticalLimit
+    -- Tokens are spawned above the flower field and the Sprout's pivot can
+    -- sit at a different height. Measure the vertical limit from the top
+    -- surface of the field instead of from the Sprout pivot. This keeps the
+    -- height filter meaningful without rejecting valid drops floating above
+    -- a taller Sprout model.
+    local tokenLocal = field.CFrame:PointToObjectSpace(tokenPosition)
+    local fieldTopY = field.Size.Y / 2
+    local verticalDistance = math.abs(tokenLocal.Y - fieldTopY)
+    local verticalLimit = math.max(0, tonumber(Config.TokenVerticalRadius) or 0)
+    if verticalDistance > verticalLimit then
+        return false, "outside-height"
+    end
+
+    return true, "eligible"
 end
 
 -- Identify Honey tokens by their exposed instance names or item-name metadata.
@@ -1842,11 +1865,29 @@ local function GetCollectibleMetadata(object)
     end
 
     local priorityMap = Config.PriorityCollectibles or {}
-    local isHoney = isHoneyLabel(object.Name)
+    local rootHasHoneyLabel = isHoneyLabel(object.Name)
         or isHoneyLabel(object:GetAttribute("ItemName"))
         or isHoneyLabel(object:GetAttribute("Name"))
         or isHoneyLabel(object:GetAttribute("TokenName"))
-        or HasHoneyTokenTexture(object)
+
+    -- A direct BasePart color matching a configured collectible color is more
+    -- reliable than a generic/decorative descendant texture. Do not let a
+    -- shared BackDecal on a colored C part incorrectly classify it as Honey.
+    local directColorIsKnownCollectible = false
+    if object:IsA("BasePart") then
+        directColorIsKnownCollectible = IsColorNear(
+            object.Color,
+            Config.SproutDropTokenColor or Color3.fromRGB(110, 244, 240),
+            math.max(0, tonumber(Config.CollectibleColorTolerance) or 0.10)
+        ) or HasAnyCollectibleColor(
+            {object.Color},
+            Config.AbilityTokenColors,
+            Config.AbilityTokenColorTolerance
+        )
+    end
+
+    local isHoney = rootHasHoneyLabel
+        or (not directColorIsKnownCollectible and HasHoneyTokenTexture(object))
 
     local priorityName = priorityMap[object.Name] and object.Name or nil
     if not priorityName then
@@ -1898,11 +1939,13 @@ local function GetCollectibleMetadata(object)
         CollectInstanceColors(colorSamples, descendant)
 
         if not isHoney then
-            if isHoneyLabel(descendant.Name)
+            local descendantHoneyLabel = isHoneyLabel(descendant.Name)
                 or isHoneyLabel(descendant:GetAttribute("ItemName"))
                 or isHoneyLabel(descendant:GetAttribute("Name"))
                 or isHoneyLabel(descendant:GetAttribute("TokenName"))
-                or HasHoneyTokenTexture(descendant) then
+            local descendantHoneyTexture = not directColorIsKnownCollectible
+                and HasHoneyTokenTexture(descendant)
+            if descendantHoneyLabel or descendantHoneyTexture then
                 isHoney = true
             end
         end
@@ -1921,10 +1964,30 @@ local function GetCollectibleMetadata(object)
         end
     end
 
-    local isHoneyColor = HasCollectibleColor(
-        colorSamples,
-        Config.HoneyTokenColor or Color3.fromRGB(223, 187, 27)
-    )
+    -- Honey color is checked against the visible token BasePart itself (or
+    -- BaseParts of a model), not every decorative descendant. Checking every
+    -- particle/highlight color could incorrectly exclude an otherwise valid
+    -- aqua/ability token because of a gold decorative effect.
+    local honeyColor = Config.HoneyTokenColor or Color3.fromRGB(223, 187, 27)
+    local isHoneyColor = false
+    if object:IsA("BasePart") then
+        isHoneyColor = IsColorNear(
+            object.Color,
+            honeyColor,
+            math.max(0, tonumber(Config.CollectibleColorTolerance) or 0.10)
+        )
+    else
+        for _, descendant in ipairs(descendants) do
+            if descendant:IsA("BasePart") and IsColorNear(
+                descendant.Color,
+                honeyColor,
+                math.max(0, tonumber(Config.CollectibleColorTolerance) or 0.10)
+            ) then
+                isHoneyColor = true
+                break
+            end
+        end
+    end
     if isHoneyColor then
         isHoney = true
     end
@@ -2053,40 +2116,72 @@ local function FindNearbyCollectible(sproutPosition)
     local bestNormalCFrame = nil
     local bestNormalDistance = math.huge
 
+    local stats = {
+        c = 0, honey = 0, noPosition = 0,
+        outsideField = 0, outsideRadius = 0, outsideHeight = 0,
+        eligible = 0, priority = 0,
+    }
+
     for _, object in ipairs(folder:GetChildren()) do
-        -- In this BSS hierarchy every live collectible is a direct child named "C".
-        -- Do not depend on the token having a descriptive name such as "Token";
-        -- C may be a Part, MeshPart, Model, or a container holding a BasePart.
-        if object.Name == "C"
-            and not AttemptedTokens[object]
-            and not IsExcludedCollectible(object) then
+        -- The supplied Explorer view confirms that live token Parts are direct
+        -- children named "C" under Workspace.Camera.Collectibles.
+        if object.Name == "C" then
+            stats.c = stats.c + 1
 
-            local tokenCFrame = GetObjectCFrame(object)
-            if tokenCFrame then
-                local tokenPosition = tokenCFrame.Position
+            local isHoney = IsExcludedCollectible(object)
+            if isHoney then
+                stats.honey = stats.honey + 1
+            elseif not AttemptedTokens[object]
+                and (not TokenRetryAfter[object] or now >= TokenRetryAfter[object]) then
 
-                -- Reject anything outside this field, outside TokenRadius,
-                -- or above/below TokenVerticalRadius from the Sprout.
-                if IsTokenEligibleForSprout(tokenPosition, sproutPosition, field) then
-                    local fromPlayer = (tokenPosition - root.Position).Magnitude
-                    local priorityName = GetPriorityCollectibleName(object)
+                local tokenCFrame = GetObjectCFrame(object)
+                if not tokenCFrame then
+                    stats.noPosition = stats.noPosition + 1
+                else
+                    local tokenPosition = tokenCFrame.Position
+                    local eligible, rejectReason = IsTokenEligibleForSprout(
+                        tokenPosition, sproutPosition, field
+                    )
 
-                    if priorityName then
-                        if fromPlayer < bestPriorityDistance then
-                            bestPriorityDistance = fromPlayer
-                            bestPriorityToken = object
-                            bestPriorityCFrame = tokenCFrame
-                            bestPriorityName = priorityName
+                    if not eligible then
+                        if rejectReason == "outside-field" then
+                            stats.outsideField = stats.outsideField + 1
+                        elseif rejectReason == "outside-radius" then
+                            stats.outsideRadius = stats.outsideRadius + 1
+                        elseif rejectReason == "outside-height" then
+                            stats.outsideHeight = stats.outsideHeight + 1
+                        else
+                            stats.noPosition = stats.noPosition + 1
                         end
-                    elseif fromPlayer < bestNormalDistance then
-                        bestNormalDistance = fromPlayer
-                        bestNormalToken = object
-                        bestNormalCFrame = tokenCFrame
+                    else
+                        stats.eligible = stats.eligible + 1
+                        local fromPlayer = (tokenPosition - root.Position).Magnitude
+                        local priorityName = GetPriorityCollectibleName(object)
+
+                        if priorityName then
+                            stats.priority = stats.priority + 1
+                            if fromPlayer < bestPriorityDistance then
+                                bestPriorityDistance = fromPlayer
+                                bestPriorityToken = object
+                                bestPriorityCFrame = tokenCFrame
+                                bestPriorityName = priorityName
+                            end
+                        elseif fromPlayer < bestNormalDistance then
+                            bestNormalDistance = fromPlayer
+                            bestNormalToken = object
+                            bestNormalCFrame = tokenCFrame
+                        end
                     end
                 end
             end
         end
     end
+
+    LastTokenScanSummary = string.format(
+        "C:%d eligible:%d priority:%d honey:%d field:%d radius:%d height:%d pos:%d",
+        stats.c, stats.eligible, stats.priority, stats.honey,
+        stats.outsideField, stats.outsideRadius, stats.outsideHeight, stats.noPosition
+    )
 
     -- Remove references to tokens that no longer exist.
     for token in pairs(AttemptedTokens) do
@@ -2109,6 +2204,46 @@ local function FindNearbyCollectible(sproutPosition)
     return bestNormalToken, bestNormalCFrame, nil
 end
 
+local function WaitForTokenPickup(token, waitSeconds)
+    local deadline = os.clock() + math.max(0, tonumber(waitSeconds) or 0.6)
+    repeat
+        if not IsValidTarget(token) then
+            return true
+        end
+        task.wait(0.1)
+    until os.clock() >= deadline
+    return not IsValidTarget(token)
+end
+
+local function RecordTokenAttempt(token, pathingSucceeded)
+    if not token then
+        return false
+    end
+
+    -- A removed collectible is a confirmed pickup. Never blacklist a live
+    -- token merely because the movement path timed out or a touch was missed.
+    if not IsValidTarget(token) then
+        AttemptedTokens[token] = true
+        TokenRetryAfter[token] = nil
+        TokenAttemptCounts[token] = nil
+        return true
+    end
+
+    local attempts = (TokenAttemptCounts[token] or 0) + 1
+    TokenAttemptCounts[token] = attempts
+
+    if attempts >= 3 then
+        -- After three unsuccessful approach attempts, skip this particular
+        -- uncollectable token so the bot can continue to the other drops.
+        AttemptedTokens[token] = true
+        TokenRetryAfter[token] = nil
+    else
+        TokenRetryAfter[token] = os.clock() + (pathingSucceeded and 1.0 or 1.8)
+    end
+
+    return false
+end
+
 local function FarmNearSprout(sprout, sproutCFrame, allowMissingSprout)
     if not Config.Enabled or not sproutCFrame then
         return false
@@ -2122,82 +2257,106 @@ local function FarmNearSprout(sprout, sproutCFrame, allowMissingSprout)
         return false
     end
 
-    -- No tween once inside the field: walk normally at speed 50.
+    -- No tween to the Sprout once inside the field. Walk mode remains active
+    -- between pickups, while selected colored/priority tokens use the pickup tween.
     SetFieldWalkMode(true)
 
     local token, tokenCFrame, priorityName = FindNearbyCollectible(sproutCFrame.Position)
     if token and tokenCFrame then
-        -- Re-read the token immediately before moving. This prevents chasing a
-        -- token that moved outside the field or above/below the allowed height.
         local latestCFrame = GetObjectCFrame(token)
         if IsExcludedCollectible(token) then
-            SetStatus("Excluded collectible skipped")
             AttemptedTokens[token] = true
-            return
+            InvalidateTokenScanCache()
+            SetStatus("Honey token skipped")
+            return false
         end
 
-        if not latestCFrame
-            or not IsTokenEligibleForSprout(
-                latestCFrame.Position,
-                sproutCFrame.Position,
-                ActiveField
-            ) then
-            SetStatus("Token rejected - outside field/radius/height")
-            return
+        local eligible = latestCFrame and IsTokenEligibleForSprout(
+            latestCFrame.Position,
+            sproutCFrame.Position,
+            ActiveField
+        )
+        if not latestCFrame or not eligible then
+            -- Position may have changed between scan and movement. Retry soon;
+            -- do not mark the token as attempted while it remains in the world.
+            TokenRetryAfter[token] = os.clock() + 0.5
+            InvalidateTokenScanCache()
+            SetStatus("Token moved outside pickup range - rescanning")
+            return false
         end
         tokenCFrame = latestCFrame
 
         if priorityName then
-            -- Priority drops use a dedicated faster tween only after the same
-            -- strict field + horizontal radius + vertical height validation.
             SetStatus("Priority: " .. priorityName .. " - Tween " .. tostring(Config.PriorityTokenSpeed))
-            TweenTo(
+            local arrived = TweenTo(
                 token,
                 tokenCFrame,
                 Config.PriorityTokenHeight,
                 Config.PriorityTokenSpeed
             )
 
-            -- Record one attempt even if pathing times out. This lets the next
-            -- scan select a different ability token instead of looping on one drop.
-            AttemptedTokens[token] = true
+            -- Give the game a brief window to register character/token contact.
+            local collected = WaitForTokenPickup(token, arrived and 0.8 or 0.15)
+            if not collected then
+                collected = RecordTokenAttempt(token, arrived)
+            else
+                AttemptedTokens[token] = true
+                TokenRetryAfter[token] = nil
+                TokenAttemptCounts[token] = nil
+            end
+
             InvalidateTokenScanCache()
             ExtendPostSproutSweepDeadline()
 
-            -- Re-enable field walking / AutoClick after the priority-item trip,
-            -- provided the character is still inside the active field.
             local root = GetRoot()
             if Config.Enabled and ActiveField and IsValidTarget(ActiveField)
                 and root and IsPositionInsideField(root.Position, ActiveField) then
                 IsAtActiveField = true
                 SetFieldWalkMode(true)
-                task.wait(0.15)
             else
                 IsAtActiveField = false
             end
+
+            if collected then
+                SetStatus("Token collected - searching next token")
+            else
+                SetStatus("Pickup retry queued - searching another token")
+            end
         else
-            SetStatus("Walking to Sprout token - Speed 50")
+            SetStatus("Walking to token - Speed " .. tostring(Config.FieldWalkSpeed))
             local reached = WalkToTarget(token, tokenCFrame)
-            AttemptedTokens[token] = true
+            local collected = WaitForTokenPickup(token, reached and 0.8 or 0.15)
+            if not collected then
+                collected = RecordTokenAttempt(token, reached)
+            else
+                AttemptedTokens[token] = true
+                TokenRetryAfter[token] = nil
+                TokenAttemptCounts[token] = nil
+            end
+
             InvalidateTokenScanCache()
             ExtendPostSproutSweepDeadline()
+            if collected then
+                SetStatus("Token collected - searching next token")
+            else
+                SetStatus("Pickup retry queued - searching another token")
+            end
             if reached then
-                task.wait(0.2)
+                task.wait(0.1)
             end
         end
-        -- A token attempt is complete. The next main-loop pass will scan again
-        -- and choose a different unattempted collectible in the same field.
+
         return true
-    else
-        -- Do not send the character back to the Sprout between token scans.
-        -- Stay in the current field position and keep looking for the next drop.
-        if allowMissingSprout then
-            SetStatus("Sprout popped - collecting remaining field tokens")
-        else
-            SetStatus("No eligible token - waiting in field")
-        end
-        return false
     end
+
+    -- Do not return to the Sprout between scans. Stay within the field and
+    -- show scan counters so a restrictive filter can be diagnosed in-game.
+    if allowMissingSprout then
+        SetStatus("Sprout popped - " .. LastTokenScanSummary)
+    else
+        SetStatus("No eligible token - " .. LastTokenScanSummary)
+    end
+    return false
 end
 
 --==================================================
@@ -2331,6 +2490,8 @@ Button.MouseButton1Click:Connect(function()
         PostSproutSweepDeadline = nil
         ActiveField = nil
         AttemptedTokens = {}
+        TokenRetryAfter = setmetatable({}, {__mode = "k"})
+        TokenAttemptCounts = setmetatable({}, {__mode = "k"})
 
         Button.Text = "STOP"
         Button.BackgroundColor3 = Color3.fromRGB(190, 60, 60)
@@ -2457,6 +2618,8 @@ task.spawn(function()
             if CurrentSprout ~= sprout then
                 CurrentSprout = sprout
                 AttemptedTokens = {}
+                TokenRetryAfter = setmetatable({}, {__mode = "k"})
+                TokenAttemptCounts = setmetatable({}, {__mode = "k"})
                 TokenScanCacheValid = false
                 TokenScanCacheToken = nil
                 TokenScanCachePriorityName = nil
@@ -2534,4 +2697,4 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V4.2] Direct C.Color detection: aqua #6EF4F0 + Ability Tokens RGB(144,255,142)/(250,250,250)/(0,0,0) + post-Sprout sweep + AutoStart Enabled")
+print("[MCK V4.3] Token movement fix: field-surface height filter + retry failed pickups + scan diagnostics; Direct C.Color detection: aqua #6EF4F0 + Ability Tokens RGB(144,255,142)/(250,250,250)/(0,0,0) + post-Sprout sweep + AutoStart Enabled")
