@@ -42,7 +42,7 @@ local Config = {
     Enabled = false,
     AutoStart = true, -- automatically start when the script finishes loading
 
-    Speed = 60, -- travel speed while tweening to a hive / field
+    Speed = 120, -- travel speed while tweening to a hive / field
     FieldWalkSpeed = 50, -- normal Humanoid walking speed after reaching the field
     WalkToTimeout = 7,
     SproutHeight = 5,
