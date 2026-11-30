@@ -1,5 +1,5 @@
 --==================================================
--- CX MCK TIM SPROUT V3.4 - TOKEN SWEEP + TARGET ROTATION FIX
+-- MCK SPROUT HUNTER V3.6 - COLOR TOKEN FILTER + POST-SPROUT SWEEP
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -17,7 +17,8 @@
 --   * Automatic 100 ms click injection via VirtualInputManager; no cursor movement; skips while left mouse is held
 --   * Search public servers and attempt to hop when no Sprout is found
 --   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
---   * Exclude Honey tokens from all collectible targeting
+--   * Exclude Honey tokens by label, texture, and gold color #DFBB1B
+--   * Detect aqua Sprout drops #6EF4F0 and prioritize them with the fast tween
 --   * Performance optimization: weak-key metadata caches, throttled scans,
 --     cached FlowerZones parts, and event-driven noclip / WalkSpeed handling
 --   * Automatically reset the character when CoreStats.Pollen reaches Capacity
@@ -55,6 +56,14 @@ local Config = {
     TokenVerticalRadius = 5, -- maximum absolute Y difference from the Sprout; higher/lower tokens are rejected
     TokenFieldPadding = 0, -- strict field footprint; 0 means no expansion beyond the field edge
     ExcludeHoneyTokens = true, -- skip Honey / Honey Token collectibles, including labeled descendants
+    -- Color-based collectible recognition supplied by the user.
+    -- Aqua tokens are treated as high-priority Sprout drops (tween at PriorityTokenSpeed).
+    -- Gold Honey tokens are identified by color and remain excluded while ExcludeHoneyTokens is true.
+    SproutDropTokenColor = Color3.fromRGB(110, 244, 240), -- #6EF4F0
+    HoneyTokenColor = Color3.fromRGB(223, 187, 27), -- #DFBB1B
+    CollectibleColorTolerance = 0.10, -- normalized RGB distance; lower is stricter
+    PrioritizeSproutDropColor = true,
+    SproutDropPriorityName = "Sprout Drop Token",
 
     -- Only farm these Sprout variants. Unknown / unlisted variants are ignored.
     AllowedSproutTypes = {
@@ -1698,16 +1707,86 @@ local function HasHoneyTokenTexture(instance)
     return false
 end
 
+local function IsColorNear(actual, target, tolerance)
+    if typeof(actual) ~= "Color3" or typeof(target) ~= "Color3" then
+        return false
+    end
+
+    local dr = actual.R - target.R
+    local dg = actual.G - target.G
+    local db = actual.B - target.B
+    local distance = math.sqrt((dr * dr + dg * dg + db * db) / 3)
+    return distance <= (tonumber(tolerance) or 0.10)
+end
+
+local function AddCollectibleColorSample(samples, value)
+    if typeof(value) == "Color3" then
+        samples[#samples + 1] = value
+    end
+end
+
+local function AddCollectibleColorSequenceSamples(samples, sequence)
+    if typeof(sequence) ~= "ColorSequence" then
+        return
+    end
+
+    for _, keypoint in ipairs(sequence.Keypoints) do
+        AddCollectibleColorSample(samples, keypoint.Value)
+    end
+end
+
+local function CollectInstanceColors(samples, instance)
+    if not instance then
+        return
+    end
+
+    -- Main visible colors used by token parts, decals, UI labels and effects.
+    if instance:IsA("BasePart") then
+        AddCollectibleColorSample(samples, instance.Color)
+    elseif instance:IsA("Decal") or instance:IsA("Texture") then
+        AddCollectibleColorSample(samples, instance.Color3)
+    elseif instance:IsA("ImageLabel") or instance:IsA("ImageButton") then
+        AddCollectibleColorSample(samples, instance.ImageColor3)
+    elseif instance:IsA("TextLabel") or instance:IsA("TextButton") or instance:IsA("TextBox") then
+        AddCollectibleColorSample(samples, instance.TextColor3)
+    elseif instance:IsA("ParticleEmitter") or instance:IsA("Trail") or instance:IsA("Beam") then
+        AddCollectibleColorSequenceSamples(samples, instance.Color)
+    elseif instance:IsA("Highlight") then
+        AddCollectibleColorSample(samples, instance.FillColor)
+        AddCollectibleColorSample(samples, instance.OutlineColor)
+    elseif instance:IsA("UIStroke") then
+        AddCollectibleColorSample(samples, instance.Color)
+    elseif instance:IsA("Color3Value") then
+        AddCollectibleColorSample(samples, instance.Value)
+    end
+
+    -- Some game objects expose their token tint as a Color3 attribute.
+    for _, attributeName in ipairs({"Color", "Color3", "TokenColor", "TintColor", "ItemColor"}) do
+        local attributeValue = instance:GetAttribute(attributeName)
+        AddCollectibleColorSample(samples, attributeValue)
+    end
+end
+
+local function HasCollectibleColor(samples, targetColor)
+    local tolerance = math.max(0, tonumber(Config.CollectibleColorTolerance) or 0.10)
+    for _, sample in ipairs(samples) do
+        if IsColorNear(sample, targetColor, tolerance) then
+            return true
+        end
+    end
+    return false
+end
+
 local function GetCollectibleMetadata(object)
     if not object then
-        return false, nil
+        return false, nil, false
     end
 
     local now = os.clock()
     local cached = CollectibleMetadataCache[object]
     local ttl = math.max(0.2, tonumber(Config.CollectibleMetadataCacheTTL) or 1.0)
     if cached and (now - cached.at) < ttl then
-        return cached.isHoney, cached.priorityName
+        return cached.isHoney, cached.priorityName, cached.isSproutDropColor
     end
 
     local function isHoneyLabel(value)
@@ -1730,43 +1809,75 @@ local function GetCollectibleMetadata(object)
         end
     end
 
-    if not isHoney then
-        local ok, descendants = pcall(function()
-            return object:GetDescendants()
-        end)
-        if ok and type(descendants) == "table" then
-            for _, descendant in ipairs(descendants) do
-                if isHoneyLabel(descendant.Name)
-                    or isHoneyLabel(descendant:GetAttribute("ItemName"))
-                    or isHoneyLabel(descendant:GetAttribute("Name"))
-                    or isHoneyLabel(descendant:GetAttribute("TokenName"))
-                    or HasHoneyTokenTexture(descendant) then
-                    isHoney = true
-                    break
-                end
+    -- Scan object + descendants once per cache TTL. This supports models whose
+    -- color is exposed on a child Part, Decal, ParticleEmitter, Highlight, etc.
+    local descendants = {}
+    local descendantsOk, foundDescendants = pcall(function()
+        return object:GetDescendants()
+    end)
+    if descendantsOk and type(foundDescendants) == "table" then
+        descendants = foundDescendants
+    end
 
-                if not priorityName then
-                    if priorityMap[descendant.Name] then
-                        priorityName = descendant.Name
-                    else
-                        local descendantItemName = descendant:GetAttribute("ItemName")
-                            or descendant:GetAttribute("Name")
-                        if type(descendantItemName) == "string"
-                            and priorityMap[descendantItemName] then
-                            priorityName = descendantItemName
-                        end
-                    end
+    local colorSamples = {}
+    CollectInstanceColors(colorSamples, object)
+
+    for _, descendant in ipairs(descendants) do
+        CollectInstanceColors(colorSamples, descendant)
+
+        if not isHoney then
+            if isHoneyLabel(descendant.Name)
+                or isHoneyLabel(descendant:GetAttribute("ItemName"))
+                or isHoneyLabel(descendant:GetAttribute("Name"))
+                or isHoneyLabel(descendant:GetAttribute("TokenName"))
+                or HasHoneyTokenTexture(descendant) then
+                isHoney = true
+            end
+        end
+
+        if not priorityName then
+            if priorityMap[descendant.Name] then
+                priorityName = descendant.Name
+            else
+                local descendantItemName = descendant:GetAttribute("ItemName")
+                    or descendant:GetAttribute("Name")
+                if type(descendantItemName) == "string"
+                    and priorityMap[descendantItemName] then
+                    priorityName = descendantItemName
                 end
             end
         end
+    end
+
+    local isHoneyColor = HasCollectibleColor(
+        colorSamples,
+        Config.HoneyTokenColor or Color3.fromRGB(223, 187, 27)
+    )
+    if isHoneyColor then
+        isHoney = true
+    end
+
+    local isSproutDropColor = HasCollectibleColor(
+        colorSamples,
+        Config.SproutDropTokenColor or Color3.fromRGB(110, 244, 240)
+    )
+
+    -- Aqua (#6EF4F0) Sprout drops are selected as priority collectibles so
+    -- they use the configured fast priority tween, including after a Sprout pops.
+    if not isHoney
+        and not priorityName
+        and isSproutDropColor
+        and Config.PrioritizeSproutDropColor then
+        priorityName = Config.SproutDropPriorityName or "Sprout Drop Token"
     end
 
     CollectibleMetadataCache[object] = {
         at = now,
         isHoney = isHoney,
         priorityName = priorityName,
+        isSproutDropColor = isSproutDropColor,
     }
-    return isHoney, priorityName
+    return isHoney, priorityName, isSproutDropColor
 end
 
 local function IsHoneyToken(object)
@@ -2313,4 +2424,4 @@ task.spawn(function()
     end
 end)
 
-print("[Cx mck tìm sprout V3.4] Sliding post-Sprout token sweep + ability token rotation + AutoStart Enabled")
+print("[MCK V3.6] Aqua Sprout-drop priority + gold Honey exclusion + post-Sprout sweep + AutoStart Enabled")
