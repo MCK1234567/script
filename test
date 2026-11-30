@@ -18,7 +18,7 @@
 --   * Search public servers and attempt to hop when no Sprout is found
 --   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
 --   * Exclude Honey tokens by label, texture, and gold color #DFBB1B
---   * Collect every collectible whose detected color matches aqua #6EF4F0, regardless of its name (subject to the existing Honey-token exclusion)
+--   * Collect every collectible whose detected color matches aqua #6EF4F0 or an Ability Token RGB (subject to Honey-token exclusion)
 --   * Performance optimization: weak-key metadata caches, throttled scans,
 --     cached FlowerZones parts, and event-driven noclip / WalkSpeed handling
 --   * Automatically reset the character when CoreStats.Pollen reaches Capacity
@@ -66,6 +66,17 @@ local Config = {
     CollectAllAquaColorTokens = true,
     PrioritizeSproutDropColor = true,
     SproutDropPriorityName = "Aqua Color Token", -- fallback label so all aqua tokens receive priority tween
+
+    -- Ability Tokens are also detected by their BasePart.Color / descendant color.
+    -- These are the three RGB values supplied for Ability Tokens.
+    AbilityTokenColors = {
+        Color3.fromRGB(144, 255, 142), -- light green
+        Color3.fromRGB(250, 250, 250), -- near white
+        Color3.fromRGB(0, 0, 0),       -- black
+    },
+    AbilityTokenColorTolerance = 0.025, -- tight match to avoid unrelated similarly colored objects
+    PrioritizeAbilityTokenColors = true,
+    AbilityTokenPriorityName = "Ability Token",
 
     -- Only farm these Sprout variants. Unknown / unlisted variants are ignored.
     AllowedSproutTypes = {
@@ -1794,6 +1805,25 @@ local function HasCollectibleColor(samples, targetColor)
     return false
 end
 
+local function HasAnyCollectibleColor(samples, targetColors, toleranceOverride)
+    if type(targetColors) ~= "table" then
+        return false
+    end
+
+    local tolerance = math.max(0, tonumber(toleranceOverride)
+        or tonumber(Config.CollectibleColorTolerance) or 0.10)
+
+    for _, targetColor in ipairs(targetColors) do
+        for _, sample in ipairs(samples) do
+            if IsColorNear(sample, targetColor, tolerance) then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
 local function GetCollectibleMetadata(object)
     if not object then
         return false, nil, false
@@ -1803,7 +1833,7 @@ local function GetCollectibleMetadata(object)
     local cached = CollectibleMetadataCache[object]
     local ttl = math.max(0.2, tonumber(Config.CollectibleMetadataCacheTTL) or 1.0)
     if cached and (now - cached.at) < ttl then
-        return cached.isHoney, cached.priorityName, cached.isSproutDropColor, cached.isExcludedAquaToken
+        return cached.isHoney, cached.priorityName, cached.isSproutDropColor, cached.isExcludedAquaToken, cached.isAbilityTokenColor
     end
 
     local function isHoneyLabel(value)
@@ -1855,6 +1885,15 @@ local function GetCollectibleMetadata(object)
         )
     end
 
+    local directBasePartAbilityToken = false
+    if object:IsA("BasePart") then
+        directBasePartAbilityToken = HasAnyCollectibleColor(
+            {object.Color},
+            Config.AbilityTokenColors,
+            Config.AbilityTokenColorTolerance
+        )
+    end
+
     for _, descendant in ipairs(descendants) do
         CollectInstanceColors(colorSamples, descendant)
 
@@ -1895,6 +1934,14 @@ local function GetCollectibleMetadata(object)
         Config.SproutDropTokenColor or Color3.fromRGB(110, 244, 240)
     )
 
+    -- Ability Tokens are recognized from the supplied RGB values. Check the
+    -- token's own BasePart.Color first, then descendants / Color3 metadata.
+    local isAbilityTokenColor = directBasePartAbilityToken or HasAnyCollectibleColor(
+        colorSamples,
+        Config.AbilityTokenColors,
+        Config.AbilityTokenColorTolerance
+    )
+
     -- Color is the sole allow-condition for aqua tokens: every object with
     -- a matching #6EF4F0 sample is eligible, regardless of its name or label.
     -- Do not exclude Treat by name anymore. The independent Honey filters above
@@ -1909,14 +1956,25 @@ local function GetCollectibleMetadata(object)
         priorityName = Config.SproutDropPriorityName or "Aqua Color Token"
     end
 
+    -- Ability Tokens of any of the three configured colors are collected as
+    -- priority drops (Tween speed uses Config.PriorityTokenSpeed = 120).
+    -- Honey label / texture / gold-color exclusions always take precedence.
+    if not isHoney
+        and isAbilityTokenColor
+        and Config.PrioritizeAbilityTokenColors
+        and not priorityName then
+        priorityName = Config.AbilityTokenPriorityName or "Ability Token"
+    end
+
     CollectibleMetadataCache[object] = {
         at = now,
         isHoney = isHoney,
         priorityName = priorityName,
         isSproutDropColor = isSproutDropColor,
         isExcludedAquaToken = isExcludedAquaToken,
+        isAbilityTokenColor = isAbilityTokenColor,
     }
-    return isHoney, priorityName, isSproutDropColor, isExcludedAquaToken
+    return isHoney, priorityName, isSproutDropColor, isExcludedAquaToken, isAbilityTokenColor
 end
 
 local function IsExcludedCollectible(object)
@@ -2476,4 +2534,4 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V4.1] Direct C.Color detection in Workspace.Camera.Collectibles (#6EF4F0) + post-Sprout sweep + AutoStart Enabled")
+print("[MCK V4.2] Direct C.Color detection: aqua #6EF4F0 + Ability Tokens RGB(144,255,142)/(250,250,250)/(0,0,0) + post-Sprout sweep + AutoStart Enabled")
