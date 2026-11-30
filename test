@@ -1,5 +1,5 @@
 --==================================================
--- CX MCK TIM SPROUT V2.9 - COMMON + RARE SPROUT DETECTION
+-- CX MCK TIM SPROUT V3.1 - AUTO CLICK WITHOUT CURSOR MOVEMENT
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -14,7 +14,7 @@
 --   * After reaching the target field, stop tweening and walk at speed 50
 --   * Detect the Sprout's FlowerZones field and move to its center
 --   * Request one Sprinkler Builder per field
---   * Automatic mouse clicking every 100 ms while inside the active field
+--   * Automatic 100 ms click injection via VirtualInputManager; no cursor movement; skips while left mouse is held
 --   * Search public servers and attempt to hop when no Sprout is found
 --   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
 --   * Exclude Honey tokens from all collectible targeting
@@ -54,8 +54,8 @@ local Config = {
 
     -- Only farm these Sprout variants. Unknown / unlisted variants are ignored.
     AllowedSproutTypes = {
-        ["Common Sprout"] = true,
-        ["Rare Sprout"] = true,
+        ["Common Sprout"] = false,
+        ["Rare Sprout"] = false,
         ["Epic Sprout"] = true,
         ["Legendary Sprout"] = true,
         ["Supreme Sprout"] = true,
@@ -118,7 +118,7 @@ local Config = {
     },
 
     SearchInterval = 0.1,
-    HopAfter = 5,
+    HopAfter = 10,
     HopCooldown = 5,
     MaxPages = 5,
     MaxHives = 6,
@@ -127,7 +127,9 @@ local Config = {
 
     -- Field actions
     FieldCenterHeight = 4,
-    AutoClickInterval = 0.1, -- automatic mouse click every 100 ms while inside the active field
+    AutoClickInterval = 0.1, -- automatic click every 100 ms while inside the active field
+    AutoClickEdgePadding = 32, -- click 32 pixels from the bottom-right screen edges
+    AutoClickSkipWhenMouseHeld = true, -- do not inject while the player is holding left mouse
 }
 
 --==================================================
@@ -1337,79 +1339,89 @@ end
 
 --==================================================
 -- AUTO CLICK (100 MS) - NO ToolCollect REMOTE
--- Sends a short left-click at the player's projected foot position.
--- Runs only while the player is physically inside the active Sprout field.
+-- VirtualInputManager only: does not move the OS cursor.
+-- No VirtualUser/CaptureController fallback, to avoid capturing player input.
+-- Skip an auto click while the player is physically holding the left mouse button.
 --==================================================
 local VirtualInputManager = nil
 pcall(function()
     VirtualInputManager = game:GetService("VirtualInputManager")
 end)
 
-local VirtualUser = nil
-pcall(function()
-    VirtualUser = game:GetService("VirtualUser")
-end)
-
 local AutoClickWarningShown = false
 
-local function GetAutoClickScreenPosition(root)
+local function GetAutoClickScreenPosition()
     local camera = Workspace.CurrentCamera
-    if not camera or not root then
+    if not camera then
         return nil, nil
     end
 
-    -- Aim below the character's center so the click targets the field,
-    -- rather than the center of the screen where the GUI may be located.
-    local worldPosition = root.Position - Vector3.new(0, 2.5, 0)
-    local screenPosition, onScreen = camera:WorldToViewportPoint(worldPosition)
-    if not onScreen or screenPosition.Z <= 0 then
-        return nil, nil
-    end
+    -- Fixed point near the bottom-right of the game viewport.
+    -- No mouse-move event is sent, so the real cursor position is not changed.
+    local viewport = camera.ViewportSize
+    local padding = math.max(1, tonumber(Config.AutoClickEdgePadding) or 32)
+    local x = math.floor(math.max(1, viewport.X - padding))
+    local y = math.floor(math.max(1, viewport.Y - padding))
 
-    return math.floor(screenPosition.X), math.floor(screenPosition.Y)
+    return x, y
 end
 
-local function SendAutoClick(root)
-    local x, y = GetAutoClickScreenPosition(root)
+local function IsPlayerHoldingLeftMouse()
+    if not Config.AutoClickSkipWhenMouseHeld then
+        return false
+    end
+
+    local success, isPressed = pcall(function()
+        return UserInputService:IsMouseButtonPressed(
+            Enum.UserInputType.MouseButton1
+        )
+    end)
+
+    -- Fail closed if the executor/client cannot report the hardware state.
+    if not success then
+        return true
+    end
+
+    return isPressed
+end
+
+local function SendAutoClick()
+    if not VirtualInputManager then
+        if not AutoClickWarningShown then
+            AutoClickWarningShown = true
+            warn("[SproutHunter] VirtualInputManager is unavailable; AutoClick is disabled rather than falling back to VirtualUser.")
+            SetStatus("AutoClick input unavailable")
+        end
+        return false
+    end
+
+    -- Don't inject on top of a player's active click/hold.
+    if IsPlayerHoldingLeftMouse() then
+        return false
+    end
+
+    -- Avoid auto-clicking while the player is typing in a text field.
+    local focusedTextBox = nil
+    pcall(function()
+        focusedTextBox = UserInputService:GetFocusedTextBox()
+    end)
+    if focusedTextBox then
+        return false
+    end
+
+    local x, y = GetAutoClickScreenPosition()
     if not x or not y then
         return false
     end
 
-    -- Preferred method in executors that expose VirtualInputManager input.
-    if VirtualInputManager then
-        local success = pcall(function()
-            VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
-            task.wait(0.02)
-            VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
-        end)
-        if success then
-            return true
-        end
-    end
+    -- Send down/up back-to-back without yielding. This avoids leaving a
+    -- synthetic mouse hold active while the player starts a real click.
+    local success = pcall(function()
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+    end)
 
-    -- Fallback for environments that expose VirtualUser input.
-    if VirtualUser then
-        local camera = Workspace.CurrentCamera
-        if camera then
-            local success = pcall(function()
-                VirtualUser:CaptureController()
-                VirtualUser:Button1Down(Vector2.new(x, y), camera.CFrame)
-                task.wait(0.02)
-                VirtualUser:Button1Up(Vector2.new(x, y), camera.CFrame)
-            end)
-            if success then
-                return true
-            end
-        end
-    end
-
-    if not AutoClickWarningShown then
-        AutoClickWarningShown = true
-        warn("[SproutHunter] This executor does not expose a working mouse-input method; AutoClick could not be sent.")
-        SetStatus("AutoClick input unavailable")
-    end
-
-    return false
+    return success
 end
 
 task.spawn(function()
@@ -1422,7 +1434,7 @@ task.spawn(function()
             local root = GetRoot()
             if root and IsPositionInsideField(root.Position, ActiveField) then
                 local clickStarted = os.clock()
-                SendAutoClick(root)
+                SendAutoClick()
                 local remaining = Config.AutoClickInterval - (os.clock() - clickStarted)
                 if remaining > 0 then
                     task.wait(remaining)
