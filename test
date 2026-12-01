@@ -1,6 +1,33 @@
 --==================================================
--- MCK SPROUT
+-- MCK SPROUT HUNTER V4.6 - CONTINUOUS AQUA TOKEN SWEEP + SERVER HOP
+-- Based on the user's GitHub test script
+-- Features:
+--   * GUI Start / Stop
+--   * Minimize / Restore
+--   * Drag the left 1/4 of the mini GUI (mouse + touch)
+--   * Detect 10 allow-listed Sprout variants by text metadata or user-provided colors
+--   * Ignore all other Sprout variants and server-hop when none are found
+--   * Check up to 6 empty hives and claim one
+--   * Tween to Hive SpawnPos, then to Sprout
+--   * Collect nearby Workspace.Collectibles (best effort)
+--   * Noclip only during travel tweens, restoring collisions afterward
+--   * After reaching the target field, stop tweening and walk at speed 50
+--   * Detect the Sprout's FlowerZones field and move to its center
+--   * Request one Sprinkler Builder per field
+--   * Automatic 100 ms click injection via VirtualInputManager; no cursor movement; skips while left mouse is held
+--   * Search public servers and attempt to hop when no Sprout is found
+--   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
+--   * Exclude Honey tokens by label, texture, and gold color #DFBB1B
+--   * Collect every collectible whose detected color matches aqua #6EF4F0 or an Ability Token RGB (subject to Honey-token exclusion)
+--   * Performance optimization: weak-key metadata caches, throttled scans,
+--     cached FlowerZones parts, and event-driven noclip / WalkSpeed handling
+--   * Automatically reset the character when CoreStats.Pollen reaches Capacity
+--   * Prioritize selected rare items, but walk to every token at TokenWalkSpeed (no token tweens)
+--   * Keep collecting drops after a Sprout disappears; refresh sweep timeout as tokens are handled
+--   * Stay at the current field position between token scans instead of walking back to the Sprout
+--   * Invalidate token target cache after every collection attempt so the next token is selected
 --==================================================
+
 -- Services
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -20,8 +47,8 @@ local Config = {
     Enabled = false,
     AutoStart = true, -- automatically start when the script finishes loading
 
-    Speed = 120, -- travel speed while tweening to a hive / field
-    FieldWalkSpeed = 60, -- idle / normal walking speed while staying in the field
+    Speed = 60, -- travel speed while tweening to a hive / field
+    FieldWalkSpeed = 50, -- idle / normal walking speed while staying in the field
     TokenWalkSpeed = 60, -- walk speed while approaching every collectible; token pickup never uses TweenService
     WalkToTimeout = 7,
     SproutHeight = 5,
@@ -137,6 +164,13 @@ local Config = {
     AutoClickInterval = 0.1, -- automatic click every 100 ms while inside the active field
     AutoClickEdgePadding = 32, -- click 32 pixels from the bottom-right screen edges
     AutoClickSkipWhenMouseHeld = true, -- do not inject while the player is holding left mouse
+
+    -- Discord webhook reporting (replace the placeholder with your own webhook URL).
+    WebhookURL = "YOUR_DISCORD_WEBHOOK_URL",
+    WebhookAutoStart = true,
+    WebhookSendInterval = 60,
+    WebhookSaveInterval = 30,
+    WebhookDataFile = "MCK_BSS_STATS.json",
 }
 
 --==================================================
@@ -146,6 +180,8 @@ local LastSproutTime = os.clock()
 local LastHopTime = -math.huge
 local LastClaimAttempt = -math.huge
 local CurrentSprout = nil
+local CurrentSproutType = nil
+local RecordedSproutObjects = setmetatable({}, {__mode = "k"})
 local ActiveTween = nil
 local NoclipConnection = nil
 local NoclipOriginal = {}
@@ -202,6 +238,353 @@ local LastKnownSproutField = nil
 local PostSproutSweepActive = false
 local PostSproutSweepDeadline = nil
 
+
+--==================================================
+-- MCK BSS WEBHOOK HUB V1.1
+-- Session + Lifetime statistics, persistent lifetime JSON, Discord embed.
+-- Sprouts are recorded when the active Sprout instance disappears from Workspace.
+-- Vicious / Boss counters are exposed through the public tracker API and must be
+-- connected to verified game events; this script does not guess those events.
+--==================================================
+local function NewWebhookStats()
+    return {
+        Vicious = {
+            Basic = 0,
+            Gifted = 0,
+            Levels = {},
+        },
+        Sprout = {
+            Basic = 0,
+            Rare = 0,
+            Epic = 0,
+            Legendary = 0,
+            Mythic = 0,
+            Supreme = 0,
+            Moon = 0,
+            Gummy = 0,
+            Sticker = 0,
+            Festive = 0,
+            Debug = 0,
+        },
+        Bosses = {
+            WindyBee = 0,
+            MondoChick = 0,
+            KingBeetle = 0,
+            TunnelBear = 0,
+            CoconutCrab = 0,
+        },
+    }
+end
+
+local WebhookSession = NewWebhookStats()
+local WebhookLifetime = NewWebhookStats()
+local WebhookSessionStartedAt = os.time()
+local WebhookStatsDirty = false
+local WebhookSending = false
+local WebhookWarnedNoURL = false
+local WebhookWarnedNoRequest = false
+local WebhookWarnedNoFileAPI = false
+
+local function MergeSavedStats(target, saved)
+    if type(saved) ~= "table" then
+        return target
+    end
+    for key, value in pairs(saved) do
+        if type(value) == "table" then
+            if type(target[key]) ~= "table" then
+                target[key] = {}
+            end
+            MergeSavedStats(target[key], value)
+        elseif type(value) == "number" and (target[key] == nil or type(target[key]) == "number") then
+            target[key] = math.max(0, math.floor(value))
+        end
+    end
+    return target
+end
+
+local function LoadWebhookLifetime()
+    if type(isfile) ~= "function" or type(readfile) ~= "function" then
+        return false
+    end
+
+    local okExists, exists = pcall(isfile, Config.WebhookDataFile)
+    if not okExists or not exists then
+        return false
+    end
+
+    local ok, decoded = pcall(function()
+        return HttpService:JSONDecode(readfile(Config.WebhookDataFile))
+    end)
+    if not ok or type(decoded) ~= "table" then
+        warn("[MCK Webhook] Lifetime stats file could not be read; starting with zeroed totals.")
+        return false
+    end
+
+    WebhookLifetime = MergeSavedStats(NewWebhookStats(), decoded)
+    return true
+end
+
+local function SaveWebhookLifetime(force)
+    if not force and not WebhookStatsDirty then
+        return true
+    end
+
+    if type(writefile) ~= "function" then
+        if not WebhookWarnedNoFileAPI then
+            WebhookWarnedNoFileAPI = true
+            warn("[MCK Webhook] writefile is unavailable; lifetime stats will only persist for this script session.")
+        end
+        return false
+    end
+
+    local ok, err = pcall(function()
+        writefile(Config.WebhookDataFile, HttpService:JSONEncode(WebhookLifetime))
+    end)
+    if not ok then
+        warn("[MCK Webhook] Could not save lifetime stats:", err)
+        return false
+    end
+
+    WebhookStatsDirty = false
+    return true
+end
+
+local function MarkWebhookStatsDirty()
+    WebhookStatsDirty = true
+end
+
+local function RecordWebhookKill(category, gifted, level)
+    if category == "Vicious" then
+        local bucket = gifted and "Gifted" or "Basic"
+        WebhookSession.Vicious[bucket] = WebhookSession.Vicious[bucket] + 1
+        WebhookLifetime.Vicious[bucket] = WebhookLifetime.Vicious[bucket] + 1
+
+        if level ~= nil then
+            local levelKey = tostring(level)
+            WebhookSession.Vicious.Levels[levelKey] = (WebhookSession.Vicious.Levels[levelKey] or 0) + 1
+            WebhookLifetime.Vicious.Levels[levelKey] = (WebhookLifetime.Vicious.Levels[levelKey] or 0) + 1
+        end
+        MarkWebhookStatsDirty()
+        return true
+    end
+
+    if WebhookSession.Bosses[category] ~= nil then
+        WebhookSession.Bosses[category] = WebhookSession.Bosses[category] + 1
+        WebhookLifetime.Bosses[category] = WebhookLifetime.Bosses[category] + 1
+        MarkWebhookStatsDirty()
+        return true
+    end
+
+    warn("[MCK Webhook] Unknown kill category:", tostring(category))
+    return false
+end
+
+local SproutStatAliases = {
+    basic = "Basic", common = "Basic", commonsprout = "Basic", basicsprout = "Basic",
+    rare = "Rare", raresprout = "Rare",
+    epic = "Epic", epicsprout = "Epic",
+    legendary = "Legendary", legendarysprout = "Legendary",
+    mythic = "Mythic", mythicsprout = "Mythic",
+    supreme = "Supreme", supremesprout = "Supreme",
+    moon = "Moon", moonsprout = "Moon",
+    gummy = "Gummy", gummysprout = "Gummy",
+    sticker = "Sticker", stickersprout = "Sticker",
+    festive = "Festive", festivesprout = "Festive",
+    debug = "Debug", debugsprout = "Debug",
+}
+
+local function RecordWebhookSprout(rarity)
+    local normalized = string.lower(tostring(rarity or "")):gsub("[%s%p_]+", "")
+    local bucket = SproutStatAliases[normalized]
+    if not bucket then
+        warn("[MCK Webhook] Unknown Sprout rarity:", tostring(rarity))
+        return false
+    end
+
+    WebhookSession.Sprout[bucket] = WebhookSession.Sprout[bucket] + 1
+    WebhookLifetime.Sprout[bucket] = WebhookLifetime.Sprout[bucket] + 1
+    MarkWebhookStatsDirty()
+    return true
+end
+
+local function RecordRemovedSproutOnce(sproutObject, sproutType)
+    if not sproutObject or RecordedSproutObjects[sproutObject] then
+        return false
+    end
+
+    RecordedSproutObjects[sproutObject] = true
+    return RecordWebhookSprout(sproutType)
+end
+
+local BossAliases = {
+    windybee = "WindyBee",
+    mondochick = "MondoChick",
+    kingbeetle = "KingBeetle",
+    tunnelbear = "TunnelBear",
+    coconutcrab = "CoconutCrab",
+}
+
+local function GetWebhookRequestFunction()
+    if type(request) == "function" then
+        return request
+    end
+    if type(http_request) == "function" then
+        return http_request
+    end
+    if type(syn) == "table" and type(syn.request) == "function" then
+        return syn.request
+    end
+    return nil
+end
+
+local function FormatWebhookStats(stats)
+    local levels = {}
+    for level, count in pairs(stats.Vicious.Levels or {}) do
+        levels[#levels + 1] = {level = tostring(level), count = tonumber(count) or 0}
+    end
+    table.sort(levels, function(a, b)
+        local na, nb = tonumber(a.level), tonumber(b.level)
+        if na and nb then
+            return na < nb
+        end
+        return a.level < b.level
+    end)
+
+    local levelParts = {}
+    for index = 1, math.min(#levels, 8) do
+        local item = levels[index]
+        levelParts[#levelParts + 1] = "Lv " .. item.level .. ": " .. tostring(item.count)
+    end
+    if #levels > 8 then
+        levelParts[#levelParts + 1] = "... +" .. tostring(#levels - 8) .. " more levels"
+    end
+    if #levelParts == 0 then
+        levelParts[1] = "No level data"
+    end
+
+    return table.concat({
+        "**VICIOUS BEE**",
+        string.format("Basic: %d | Gifted: %d", stats.Vicious.Basic, stats.Vicious.Gifted),
+        "Levels: " .. table.concat(levelParts, ", "),
+        "",
+        "**SPROUT**",
+        string.format("Basic: %d | Rare: %d | Epic: %d", stats.Sprout.Basic, stats.Sprout.Rare, stats.Sprout.Epic),
+        string.format("Legendary: %d | Mythic: %d | Supreme: %d", stats.Sprout.Legendary, stats.Sprout.Mythic, stats.Sprout.Supreme),
+        string.format("Moon: %d | Gummy: %d | Sticker: %d | Festive: %d | Debug: %d", stats.Sprout.Moon, stats.Sprout.Gummy, stats.Sprout.Sticker, stats.Sprout.Festive, stats.Sprout.Debug),
+        "",
+        "**BOSS KILLS**",
+        string.format("Windy Bee: %d | Mondo Chick: %d", stats.Bosses.WindyBee, stats.Bosses.MondoChick),
+        string.format("King Beetle: %d | Tunnel Bear: %d | Coconut Crab: %d", stats.Bosses.KingBeetle, stats.Bosses.TunnelBear, stats.Bosses.CoconutCrab),
+    }, "\n")
+end
+
+local function SendWebhookReport()
+    if WebhookSending then
+        return false
+    end
+
+    local webhookURL = tostring(Config.WebhookURL or "")
+    if webhookURL == "" or webhookURL == "YOUR_DISCORD_WEBHOOK_URL" then
+        if not WebhookWarnedNoURL then
+            WebhookWarnedNoURL = true
+            warn("[MCK Webhook] Set Config.WebhookURL before sending reports.")
+        end
+        return false
+    end
+
+    local requestFunction = GetWebhookRequestFunction()
+    if not requestFunction then
+        if not WebhookWarnedNoRequest then
+            WebhookWarnedNoRequest = true
+            warn("[MCK Webhook] No executor HTTP request function is available (request / http_request / syn.request).")
+        end
+        return false
+    end
+
+    local payload = {
+        username = "MCK BSS Tracker",
+        embeds = {{
+            title = "MCK BSS STATISTICS",
+            color = 5793266,
+            fields = {
+                {name = "SESSION STATISTICS", value = FormatWebhookStats(WebhookSession), inline = false},
+                {name = "LIFETIME STATISTICS", value = FormatWebhookStats(WebhookLifetime), inline = false},
+            },
+            footer = {
+                text = "MCK BSS Webhook Hub | Session started " .. os.date("!%Y-%m-%d %H:%M UTC", WebhookSessionStartedAt),
+            },
+            timestamp = DateTime.now():ToIsoDate(),
+        }},
+    }
+
+    WebhookSending = true
+    local ok, responseOrError = pcall(function()
+        return requestFunction({
+            Url = webhookURL,
+            Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" },
+            Body = HttpService:JSONEncode(payload),
+        })
+    end)
+    WebhookSending = false
+
+    if not ok then
+        warn("[MCK Webhook] Send failed:", responseOrError)
+        return false
+    end
+
+    if type(responseOrError) == "table" then
+        local statusCode = tonumber(responseOrError.StatusCode or responseOrError.Status)
+        if statusCode and (statusCode < 200 or statusCode >= 300) then
+            warn("[MCK Webhook] Discord returned HTTP", statusCode)
+            return false
+        end
+    end
+
+    SaveWebhookLifetime(false)
+    return true
+end
+
+LoadWebhookLifetime()
+
+local MCKWebhook = {}
+function MCKWebhook.RecordVicious(gifted, level)
+    return RecordWebhookKill("Vicious", gifted == true, level)
+end
+function MCKWebhook.RecordSprout(rarity)
+    return RecordWebhookSprout(rarity)
+end
+function MCKWebhook.RecordBoss(bossName)
+    local normalized = string.lower(tostring(bossName or "")):gsub("[%s%p_]+", "")
+    local category = BossAliases[normalized]
+    if not category then
+        warn("[MCK Webhook] Unknown Boss name:", tostring(bossName))
+        return false
+    end
+    return RecordWebhookKill(category)
+end
+function MCKWebhook.SendReport()
+    return SendWebhookReport()
+end
+function MCKWebhook.Save()
+    return SaveWebhookLifetime(true)
+end
+function MCKWebhook.SetWebhookURL(url)
+    if type(url) ~= "string" or url == "" then
+        return false
+    end
+    Config.WebhookURL = url
+    WebhookWarnedNoURL = false
+    return true
+end
+function MCKWebhook.GetStats()
+    return {
+        Session = HttpService:JSONDecode(HttpService:JSONEncode(WebhookSession)),
+        Lifetime = HttpService:JSONDecode(HttpService:JSONEncode(WebhookLifetime)),
+    }
+end
+_G.MCK_BSS_TRACKER = MCKWebhook
+
 local function InvalidateTokenScanCache()
     TokenScanCacheValid = false
     TokenScanCacheToken = nil
@@ -222,12 +605,11 @@ local function ExtendPostSproutSweepDeadline()
 end
 
 --==================================================
--- MCK HUB GUI
--- Main window is 2/3 of the previous 590x420 layout.
--- The compact mini window can be dragged and tapped to reopen the hub.
+-- GUI
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-for _, oldName in ipairs({"MCK", "MCK_HUB", "Cx mck tìm sprout", "BSS_SproutHunter"}) do
+-- Remove previous versions to avoid duplicate GUIs
+for _, oldName in ipairs({"MCK", "Cx mck tìm sprout", "BSS_SproutHunter"}) do
     local oldGui = PlayerGui:FindFirstChild(oldName)
     if oldGui then
         oldGui:Destroy()
@@ -235,497 +617,178 @@ for _, oldName in ipairs({"MCK", "MCK_HUB", "Cx mck tìm sprout", "BSS_SproutHun
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "MCK_HUB"
+Gui.Name = "MCK"
 Gui.ResetOnSpawn = false
 Gui.IgnoreGuiInset = false
 Gui.DisplayOrder = 50
 Gui.Parent = PlayerGui
 
-local COLORS = {
-    background = Color3.fromRGB(14, 20, 32),
-    panel = Color3.fromRGB(23, 33, 50),
-    panel2 = Color3.fromRGB(33, 47, 68),
-    cyan = Color3.fromRGB(76, 220, 232),
-    cyanSelected = Color3.fromRGB(24, 139, 158),
-    white = Color3.fromRGB(240, 245, 250),
-    muted = Color3.fromRGB(160, 174, 192),
-    green = Color3.fromRGB(40, 160, 90),
-    red = Color3.fromRGB(190, 60, 60),
-}
-
--- Main window: 590x420 reduced to approximately 2/3 = 394x280.
 local Frame = Instance.new("Frame")
 Frame.Name = "MainFrame"
-Frame.Size = UDim2.fromOffset(394, 280)
-Frame.Position = UDim2.new(0.5, -197, 0.5, -140)
-Frame.BackgroundColor3 = COLORS.background
+Frame.Size = UDim2.fromOffset(250, 145)
+Frame.Position = UDim2.new(0.5, -125, 0.5, -72)
+Frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
 Frame.BorderSizePixel = 0
 Frame.Active = true
 Frame.Parent = Gui
 
 local FrameCorner = Instance.new("UICorner")
-FrameCorner.CornerRadius = UDim.new(0, 11)
+FrameCorner.CornerRadius = UDim.new(0, 10)
 FrameCorner.Parent = Frame
-
-local Header = Instance.new("Frame")
-Header.Name = "Header"
-Header.Size = UDim2.new(1, 0, 0, 36)
-Header.BackgroundColor3 = COLORS.panel
-Header.BorderSizePixel = 0
-Header.Active = true
-Header.Parent = Frame
-
-local HeaderCorner = Instance.new("UICorner")
-HeaderCorner.CornerRadius = UDim.new(0, 11)
-HeaderCorner.Parent = Header
 
 local Title = Instance.new("TextLabel")
 Title.Name = "Title"
-Title.Position = UDim2.fromOffset(12, 0)
-Title.Size = UDim2.new(1, -58, 1, 0)
+Title.Position = UDim2.fromOffset(18, 0)
+Title.Size = UDim2.new(1, -60, 0, 38)
 Title.BackgroundTransparency = 1
-Title.Text = "MCK HUB"
-Title.TextColor3 = COLORS.cyan
-Title.TextSize = 16
+Title.Text = "MCK"
+Title.TextColor3 = Color3.fromRGB(77, 166, 255) -- #4DA6FF
+Title.TextSize = 15
 Title.Font = Enum.Font.GothamBold
-Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Parent = Header
-
-local MinimizeButton = Instance.new("TextButton")
-MinimizeButton.Name = "MinimizeButton"
-MinimizeButton.Size = UDim2.fromOffset(27, 25)
-MinimizeButton.Position = UDim2.new(1, -33, 0, 5)
-MinimizeButton.BackgroundColor3 = COLORS.panel2
-MinimizeButton.Text = "−"
-MinimizeButton.TextColor3 = COLORS.white
-MinimizeButton.TextSize = 19
-MinimizeButton.Font = Enum.Font.GothamBold
-MinimizeButton.Parent = Header
-Instance.new("UICorner", MinimizeButton).CornerRadius = UDim.new(0, 6)
-
--- Left navigation
-local Nav = Instance.new("Frame")
-Nav.Name = "Navigation"
-Nav.Position = UDim2.fromOffset(8, 44)
-Nav.Size = UDim2.fromOffset(104, 228)
-Nav.BackgroundColor3 = COLORS.panel
-Nav.BorderSizePixel = 0
-Nav.Parent = Frame
-Instance.new("UICorner", Nav).CornerRadius = UDim.new(0, 8)
-
-local NavLayout = Instance.new("UIListLayout")
-NavLayout.Padding = UDim.new(0, 6)
-NavLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-NavLayout.SortOrder = Enum.SortOrder.LayoutOrder
-NavLayout.Parent = Nav
-
-local NavPadding = Instance.new("UIPadding")
-NavPadding.PaddingTop = UDim.new(0, 8)
-NavPadding.Parent = Nav
-
--- Active page container
-local PageContainer = Instance.new("Frame")
-PageContainer.Name = "PageContainer"
-PageContainer.Position = UDim2.fromOffset(120, 44)
-PageContainer.Size = UDim2.fromOffset(266, 174)
-PageContainer.BackgroundColor3 = COLORS.panel
-PageContainer.BorderSizePixel = 0
-PageContainer.ClipsDescendants = true
-PageContainer.Parent = Frame
-Instance.new("UICorner", PageContainer).CornerRadius = UDim.new(0, 8)
-
--- Persistent status and Start/Stop controls stay visible on every tab.
-local Footer = Instance.new("Frame")
-Footer.Name = "Footer"
-Footer.Position = UDim2.fromOffset(120, 224)
-Footer.Size = UDim2.fromOffset(266, 48)
-Footer.BackgroundColor3 = COLORS.panel
-Footer.BorderSizePixel = 0
-Footer.Parent = Frame
-Instance.new("UICorner", Footer).CornerRadius = UDim.new(0, 8)
+Title.TextXAlignment = Enum.TextXAlignment.Center
+Title.ZIndex = 2
+Title.Parent = Frame
 
 local Status = Instance.new("TextLabel")
 Status.Name = "Status"
-Status.Position = UDim2.fromOffset(8, 4)
-Status.Size = UDim2.new(1, -98, 1, -8)
+Status.Position = UDim2.fromOffset(10, 43)
+Status.Size = UDim2.new(1, -20, 0, 30)
 Status.BackgroundTransparency = 1
 Status.Text = "Status: Idle"
-Status.TextColor3 = COLORS.white
-Status.TextSize = 10
+Status.TextColor3 = Color3.new(1, 1, 1)
+Status.TextSize = 12
 Status.Font = Enum.Font.Gotham
 Status.TextWrapped = true
-Status.TextXAlignment = Enum.TextXAlignment.Left
-Status.Parent = Footer
+Status.Parent = Frame
 
 local Button = Instance.new("TextButton")
 Button.Name = "StartStop"
-Button.Position = UDim2.new(1, -84, 0, 7)
-Button.Size = UDim2.fromOffset(76, 34)
-Button.BackgroundColor3 = COLORS.green
+Button.Position = UDim2.fromOffset(15, 88)
+Button.Size = UDim2.new(1, -30, 0, 40)
+Button.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
 Button.Text = "START"
-Button.TextColor3 = COLORS.white
-Button.TextSize = 12
+Button.TextColor3 = Color3.new(1, 1, 1)
+Button.TextSize = 15
 Button.Font = Enum.Font.GothamBold
-Button.Parent = Footer
-Instance.new("UICorner", Button).CornerRadius = UDim.new(0, 7)
+Button.Parent = Frame
 
--- Separate floating mini GUI, shown when the main window is minimized.
-local MiniFrame = Instance.new("Frame")
-MiniFrame.Name = "MiniGUI"
-MiniFrame.Size = UDim2.fromOffset(122, 34)
-MiniFrame.Position = UDim2.new(0, 18, 0.5, -17)
-MiniFrame.BackgroundColor3 = COLORS.panel
-MiniFrame.BorderSizePixel = 0
-MiniFrame.Active = true
-MiniFrame.Visible = false
-MiniFrame.Parent = Gui
-Instance.new("UICorner", MiniFrame).CornerRadius = UDim.new(0, 9)
+local ButtonCorner = Instance.new("UICorner")
+ButtonCorner.CornerRadius = UDim.new(0, 8)
+ButtonCorner.Parent = Button
 
-local MiniButton = Instance.new("TextButton")
-MiniButton.Name = "MiniOpenButton"
-MiniButton.Size = UDim2.new(1, 0, 1, 0)
-MiniButton.BackgroundTransparency = 1
-MiniButton.Text = "MCK HUB  •  OPEN"
-MiniButton.TextColor3 = COLORS.cyan
-MiniButton.TextSize = 10
-MiniButton.Font = Enum.Font.GothamBold
-MiniButton.Active = true
-MiniButton.AutoButtonColor = false
-MiniButton.Parent = MiniFrame
+-- The original GitHub version referenced MinimizeButton without creating it.
+local MinimizeButton = Instance.new("TextButton")
+MinimizeButton.Name = "MinimizeButton"
+MinimizeButton.Size = UDim2.fromOffset(30, 28)
+MinimizeButton.Position = UDim2.new(1, -35, 0, 5)
+MinimizeButton.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
+MinimizeButton.Text = "-"
+MinimizeButton.TextColor3 = Color3.new(1, 1, 1)
+MinimizeButton.TextSize = 21
+MinimizeButton.Font = Enum.Font.GothamBold
+MinimizeButton.ZIndex = 6
+MinimizeButton.Parent = Frame
+
+local MinimizeCorner = Instance.new("UICorner")
+MinimizeCorner.CornerRadius = UDim.new(0, 6)
+MinimizeCorner.Parent = MinimizeButton
+
+-- Drag area: exactly the left quarter of the minimized GUI.
+local DragArea = Instance.new("TextButton")
+DragArea.Name = "MiniDragArea"
+DragArea.Size = UDim2.new(0.25, 0, 1, 0)
+DragArea.Position = UDim2.new(0, 0, 0, 0)
+DragArea.BackgroundColor3 = Color3.fromRGB(55, 65, 85)
+DragArea.BackgroundTransparency = 0.18
+DragArea.Text = "\226\139\174"
+DragArea.TextColor3 = Color3.fromRGB(190, 210, 235)
+DragArea.TextSize = 21
+DragArea.Font = Enum.Font.GothamBold
+DragArea.AutoButtonColor = false
+DragArea.Visible = false
+DragArea.ZIndex = 5
+DragArea.Parent = Frame
+
+local DragCorner = Instance.new("UICorner")
+DragCorner.CornerRadius = UDim.new(0, 8)
+DragCorner.Parent = DragArea
 
 local Minimized = false
+local Dragging = false
+local DragInput = nil
+local DragStart = nil
+local StartPosition = nil
+
 local function SetStatus(value)
-    local statusText = "Status: " .. tostring(value)
-    if Status.Text ~= statusText then
-        Status.Text = statusText
+    local text = "Status: " .. tostring(value)
+    if Status.Text ~= text then
+        Status.Text = text
     end
-    MiniButton.Text = Config.Enabled and "MCK HUB  •  RUNNING" or "MCK HUB  •  STOPPED"
 end
 
--- Main window drag support (mouse and touch).
-local MainDragging = false
-local MainDragInput = nil
-local MainDragStart = nil
-local MainStartPosition = nil
-Header.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-        MainDragging = true
-        MainDragStart = input.Position
-        MainStartPosition = Frame.Position
-        if input.UserInputType == Enum.UserInputType.Touch then
-            MainDragInput = input
-        end
-    end
-end)
-Header.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
-        MainDragInput = input
+MinimizeButton.MouseButton1Click:Connect(function()
+    Minimized = not Minimized
+
+    if Minimized then
+        Frame.Size = UDim2.fromOffset(250, 38)
+        Status.Visible = false
+        Button.Visible = false
+        DragArea.Visible = true
+        MinimizeButton.Text = "+"
+    else
+        Frame.Size = UDim2.fromOffset(250, 145)
+        Status.Visible = true
+        Button.Visible = true
+        DragArea.Visible = false
+        MinimizeButton.Text = "-"
     end
 end)
 
--- Mini GUI drag/click detection. A short tap reopens the full window;
--- dragging moves the compact control without reopening it.
-local MiniDragging = false
-local MiniDragInput = nil
-local MiniDragStart = nil
-local MiniStartPosition = nil
-local MiniDidMove = false
-MiniButton.InputBegan:Connect(function(input)
+DragArea.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-        MiniDragging = true
-        MiniDidMove = false
-        MiniDragStart = input.Position
-        MiniStartPosition = MiniFrame.Position
+        Dragging = true
+        DragStart = input.Position
+        StartPosition = Frame.Position
         if input.UserInputType == Enum.UserInputType.Touch then
-            MiniDragInput = input
+            DragInput = input
         end
     end
 end)
-MiniButton.InputChanged:Connect(function(input)
+
+DragArea.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch then
-        MiniDragInput = input
+        DragInput = input
     end
 end)
 
 UserInputService.InputChanged:Connect(function(input)
-    if MainDragging and MainDragStart and MainStartPosition
-        and (input.UserInputType == Enum.UserInputType.MouseMovement or input == MainDragInput) then
-        local delta = input.Position - MainDragStart
-        Frame.Position = UDim2.new(
-            MainStartPosition.X.Scale,
-            MainStartPosition.X.Offset + delta.X,
-            MainStartPosition.Y.Scale,
-            MainStartPosition.Y.Offset + delta.Y
-        )
+    if not Dragging or not DragStart or not StartPosition then
+        return
     end
 
-    if MiniDragging and MiniDragStart and MiniStartPosition
-        and (input.UserInputType == Enum.UserInputType.MouseMovement or input == MiniDragInput) then
-        local delta = input.Position - MiniDragStart
-        if delta.Magnitude > 4 then
-            MiniDidMove = true
-        end
-        MiniFrame.Position = UDim2.new(
-            MiniStartPosition.X.Scale,
-            MiniStartPosition.X.Offset + delta.X,
-            MiniStartPosition.Y.Scale,
-            MiniStartPosition.Y.Offset + delta.Y
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input == DragInput then
+        local delta = input.Position - DragStart
+        Frame.Position = UDim2.new(
+            StartPosition.X.Scale,
+            StartPosition.X.Offset + delta.X,
+            StartPosition.Y.Scale,
+            StartPosition.Y.Offset + delta.Y
         )
     end
 end)
 
 UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input == MainDragInput then
-        MainDragging = false
-        MainDragInput = nil
-        MainDragStart = nil
-        MainStartPosition = nil
-    end
-
-    if MiniDragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input == MiniDragInput) then
-        MiniDragging = false
-        MiniDragInput = nil
-        MiniDragStart = nil
-        MiniStartPosition = nil
-        if not MiniDidMove then
-            Minimized = false
-            MiniFrame.Visible = false
-            Frame.Visible = true
-        end
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input == DragInput then
+        Dragging = false
+        DragInput = nil
+        DragStart = nil
+        StartPosition = nil
     end
 end)
-
-MinimizeButton.MouseButton1Click:Connect(function()
-    Minimized = true
-    Frame.Visible = false
-    MiniFrame.Visible = true
-    MiniButton.Text = Config.Enabled and "MCK HUB  •  RUNNING" or "MCK HUB  •  STOPPED"
-end)
-
---==================================================
--- PAGE BUILDERS + REAL SPRING TYPE FILTER
---==================================================
-local currentPage = nil
-local selectedRarity = "Rare"
-local rarityOptions = {
-    {label = "Common", key = "Common Sprout"},
-    {label = "Rare", key = "Rare Sprout"},
-    {label = "Epic Sprout", key = "Epic Sprout"},
-    {label = "Legendary Sprout", key = "Legendary Sprout"},
-    {label = "Supreme Sprout", key = "Supreme Sprout"},
-    {label = "Moon Sprout", key = "Moon Sprout"},
-    {label = "Gummy Sprout", key = "Gummy Sprout"},
-    {label = "Sticker Sprout", key = "Sticker Sprout"},
-    {label = "Festive Sprout", key = "Festive Sprout"},
-    {label = "Debug Sprout", key = "Debug Sprout"},
-}
-
-local function ApplySelectedRarity(displayName, internalKey)
-    selectedRarity = displayName
-    Config.MinimumRarity = displayName
-    for _, option in ipairs(rarityOptions) do
-        Config.AllowedSproutTypes[option.key] = (option.key == internalKey)
-    end
-end
-
-ApplySelectedRarity("Rare", "Rare Sprout")
-
-local function ClearPage()
-    for _, child in ipairs(PageContainer:GetChildren()) do
-        if child:IsA("GuiObject") then
-            child:Destroy()
-        end
-    end
-end
-
-local function MakePageTitle(text, subtitle)
-    local heading = Instance.new("TextLabel")
-    heading.Position = UDim2.fromOffset(10, 8)
-    heading.Size = UDim2.new(1, -20, 0, 23)
-    heading.BackgroundTransparency = 1
-    heading.Text = text
-    heading.TextColor3 = COLORS.cyan
-    heading.TextSize = 13
-    heading.Font = Enum.Font.GothamBold
-    heading.TextXAlignment = Enum.TextXAlignment.Left
-    heading.Parent = PageContainer
-
-    if subtitle then
-        local detail = Instance.new("TextLabel")
-        detail.Position = UDim2.fromOffset(10, 31)
-        detail.Size = UDim2.new(1, -20, 0, 26)
-        detail.BackgroundTransparency = 1
-        detail.Text = subtitle
-        detail.TextColor3 = COLORS.muted
-        detail.TextSize = 9
-        detail.Font = Enum.Font.Gotham
-        detail.TextWrapped = true
-        detail.TextXAlignment = Enum.TextXAlignment.Left
-        detail.Parent = PageContainer
-    end
-end
-
-local function MakeInfo(text, y)
-    local info = Instance.new("TextLabel")
-    info.Position = UDim2.fromOffset(10, y or 48)
-    info.Size = UDim2.new(1, -20, 0, 95)
-    info.BackgroundTransparency = 1
-    info.Text = text
-    info.TextColor3 = COLORS.muted
-    info.TextSize = 10
-    info.Font = Enum.Font.Gotham
-    info.TextWrapped = true
-    info.TextYAlignment = Enum.TextYAlignment.Top
-    info.TextXAlignment = Enum.TextXAlignment.Left
-    info.Parent = PageContainer
-    return info
-end
-
-local function RenderSproutPage()
-    ClearPage()
-    MakePageTitle("SPROUT HOP", "Select one Sprout type. The selection updates the original filter.")
-
-    local dropdown = Instance.new("TextButton")
-    dropdown.Name = "MinimumRarityDropdown"
-    dropdown.Position = UDim2.fromOffset(10, 62)
-    dropdown.Size = UDim2.new(1, -20, 0, 31)
-    dropdown.BackgroundColor3 = COLORS.panel2
-    dropdown.TextColor3 = COLORS.white
-    dropdown.TextSize = 10
-    dropdown.Font = Enum.Font.GothamBold
-    dropdown.Text = "Minimum Rarity: " .. selectedRarity .. "  ▼"
-    dropdown.Parent = PageContainer
-    Instance.new("UICorner", dropdown).CornerRadius = UDim.new(0, 6)
-
-    local listFrame = Instance.new("ScrollingFrame")
-    listFrame.Name = "RarityOptions"
-    listFrame.Position = UDim2.fromOffset(10, 99)
-    listFrame.Size = UDim2.new(1, -20, 0, 0)
-    listFrame.BackgroundColor3 = COLORS.background
-    listFrame.BorderSizePixel = 0
-    listFrame.ScrollBarThickness = 3
-    listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-    listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    listFrame.Visible = false
-    listFrame.Parent = PageContainer
-    Instance.new("UICorner", listFrame).CornerRadius = UDim.new(0, 6)
-
-    local listLayout = Instance.new("UIListLayout")
-    listLayout.Padding = UDim.new(0, 3)
-    listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-    listLayout.Parent = listFrame
-
-    local listPadding = Instance.new("UIPadding")
-    listPadding.PaddingTop = UDim.new(0, 4)
-    listPadding.PaddingBottom = UDim.new(0, 4)
-    listPadding.PaddingLeft = UDim.new(0, 4)
-    listPadding.PaddingRight = UDim.new(0, 4)
-    listPadding.Parent = listFrame
-
-    local optionButtons = {}
-    local function RefreshRarityButtons()
-        for _, option in ipairs(rarityOptions) do
-            local optionButton = optionButtons[option.label]
-            if optionButton then
-                local isSelected = selectedRarity == option.label
-                optionButton.BackgroundColor3 = isSelected and COLORS.cyanSelected or COLORS.panel2
-                optionButton.TextColor3 = isSelected and Color3.new(1, 1, 1) or COLORS.white
-                optionButton.Text = (isSelected and "✓  " or "    ") .. option.label
-            end
-        end
-        dropdown.Text = "Minimum Rarity: " .. selectedRarity .. "  ▼"
-    end
-
-    for index, option in ipairs(rarityOptions) do
-        local optionButton = Instance.new("TextButton")
-        optionButton.Name = "Rarity_" .. tostring(index)
-        optionButton.Size = UDim2.new(1, -2, 0, 25)
-        optionButton.BackgroundColor3 = COLORS.panel2
-        optionButton.TextColor3 = COLORS.white
-        optionButton.TextSize = 10
-        optionButton.Font = Enum.Font.GothamMedium
-        optionButton.TextXAlignment = Enum.TextXAlignment.Left
-        optionButton.LayoutOrder = index
-        optionButton.Parent = listFrame
-        Instance.new("UICorner", optionButton).CornerRadius = UDim.new(0, 5)
-        optionButtons[option.label] = optionButton
-
-        optionButton.MouseButton1Click:Connect(function()
-            ApplySelectedRarity(option.label, option.key)
-            RefreshRarityButtons()
-            listFrame.Visible = false
-            listFrame.Size = UDim2.new(1, -20, 0, 0)
-            SetStatus("Rarity filter: " .. selectedRarity)
-        end)
-    end
-
-    dropdown.MouseButton1Click:Connect(function()
-        listFrame.Visible = not listFrame.Visible
-        listFrame.Size = listFrame.Visible
-            and UDim2.new(1, -20, 0, 108)
-            or UDim2.new(1, -20, 0, 0)
-    end)
-
-    RefreshRarityButtons()
-end
-
-local function RenderPlantersPage()
-    ClearPage()
-    MakePageTitle("AUTO PLANTERS", "Module availability")
-    MakeInfo("Auto Planters logic is not present in the uploaded test.txt source. This tab is reserved; no inactive controls are shown as working.", 65)
-end
-
-local function RenderPerformancePage()
-    ClearPage()
-    MakePageTitle("ANTI-LAG", "Source availability")
-    MakeInfo("The uploaded source does not include an Anti-Lag / graphics module. Existing Sprout movement settings remain in the script: Speed, FieldWalkSpeed and TokenWalkSpeed.", 65)
-end
-
-local function RenderStatisticsPage()
-    ClearPage()
-    MakePageTitle("STATISTICS", "Live token scan summary")
-    MakeInfo("Webhook reporting is not included in the uploaded source. Latest scan: " .. tostring(LastTokenScanSummary), 65)
-end
-
-local pageRenderers = {
-    ["Sprout Hop"] = RenderSproutPage,
-    ["Auto Planters"] = RenderPlantersPage,
-    ["Anti-Lag"] = RenderPerformancePage,
-    ["Statistics"] = RenderStatisticsPage,
-}
-
-local navButtons = {}
-local navNames = {"Sprout Hop", "Auto Planters", "Anti-Lag", "Statistics"}
-for index, pageName in ipairs(navNames) do
-    local navButton = Instance.new("TextButton")
-    navButton.Name = "Nav_" .. string.gsub(pageName, "%s+", "")
-    navButton.Size = UDim2.new(1, -10, 0, 34)
-    navButton.BackgroundColor3 = COLORS.panel2
-    navButton.Text = pageName
-    navButton.TextColor3 = COLORS.white
-    navButton.TextSize = 9
-    navButton.Font = Enum.Font.GothamMedium
-    navButton.LayoutOrder = index
-    navButton.Parent = Nav
-    Instance.new("UICorner", navButton).CornerRadius = UDim.new(0, 6)
-    navButtons[pageName] = navButton
-
-    navButton.MouseButton1Click:Connect(function()
-        currentPage = pageName
-        for name, button in pairs(navButtons) do
-            button.BackgroundColor3 = (name == pageName) and COLORS.cyanSelected or COLORS.panel2
-        end
-        pageRenderers[pageName]()
-    end)
-end
-
-currentPage = "Sprout Hop"
-navButtons[currentPage].BackgroundColor3 = COLORS.cyanSelected
-RenderSproutPage()
 
 --==================================================
 -- CHARACTER HELPERS
@@ -1503,6 +1566,7 @@ local function StartBagFullRespawn()
             end)
 
             CurrentSprout = nil
+            CurrentSproutType = nil
             ActiveField = nil
             IsAtActiveField = false
             AttemptedTokens = {}
@@ -2895,6 +2959,7 @@ Button.MouseButton1Click:Connect(function()
     if Config.Enabled then
         LastSproutTime = os.clock()
         CurrentSprout = nil
+        CurrentSproutType = nil
         LastKnownSproutPosition = nil
         LastKnownSproutField = nil
         PostSproutSweepActive = false
@@ -2946,6 +3011,7 @@ if Config.AutoStart then
     Config.Enabled = true
     LastSproutTime = os.clock()
     CurrentSprout = nil
+    CurrentSproutType = nil
     LastKnownSproutPosition = nil
     LastKnownSproutField = nil
     PostSproutSweepActive = false
@@ -3000,6 +3066,11 @@ task.spawn(function()
         )
         local previousSproutWasPopped = CurrentSprout ~= nil
             and not IsValidTarget(CurrentSprout)
+        if previousSproutWasPopped then
+            -- A removed active Sprout is the observable completion signal in this
+            -- client script. Deduplicate by Instance so each Sprout counts once.
+            RecordRemovedSproutOnce(CurrentSprout, CurrentSproutType)
+        end
         local savedField = LastKnownSproutField
         local savedPosition = LastKnownSproutPosition
         local canSweepPreviousSprout = previousSproutWasPopped
@@ -3045,6 +3116,7 @@ task.spawn(function()
             -- The previous Sprout's sweep window has ended; switch to the new target.
             if previousSproutWasPopped then
                 CurrentSprout = nil
+                CurrentSproutType = nil
                 LastKnownSproutPosition = nil
                 LastKnownSproutField = nil
                 PostSproutSweepActive = false
@@ -3063,6 +3135,7 @@ task.spawn(function()
 
             if CurrentSprout ~= sprout then
                 CurrentSprout = sprout
+                CurrentSproutType = sproutType
                 AttemptedTokens = {}
                 TokenRetryAfter = setmetatable({}, {__mode = "k"})
                 TokenAttemptCounts = setmetatable({}, {__mode = "k"})
@@ -3118,6 +3191,7 @@ task.spawn(function()
             -- the original shorter HopAfter behavior.
             if previousSproutWasPopped then
                 CurrentSprout = nil
+                CurrentSproutType = nil
                 LastKnownSproutPosition = nil
                 LastKnownSproutField = nil
                 PostSproutSweepActive = false
@@ -3145,4 +3219,25 @@ task.spawn(function()
     end
 end)
 
-print("[MCK HUB | Sprout V4.6] Non-blocking continuous token walker at speed 60 (no token TweenService) + horizontal approach to floating drops + post-Sprout #6EF4F0-only sweep + hop after 2s empty-field confirmation + Ability Token RGBs during active Sprout + AutoStart Enabled")
+--==================================================
+-- WEBHOOK AUTO REPORT + LIFETIME SAVE
+-- Configure Config.WebhookURL above. Reports are sent at the configured
+-- interval; Session resets each script load, Lifetime is loaded from JSON.
+--==================================================
+if Config.WebhookAutoStart then
+    task.spawn(function()
+        while Gui.Parent do
+            task.wait(math.max(15, tonumber(Config.WebhookSendInterval) or 60))
+            SendWebhookReport()
+        end
+    end)
+
+    task.spawn(function()
+        while Gui.Parent do
+            task.wait(math.max(10, tonumber(Config.WebhookSaveInterval) or 30))
+            SaveWebhookLifetime(false)
+        end
+    end)
+end
+
+print("[MCK V4.7] Sprout Hunter + MCK BSS Webhook Hub loaded | Session + Lifetime stats | Webhook auto report enabled")
