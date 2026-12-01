@@ -1,0 +1,567 @@
+--==============================================================
+-- BSS HUB - MCK SPROUT INTEGRATION
+-- Replaces the GUI in the linked MCK Sprout script with BSS HUB.
+-- The original Sprout logic is fetched from the URL below at runtime.
+-- Requires a Luau environment that exposes game:HttpGet and loadstring.
+--==============================================================
+
+local SOURCE_URL = "https://raw.githubusercontent.com/MCK1234567/script/refs/heads/main/test"
+
+local function fetchSource()
+    local ok, result = pcall(function()
+        return game:HttpGet(SOURCE_URL)
+    end)
+    if not ok or type(result) ~= "string" or result == "" then
+        error("BSS HUB: Could not download the original MCK script: " .. tostring(result))
+    end
+    return result:gsub("\r\n", "\n")
+end
+
+local source = fetchSource()
+
+-- Replace only the original GUI section. All other MCK logic is retained.
+local guiStartMarker = "--==================================================\n-- GUI\n--=================================================="
+local guiEndMarker = "--==================================================\n-- CHARACTER HELPERS\n--=================================================="
+local guiStart = source:find(guiStartMarker, 1, true)
+local guiEnd = guiStart and source:find(guiEndMarker, guiStart + #guiStartMarker, true)
+
+if not guiStart or not guiEnd then
+    error("BSS HUB: Could not find the expected GUI section in the source script. No code was executed.")
+end
+
+local replacementGui = [==[
+--==================================================
+-- BSS HUB GUI (replaces original MCK GUI)
+--==================================================
+local PlayerGui = Player:WaitForChild("PlayerGui")
+for _, oldName in ipairs({"MCK", "Cx mck tìm sprout", "BSS_SproutHunter", "BSS_HUB"}) do
+    local oldGui = PlayerGui:FindFirstChild(oldName)
+    if oldGui then
+        oldGui:Destroy()
+    end
+end
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "BSS_HUB"
+Gui.ResetOnSpawn = false
+Gui.IgnoreGuiInset = false
+Gui.DisplayOrder = 50
+Gui.Parent = PlayerGui
+
+local Frame = Instance.new("Frame")
+Frame.Name = "MainFrame"
+Frame.Size = UDim2.fromOffset(680, 470)
+Frame.Position = UDim2.new(0.5, -340, 0.5, -235)
+Frame.BackgroundColor3 = Color3.fromRGB(17, 24, 39)
+Frame.BorderSizePixel = 0
+Frame.Active = true
+Frame.Parent = Gui
+Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 12)
+
+local Top = Instance.new("Frame")
+Top.Size = UDim2.new(1, 0, 0, 48)
+Top.BackgroundColor3 = Color3.fromRGB(24, 34, 52)
+Top.BorderSizePixel = 0
+Top.Parent = Frame
+Instance.new("UICorner", Top).CornerRadius = UDim.new(0, 12)
+
+local Title = Instance.new("TextLabel")
+Title.Name = "Title"
+Title.Position = UDim2.fromOffset(15, 0)
+Title.Size = UDim2.new(1, -210, 1, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "BSS HUB  |  MCK SPROUT"
+Title.TextColor3 = Color3.fromRGB(80, 225, 235)
+Title.TextSize = 18
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Top
+
+-- The original script references Button in its START/STOP and AutoStart code.
+local Button = Instance.new("TextButton")
+Button.Name = "StartStop"
+Button.Position = UDim2.new(1, -150, 0, 7)
+Button.Size = UDim2.fromOffset(92, 34)
+Button.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
+Button.Text = "START"
+Button.TextColor3 = Color3.new(1, 1, 1)
+Button.TextSize = 13
+Button.Font = Enum.Font.GothamBold
+Button.Parent = Top
+Instance.new("UICorner", Button).CornerRadius = UDim.new(0, 7)
+
+local CloseButton = Instance.new("TextButton")
+CloseButton.Name = "Close"
+CloseButton.Position = UDim2.new(1, -48, 0, 7)
+CloseButton.Size = UDim2.fromOffset(34, 34)
+CloseButton.BackgroundColor3 = Color3.fromRGB(180, 55, 65)
+CloseButton.Text = "X"
+CloseButton.TextColor3 = Color3.new(1, 1, 1)
+CloseButton.TextSize = 14
+CloseButton.Font = Enum.Font.GothamBold
+CloseButton.Parent = Top
+Instance.new("UICorner", CloseButton).CornerRadius = UDim.new(0, 7)
+CloseButton.MouseButton1Click:Connect(function()
+    -- Stop the original worker loops cleanly before removing the GUI.
+    Config.Enabled = false
+    pcall(function() CancelTween() end)
+    Gui:Destroy()
+end)
+
+local Nav = Instance.new("Frame")
+Nav.Position = UDim2.fromOffset(10, 58)
+Nav.Size = UDim2.fromOffset(155, 370)
+Nav.BackgroundColor3 = Color3.fromRGB(24, 34, 52)
+Nav.BorderSizePixel = 0
+Nav.Parent = Frame
+Instance.new("UICorner", Nav).CornerRadius = UDim.new(0, 8)
+local NavLayout = Instance.new("UIListLayout")
+NavLayout.Padding = UDim.new(0, 6)
+NavLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+NavLayout.SortOrder = Enum.SortOrder.LayoutOrder
+NavLayout.Parent = Nav
+local NavPadding = Instance.new("UIPadding")
+NavPadding.PaddingTop = UDim.new(0, 8)
+NavPadding.Parent = Nav
+
+local Content = Instance.new("ScrollingFrame")
+Content.Name = "PageContent"
+Content.Position = UDim2.fromOffset(175, 58)
+Content.Size = UDim2.new(1, -185, 1, -100)
+Content.BackgroundColor3 = Color3.fromRGB(24, 34, 52)
+Content.BorderSizePixel = 0
+Content.ScrollBarThickness = 4
+Content.CanvasSize = UDim2.new(0, 0, 0, 0)
+Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Content.Parent = Frame
+Instance.new("UICorner", Content).CornerRadius = UDim.new(0, 8)
+local ContentLayout = Instance.new("UIListLayout")
+ContentLayout.Padding = UDim.new(0, 8)
+ContentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+ContentLayout.Parent = Content
+local ContentPadding = Instance.new("UIPadding")
+ContentPadding.PaddingTop = UDim.new(0, 10)
+ContentPadding.PaddingLeft = UDim.new(0, 10)
+ContentPadding.PaddingRight = UDim.new(0, 10)
+ContentPadding.PaddingBottom = UDim.new(0, 10)
+ContentPadding.Parent = Content
+
+-- The original script updates this label through SetStatus().
+local Status = Instance.new("TextLabel")
+Status.Name = "Status"
+Status.Position = UDim2.new(0, 178, 1, -31)
+Status.Size = UDim2.new(1, -190, 0, 22)
+Status.BackgroundTransparency = 1
+Status.Text = "Status: Idle"
+Status.TextColor3 = Color3.fromRGB(190, 205, 220)
+Status.TextSize = 11
+Status.Font = Enum.Font.Gotham
+Status.TextXAlignment = Enum.TextXAlignment.Left
+Status.TextTruncate = Enum.TextTruncate.AtEnd
+Status.Parent = Frame
+
+local function SetStatus(value)
+    local text = "Status: " .. tostring(value)
+    if Status.Text ~= text then
+        Status.Text = text
+    end
+end
+
+-- Drag the hub from its title bar.
+local Dragging = false
+local DragStart = nil
+local StartPosition = nil
+Top.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        Dragging = true
+        DragStart = input.Position
+        StartPosition = Frame.Position
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if not Dragging or not DragStart or not StartPosition then
+        return
+    end
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+        local delta = input.Position - DragStart
+        Frame.Position = UDim2.new(
+            StartPosition.X.Scale,
+            StartPosition.X.Offset + delta.X,
+            StartPosition.Y.Scale,
+            StartPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        Dragging = false
+        DragStart = nil
+        StartPosition = nil
+    end
+end)
+
+local function ClearPage()
+    for _, child in ipairs(Content:GetChildren()) do
+        if child:IsA("GuiObject")
+            and child ~= ContentLayout
+            and child ~= ContentPadding then
+            child:Destroy()
+        end
+    end
+end
+
+local function AddSection(text)
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -10, 0, 28)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(80, 225, 235)
+    label.TextSize = 15
+    label.Font = Enum.Font.GothamBold
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = Content
+    return label
+end
+
+local function AddInfo(text, height)
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -10, 0, height or 54)
+    label.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(195, 205, 220)
+    label.TextSize = 12
+    label.Font = Enum.Font.Gotham
+    label.TextWrapped = true
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.TextYAlignment = Enum.TextYAlignment.Center
+    label.Parent = Content
+    Instance.new("UICorner", label).CornerRadius = UDim.new(0, 7)
+    local pad = Instance.new("UIPadding")
+    pad.PaddingLeft = UDim.new(0, 10)
+    pad.PaddingRight = UDim.new(0, 10)
+    pad.Parent = label
+    return label
+end
+
+local function AddToggle(labelText, configKey)
+    local value = Config[configKey] == true
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1, -10, 0, 38)
+    button.BackgroundColor3 = value
+        and Color3.fromRGB(25, 125, 145)
+        or Color3.fromRGB(36, 48, 68)
+    button.Text = labelText .. " : " .. (value and "ON" or "OFF")
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.TextSize = 12
+    button.Font = Enum.Font.GothamMedium
+    button.Parent = Content
+    Instance.new("UICorner", button).CornerRadius = UDim.new(0, 7)
+    button.MouseButton1Click:Connect(function()
+        Config[configKey] = not Config[configKey]
+        local enabled = Config[configKey] == true
+        button.Text = labelText .. " : " .. (enabled and "ON" or "OFF")
+        button.BackgroundColor3 = enabled
+            and Color3.fromRGB(25, 125, 145)
+            or Color3.fromRGB(36, 48, 68)
+    end)
+    return button
+end
+
+local function AddNumberInput(labelText, configKey, minValue, maxValue)
+    local wrap = Instance.new("Frame")
+    wrap.Size = UDim2.new(1, -10, 0, 54)
+    wrap.BackgroundTransparency = 1
+    wrap.Parent = Content
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 0, 18)
+    label.BackgroundTransparency = 1
+    label.Text = labelText
+    label.TextColor3 = Color3.fromRGB(195, 205, 220)
+    label.TextSize = 11
+    label.Font = Enum.Font.Gotham
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = wrap
+
+    local box = Instance.new("TextBox")
+    box.Position = UDim2.fromOffset(0, 20)
+    box.Size = UDim2.new(1, 0, 0, 32)
+    box.BackgroundColor3 = Color3.fromRGB(36, 48, 68)
+    box.TextColor3 = Color3.new(1, 1, 1)
+    box.PlaceholderText = labelText
+    box.Text = tostring(Config[configKey] or "")
+    box.TextSize = 12
+    box.Font = Enum.Font.Gotham
+    box.ClearTextOnFocus = false
+    box.Parent = wrap
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+
+    box.FocusLost:Connect(function()
+        local number = tonumber(box.Text)
+        if not number then
+            box.Text = tostring(Config[configKey])
+            return
+        end
+        number = math.clamp(number, minValue or 1, maxValue or 1000)
+        Config[configKey] = number
+        box.Text = tostring(number)
+    end)
+end
+
+-- One selected Sprout type is mapped to the original whitelist.
+local RarityOptions = {
+    "Common",
+    "Rare",
+    "Epic Sprout",
+    "Legendary Sprout",
+    "Supreme Sprout",
+    "Moon Sprout",
+    "Gummy Sprout",
+    "Sticker Sprout",
+    "Festive Sprout",
+    "Debug Sprout",
+}
+local RarityToConfigKey = {
+    ["Common"] = "Common Sprout",
+    ["Rare"] = "Rare Sprout",
+    ["Epic Sprout"] = "Epic Sprout",
+    ["Legendary Sprout"] = "Legendary Sprout",
+    ["Supreme Sprout"] = "Supreme Sprout",
+    ["Moon Sprout"] = "Moon Sprout",
+    ["Gummy Sprout"] = "Gummy Sprout",
+    ["Sticker Sprout"] = "Sticker Sprout",
+    ["Festive Sprout"] = "Festive Sprout",
+    ["Debug Sprout"] = "Debug Sprout",
+}
+Config.AutoServerHop = Config.AutoServerHop ~= false
+
+local selectedRarity = "Rare"
+local function ApplySelectedRarity(displayName)
+    local configName = RarityToConfigKey[displayName]
+    if not configName then
+        return
+    end
+    selectedRarity = displayName
+    for typeName in pairs(Config.AllowedSproutTypes) do
+        Config.AllowedSproutTypes[typeName] = false
+    end
+    Config.AllowedSproutTypes[configName] = true
+
+    -- Force a fresh scan so the selected type takes effect immediately.
+    if SproutDetectionCache then table.clear(SproutDetectionCache) end
+    CachedSprout = nil
+    CachedSproutType = nil
+    LastSproutScanAt = -math.huge
+    CurrentSprout = nil
+    LastSproutTime = os.clock()
+end
+ApplySelectedRarity(selectedRarity)
+
+local function AddRarityDropdown()
+    AddSection("MINIMUM RARITY")
+
+    local dropdown = Instance.new("TextButton")
+    dropdown.Size = UDim2.new(1, -10, 0, 40)
+    dropdown.BackgroundColor3 = Color3.fromRGB(36, 48, 68)
+    dropdown.TextColor3 = Color3.new(1, 1, 1)
+    dropdown.TextSize = 13
+    dropdown.Font = Enum.Font.GothamBold
+    dropdown.Text = "Selected: " .. selectedRarity .. "  ▼"
+    dropdown.Parent = Content
+    Instance.new("UICorner", dropdown).CornerRadius = UDim.new(0, 7)
+
+    local list = Instance.new("ScrollingFrame")
+    list.Size = UDim2.new(1, -10, 0, 0)
+    list.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+    list.BorderSizePixel = 0
+    list.ScrollBarThickness = 4
+    list.CanvasSize = UDim2.new(0, 0, 0, 0)
+    list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    list.Visible = false
+    list.ClipsDescendants = true
+    list.Parent = Content
+    Instance.new("UICorner", list).CornerRadius = UDim.new(0, 7)
+
+    local listLayout = Instance.new("UIListLayout")
+    listLayout.Padding = UDim.new(0, 4)
+    listLayout.Parent = list
+    local listPadding = Instance.new("UIPadding")
+    listPadding.PaddingTop = UDim.new(0, 5)
+    listPadding.PaddingBottom = UDim.new(0, 5)
+    listPadding.PaddingLeft = UDim.new(0, 5)
+    listPadding.PaddingRight = UDim.new(0, 5)
+    listPadding.Parent = list
+
+    local optionButtons = {}
+    local function RefreshOptions()
+        for name, option in pairs(optionButtons) do
+            local isSelected = name == selectedRarity
+            option.BackgroundColor3 = isSelected
+                and Color3.fromRGB(25, 145, 165)
+                or Color3.fromRGB(36, 48, 68)
+            option.Text = (isSelected and "✓  " or "    ") .. name
+        end
+        dropdown.Text = "Selected: " .. selectedRarity .. "  ▼"
+    end
+
+    for _, name in ipairs(RarityOptions) do
+        local option = Instance.new("TextButton")
+        option.Size = UDim2.new(1, -4, 0, 31)
+        option.BackgroundColor3 = Color3.fromRGB(36, 48, 68)
+        option.TextColor3 = Color3.new(1, 1, 1)
+        option.TextSize = 12
+        option.Font = Enum.Font.GothamMedium
+        option.TextXAlignment = Enum.TextXAlignment.Left
+        option.Text = name
+        option.Parent = list
+        Instance.new("UICorner", option).CornerRadius = UDim.new(0, 5)
+        optionButtons[name] = option
+        option.MouseButton1Click:Connect(function()
+            ApplySelectedRarity(name)
+            RefreshOptions()
+            list.Visible = false
+            list.Size = UDim2.new(1, -10, 0, 0)
+            SetStatus("Selected " .. name .. " - rescanning Sprouts")
+        end)
+    end
+
+    dropdown.MouseButton1Click:Connect(function()
+        list.Visible = not list.Visible
+        list.Size = list.Visible
+            and UDim2.new(1, -10, 0, 190)
+            or UDim2.new(1, -10, 0, 0)
+    end)
+    RefreshOptions()
+end
+
+local Pages = {}
+Pages["Sprout Hop"] = function()
+    AddSection("SPROUT HOP")
+    AddInfo("The original MCK Sprout detection, field movement, token collection and server-hop logic is retained. Use START / STOP in the top bar.", 58)
+    AddRarityDropdown()
+    AddSection("OPTIONS")
+    AddToggle("Auto Server Hop", "AutoServerHop")
+    AddToggle("Auto Respawn When Bag Is Full", "AutoRespawnWhenBagFull")
+    AddToggle("Exclude Honey Tokens", "ExcludeHoneyTokens")
+end
+
+Pages["Auto Planters"] = function()
+    AddSection("AUTO PLANTERS")
+    AddInfo("Not implemented in the linked MCK source. This tab is kept in the new GUI, but no planter automation is connected.", 74)
+end
+
+Pages["Anti-Lag"] = function()
+    AddSection("MOVEMENT / TWEEN SETTINGS")
+    AddInfo("These values are connected to the original Sprout movement code. They do not change Roblox graphics settings.", 58)
+    AddNumberInput("Travel Tween Speed", "Speed", 1, 500)
+    AddNumberInput("Field Walk Speed", "FieldWalkSpeed", 1, 100)
+    AddNumberInput("Token Walk Speed", "TokenWalkSpeed", 1, 100)
+end
+
+Pages["Statistics"] = function()
+    AddSection("STATISTICS & DISCORD")
+    AddInfo("The linked MCK source does not contain a statistics reporter or Discord webhook sender. No fake send button is included.", 74)
+end
+
+local PageNames = {"Sprout Hop", "Auto Planters", "Anti-Lag", "Statistics"}
+for index, pageName in ipairs(PageNames) do
+    local navButton = Instance.new("TextButton")
+    navButton.Size = UDim2.new(1, -10, 0, 38)
+    navButton.BackgroundColor3 = Color3.fromRGB(36, 48, 68)
+    navButton.Text = pageName
+    navButton.TextColor3 = Color3.new(1, 1, 1)
+    navButton.TextSize = 12
+    navButton.Font = Enum.Font.GothamMedium
+    navButton.LayoutOrder = index
+    navButton.Parent = Nav
+    Instance.new("UICorner", navButton).CornerRadius = UDim.new(0, 7)
+
+    navButton.MouseButton1Click:Connect(function()
+        ClearPage()
+        Pages[pageName]()
+        for _, sibling in ipairs(Nav:GetChildren()) do
+            if sibling:IsA("TextButton") then
+                sibling.BackgroundColor3 = sibling == navButton
+                    and Color3.fromRGB(25, 125, 145)
+                    or Color3.fromRGB(36, 48, 68)
+            end
+        end
+    end)
+end
+
+-- Select the first page by default.
+ClearPage()
+Pages["Sprout Hop"]()
+for _, navButton in ipairs(Nav:GetChildren()) do
+    if navButton:IsA("TextButton") and navButton.Text == "Sprout Hop" then
+        navButton.BackgroundColor3 = Color3.fromRGB(25, 125, 145)
+    end
+end
+
+]==]
+
+source = source:sub(1, guiStart - 1) .. replacementGui .. source:sub(guiEnd)
+
+-- Make the GUI's Auto Server Hop option control both hop paths in the main loop.
+local oldTokenSweepBranch = [=[        if TokenSweepHopRequested then
+            if os.clock() - LastHopTime >= (tonumber(Config.HopCooldown) or 5) then
+                SetStatus("Aqua tokens exhausted - searching a new public server")
+                task.spawn(ServerHop)
+            else
+                SetStatus("Aqua tokens exhausted - hop cooldown")
+            end
+            continue
+        end]=]
+local newTokenSweepBranch = [=[        if TokenSweepHopRequested then
+            if not Config.AutoServerHop then
+                SetStatus("Auto Server Hop disabled")
+                task.wait(0.5)
+            elseif os.clock() - LastHopTime >= (tonumber(Config.HopCooldown) or 5) then
+                SetStatus("Aqua tokens exhausted - searching a new public server")
+                task.spawn(ServerHop)
+            else
+                SetStatus("Aqua tokens exhausted - hop cooldown")
+            end
+            continue
+        end]=]
+local function replaceOncePlain(text, oldText, newText, label)
+    local first, last = text:find(oldText, 1, true)
+    if not first then
+        error("BSS HUB: Could not patch " .. label .. ". No code was executed.")
+    end
+    return text:sub(1, first - 1) .. newText .. text:sub(last + 1)
+end
+source = replaceOncePlain(source, oldTokenSweepBranch, newTokenSweepBranch, "the Sprout-complete hop branch")
+
+local oldNoSproutHop = [=[            if missingTime >= waitBeforeHop then
+                task.spawn(ServerHop)
+            else
+                SetStatus("No allowed Sprout - hopping in "
+                    .. math.max(0, math.ceil(waitBeforeHop - missingTime)) .. "s")
+            end]=]
+local newNoSproutHop = [=[            if missingTime >= waitBeforeHop then
+                if Config.AutoServerHop then
+                    task.spawn(ServerHop)
+                else
+                    SetStatus("No allowed Sprout - Auto Server Hop disabled")
+                end
+            else
+                SetStatus("No allowed Sprout - hopping in "
+                    .. math.max(0, math.ceil(waitBeforeHop - missingTime)) .. "s")
+            end]=]
+source = replaceOncePlain(source, oldNoSproutHop, newNoSproutHop, "the empty-server hop branch")
+
+local compiler = loadstring
+if type(compiler) ~= "function" then
+    error("BSS HUB: loadstring is not available in this environment.")
+end
+
+local chunk, compileError = compiler(source, "@BSS_HUB_MCK_Integrated")
+if type(chunk) ~= "function" then
+    error("BSS HUB: The modified MCK script did not compile: " .. tostring(compileError))
+end
+
+chunk()
