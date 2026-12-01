@@ -58,6 +58,13 @@ Frame.Active = true
 Frame.Parent = Gui
 Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 12)
 
+-- Scale the complete main window to two-thirds without changing
+-- the internal layout measurements.
+local MainScale = Instance.new("UIScale")
+MainScale.Name = "CompactScale"
+MainScale.Scale = 2 / 3
+MainScale.Parent = Frame
+
 local Top = Instance.new("Frame")
 Top.Size = UDim2.new(1, 0, 0, 48)
 Top.BackgroundColor3 = Color3.fromRGB(24, 34, 52)
@@ -68,7 +75,7 @@ Instance.new("UICorner", Top).CornerRadius = UDim.new(0, 12)
 local Title = Instance.new("TextLabel")
 Title.Name = "Title"
 Title.Position = UDim2.fromOffset(15, 0)
-Title.Size = UDim2.new(1, -210, 1, 0)
+Title.Size = UDim2.new(1, -300, 1, 0)
 Title.BackgroundTransparency = 1
 Title.Text = "MCK HUB"
 Title.TextColor3 = Color3.fromRGB(80, 225, 235)
@@ -80,7 +87,7 @@ Title.Parent = Top
 -- The original script references Button in its START/STOP and AutoStart code.
 local Button = Instance.new("TextButton")
 Button.Name = "StartStop"
-Button.Position = UDim2.new(1, -150, 0, 7)
+Button.Position = UDim2.new(1, -190, 0, 7)
 Button.Size = UDim2.fromOffset(92, 34)
 Button.BackgroundColor3 = Color3.fromRGB(40, 160, 90)
 Button.Text = "START"
@@ -89,6 +96,91 @@ Button.TextSize = 13
 Button.Font = Enum.Font.GothamBold
 Button.Parent = Top
 Instance.new("UICorner", Button).CornerRadius = UDim.new(0, 7)
+
+-- Minimize control: hide the full window and show the movable mini GUI.
+local MinimizeButton = Instance.new("TextButton")
+MinimizeButton.Name = "Minimize"
+MinimizeButton.Position = UDim2.new(1, -90, 0, 7)
+MinimizeButton.Size = UDim2.fromOffset(34, 34)
+MinimizeButton.BackgroundColor3 = Color3.fromRGB(65, 85, 110)
+MinimizeButton.Text = "—"
+MinimizeButton.TextColor3 = Color3.new(1, 1, 1)
+MinimizeButton.TextSize = 18
+MinimizeButton.Font = Enum.Font.GothamBold
+MinimizeButton.Parent = Top
+Instance.new("UICorner", MinimizeButton).CornerRadius = UDim.new(0, 7)
+
+local MiniGui = Instance.new("TextButton")
+MiniGui.Name = "MCK_HUB_Mini"
+MiniGui.Size = UDim2.fromOffset(150, 42)
+MiniGui.Position = UDim2.new(1, -170, 1, -75)
+MiniGui.BackgroundColor3 = Color3.fromRGB(17, 24, 39)
+MiniGui.Text = "MCK HUB  •  OPEN"
+MiniGui.TextColor3 = Color3.fromRGB(80, 225, 235)
+MiniGui.TextSize = 12
+MiniGui.Font = Enum.Font.GothamBold
+MiniGui.AutoButtonColor = true
+MiniGui.Visible = false
+MiniGui.Active = true
+MiniGui.Parent = Gui
+Instance.new("UICorner", MiniGui).CornerRadius = UDim.new(0, 10)
+local MiniStroke = Instance.new("UIStroke")
+MiniStroke.Color = Color3.fromRGB(80, 225, 235)
+MiniStroke.Thickness = 1.2
+MiniStroke.Parent = MiniGui
+
+MinimizeButton.MouseButton1Click:Connect(function()
+    Frame.Visible = false
+    MiniGui.Visible = true
+end)
+
+MiniGui.MouseButton1Click:Connect(function()
+    if MiniWasDragged then
+        MiniWasDragged = false
+        return
+    end
+    Frame.Visible = true
+    MiniGui.Visible = false
+end)
+
+-- The mini GUI can be moved freely with mouse or touch.
+local MiniDragging = false
+local MiniWasDragged = false
+local MiniDragStart = nil
+local MiniStartPosition = nil
+MiniGui.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        MiniDragging = true
+        MiniWasDragged = false
+        MiniDragStart = input.Position
+        MiniStartPosition = MiniGui.Position
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if MiniDragging and MiniDragStart and MiniStartPosition
+        and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - MiniDragStart
+        if math.abs(delta.X) > 5 or math.abs(delta.Y) > 5 then
+            MiniWasDragged = true
+        end
+        MiniGui.Position = UDim2.new(
+            MiniStartPosition.X.Scale,
+            MiniStartPosition.X.Offset + delta.X,
+            MiniStartPosition.Y.Scale,
+            MiniStartPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        MiniDragging = false
+        MiniDragStart = nil
+        MiniStartPosition = nil
+    end
+end)
 
 local CloseButton = Instance.new("TextButton")
 CloseButton.Name = "Close"
