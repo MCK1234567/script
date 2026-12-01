@@ -1,6 +1,6 @@
 --==============================================================
--- BSS HUB - MCK SPROUT INTEGRATION
--- Replaces the GUI in the linked MCK Sprout script with BSS HUB.
+-- MCK HUB - MCK SPROUT INTEGRATION
+-- Replaces the GUI in the linked MCK Sprout script with MCK HUB.
 -- The original Sprout logic is fetched from the URL below at runtime.
 -- Requires a Luau environment that exposes game:HttpGet and loadstring.
 --==============================================================
@@ -31,10 +31,10 @@ end
 
 local replacementGui = [==[
 --==================================================
--- BSS HUB GUI (replaces original MCK GUI)
+-- MCK HUB GUI (replaces original MCK GUI)
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-for _, oldName in ipairs({"MCK", "Cx mck tìm sprout", "BSS_SproutHunter", "BSS_HUB"}) do
+for _, oldName in ipairs({"MCK", "MCK HUB", "MCK_HUB", "Cx mck tìm sprout", "BSS_SproutHunter", "BSS_HUB"}) do
     local oldGui = PlayerGui:FindFirstChild(oldName)
     if oldGui then
         oldGui:Destroy()
@@ -42,7 +42,7 @@ for _, oldName in ipairs({"MCK", "Cx mck tìm sprout", "BSS_SproutHunter", "BSS_
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "BSS_HUB"
+Gui.Name = "MCK_HUB"
 Gui.ResetOnSpawn = false
 Gui.IgnoreGuiInset = false
 Gui.DisplayOrder = 50
@@ -70,7 +70,7 @@ Title.Name = "Title"
 Title.Position = UDim2.fromOffset(15, 0)
 Title.Size = UDim2.new(1, -210, 1, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "BSS HUB  |  MCK SPROUT"
+Title.Text = "MCK HUB"
 Title.TextColor3 = Color3.fromRGB(80, 225, 235)
 Title.TextSize = 18
 Title.Font = Enum.Font.GothamBold
@@ -559,7 +559,7 @@ if type(compiler) ~= "function" then
     error("BSS HUB: loadstring is not available in this environment.")
 end
 
-local chunk, compileError = compiler(source, "@BSS_HUB_MCK_Integrated")
+local chunk, compileError = compiler(source, "@MCK_HUB_Integrated")
 if type(chunk) ~= "function" then
     error("BSS HUB: The modified MCK script did not compile: " .. tostring(compileError))
 end
