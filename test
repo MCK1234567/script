@@ -1,5 +1,5 @@
 --==================================================
--- MCK BSS HUB V5.2 - MULTI-TOKEN ROUTE + SPR0UT MULTISELECT + CONFIG SAVE
+-- MCK BSS HUB V5.5 - GUI WAIT WITHOUT TIMEOUT
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -38,33 +38,18 @@ local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
 
 -- Executor injection can happen before LocalPlayer / PlayerGui is ready.
--- Wait briefly and fail with a clear Output message instead of stopping at
--- Player:WaitForChild later with no GUI.
+-- Wait without a timeout; GUI creation begins as soon as both are available.
 local Player = Players.LocalPlayer
-if not Player then
-    local playerWaitStarted = os.clock()
-    repeat
-        task.wait(0.10)
-        Player = Players.LocalPlayer
-    until Player or (os.clock() - playerWaitStarted) >= 15
+while not Player do
+    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    Player = Players.LocalPlayer
 end
 
-if not Player then
-    warn("[MCK V5.4] GUI bootstrap failed: Players.LocalPlayer is unavailable. Run this as a client LocalScript / client executor.")
-    return
-end
-
-local playerGuiWaitOk, PlayerGui = pcall(function()
-    return Player:WaitForChild("PlayerGui", 15)
-end)
-if not playerGuiWaitOk or not PlayerGui then
-    warn("[MCK V5.4] GUI bootstrap failed: PlayerGui was not found within 15 seconds.")
-    return
-end
+local PlayerGui = Player:WaitForChild("PlayerGui")
 
 local PlaceId = game.PlaceId
 local CurrentJobId = game.JobId
-print("[MCK V5.4] Player and PlayerGui ready; building BSS HUB...")
+print("[MCK V5.5] Player and PlayerGui ready; building BSS HUB...")
 
 --==================================================
 -- CONFIG
@@ -804,7 +789,7 @@ local function create(className, props, parent)
             object[key] = value
         end)
         if not ok then
-            warn("[MCK V5.4] GUI property unsupported:", className, key, tostring(err))
+            warn("[MCK V5.5] GUI property unsupported:", className, key, tostring(err))
         end
     end
     if parent then
@@ -914,7 +899,7 @@ local Status = create("TextLabel", {
 -- Ensure the ScreenGui is enabled/visible even if another UI was loaded before it.
 Gui.Enabled = true
 main.Visible = true
-print("[MCK V5.4] ScreenGui mounted:", Gui:GetFullName(), "DisplayOrder:", Gui.DisplayOrder)
+print("[MCK V5.5] ScreenGui mounted:", Gui:GetFullName(), "DisplayOrder:", Gui.DisplayOrder)
 
 local nav = create("Frame", {
     Name = "Navigation",
@@ -1407,14 +1392,14 @@ end)
 -- fall back to the Sprout page instead of leaving an invisible / blank hub.
 local initialPageOk, initialPageError = pcall(showPage, "Statistics")
 if not initialPageOk then
-    warn("[MCK V5.4] Statistics page failed to render:", tostring(initialPageError))
+    warn("[MCK V5.5] Statistics page failed to render:", tostring(initialPageError))
     local fallbackOk, fallbackError = pcall(showPage, "Sprout Hop")
     if not fallbackOk then
-        warn("[MCK V5.4] Sprout page failed to render:", tostring(fallbackError))
+        warn("[MCK V5.5] Sprout page failed to render:", tostring(fallbackError))
     end
     SetStatus("GUI loaded - check Output for page error")
 end
-print("[MCK V5.4] GUI render stage completed. If not visible, check PlayerGui and Output logs.")
+print("[MCK V5.5] GUI render stage completed. If not visible, check PlayerGui and Output logs.")
 
 task.spawn(function()
     while Gui.Parent do
@@ -4035,21 +4020,21 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V5.4] BSS HUB + Sprout Hunter + Webhook loaded (Optimizer removed)")
+print("[MCK V5.5] BSS HUB + Sprout Hunter + Webhook loaded (Optimizer removed)")
 print("[MCK] Config path: " .. tostring(MCKConfigPath))
 
 -- One-shot diagnostics for common reasons the GUI appears missing.
 task.delay(1, function()
     if not Gui or not Gui.Parent then
-        warn("[MCK V5.4] GUI is no longer parented to PlayerGui.")
+        warn("[MCK V5.5] GUI is no longer parented to PlayerGui.")
         return
     end
     if not Gui.Enabled then
         Gui.Enabled = true
-        warn("[MCK V5.4] GUI.Enabled was false; restored to true.")
+        warn("[MCK V5.5] GUI.Enabled was false; restored to true.")
     end
     local visible = Gui:FindFirstChild("MainWindow")
     if not visible or not visible.Visible then
-        warn("[MCK V5.4] MainWindow is missing or not visible.")
+        warn("[MCK V5.5] MainWindow is missing or not visible.")
     end
 end)
