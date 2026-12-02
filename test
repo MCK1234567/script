@@ -37,19 +37,86 @@ local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
 
--- Executor injection can happen before LocalPlayer / PlayerGui is ready.
--- Wait without a timeout; GUI creation begins as soon as both are available.
+-- Wait for the client player without depending on a LocalPlayer property signal.
+-- Some injectors run this chunk before the LocalPlayer property-change signal is observable.
 local Player = Players.LocalPlayer
 while not Player do
-    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    task.wait(0.1)
     Player = Players.LocalPlayer
 end
 
 local PlayerGui = Player:WaitForChild("PlayerGui")
+local Gui -- created early so startup errors cannot leave the user with no visible feedback
+local BootstrapFrame = nil
+local BootstrapMessage = nil
+local BootstrapLogConnection = nil
+
+-- EARLY GUI: visible as soon as PlayerGui exists, before loading the larger modules.
+-- The full HUB reuses this same ScreenGui and replaces this small loading panel.
+local bootstrapOk, bootstrapError = pcall(function()
+    Gui = Instance.new("ScreenGui")
+    Gui.Name = "BSS_HUB"
+    Gui.ResetOnSpawn = false
+    Gui.IgnoreGuiInset = true
+    Gui.DisplayOrder = 10000
+    Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    Gui.Enabled = true
+    Gui.Parent = PlayerGui
+
+    BootstrapFrame = Instance.new("Frame")
+    BootstrapFrame.Name = "MCK_Bootstrap"
+    BootstrapFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    BootstrapFrame.Size = UDim2.fromOffset(340, 92)
+    BootstrapFrame.Position = UDim2.fromScale(0.5, 0.5)
+    BootstrapFrame.BackgroundColor3 = Color3.fromRGB(17, 24, 39)
+    BootstrapFrame.BorderSizePixel = 0
+    BootstrapFrame.Parent = Gui
+
+    local bootstrapCorner = Instance.new("UICorner")
+    bootstrapCorner.CornerRadius = UDim.new(0, 10)
+    bootstrapCorner.Parent = BootstrapFrame
+
+    local bootstrapTitle = Instance.new("TextLabel")
+    bootstrapTitle.BackgroundTransparency = 1
+    bootstrapTitle.Position = UDim2.fromOffset(12, 8)
+    bootstrapTitle.Size = UDim2.new(1, -24, 0, 26)
+    bootstrapTitle.Font = Enum.Font.GothamBold
+    bootstrapTitle.Text = "MCK BSS HUB V5.6"
+    bootstrapTitle.TextColor3 = Color3.fromRGB(80, 225, 235)
+    bootstrapTitle.TextSize = 16
+    bootstrapTitle.Parent = BootstrapFrame
+
+    BootstrapMessage = Instance.new("TextLabel")
+    BootstrapMessage.BackgroundTransparency = 1
+    BootstrapMessage.Position = UDim2.fromOffset(12, 38)
+    BootstrapMessage.Size = UDim2.new(1, -24, 0, 42)
+    BootstrapMessage.Font = Enum.Font.Gotham
+    BootstrapMessage.Text = "Loading modules and building GUI..."
+    BootstrapMessage.TextColor3 = Color3.fromRGB(225, 232, 242)
+    BootstrapMessage.TextSize = 12
+    BootstrapMessage.TextWrapped = true
+    BootstrapMessage.Parent = BootstrapFrame
+end)
+
+if not bootstrapOk then
+    warn("[MCK V5.6] Early GUI bootstrap failed:", tostring(bootstrapError))
+else
+    print("[MCK V5.6] Early bootstrap GUI mounted:", Gui:GetFullName())
+    local logServiceOk, LogService = pcall(function()
+        return game:GetService("LogService")
+    end)
+    if logServiceOk and LogService then
+        BootstrapLogConnection = LogService.MessageOut:Connect(function(message, messageType)
+            if BootstrapFrame and BootstrapFrame.Parent and tostring(messageType):find("MessageError") then
+                BootstrapMessage.Text = "Startup error detected. Check executor console: " .. string.sub(tostring(message), 1, 180)
+            end
+        end)
+    end
+end
 
 local PlaceId = game.PlaceId
 local CurrentJobId = game.JobId
-print("[MCK V5.5] Player and PlayerGui ready; building BSS HUB...")
+print("[MCK V5.6] Player and PlayerGui ready; loading BSS HUB...")
 
 --==================================================
 -- CONFIG
@@ -789,7 +856,7 @@ local function create(className, props, parent)
             object[key] = value
         end)
         if not ok then
-            warn("[MCK V5.5] GUI property unsupported:", className, key, tostring(err))
+            warn("[MCK V5.6] GUI property unsupported:", className, key, tostring(err))
         end
     end
     if parent then
@@ -804,14 +871,24 @@ local function create(className, props, parent)
     return object
 end
 
-local Gui = create("ScreenGui", {
-    Name = "BSS_HUB",
-    ResetOnSpawn = false,
-    DisplayOrder = 10000,
-    IgnoreGuiInset = true,
-    Enabled = true,
-    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-}, PlayerGui)
+if not Gui or not Gui.Parent then
+    Gui = create("ScreenGui", {
+        Name = "BSS_HUB",
+        ResetOnSpawn = false,
+        DisplayOrder = 10000,
+        IgnoreGuiInset = true,
+        Enabled = true,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    }, PlayerGui)
+else
+    -- Reuse the early bootstrap ScreenGui instead of creating a second one.
+    Gui.Name = "BSS_HUB"
+    Gui.ResetOnSpawn = false
+    Gui.DisplayOrder = 10000
+    Gui.IgnoreGuiInset = true
+    Gui.Enabled = true
+    Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+end
 
 -- Only remove previous copies after the replacement ScreenGui is mounted.
 for _, oldName in ipairs({"MCK", "BSS_HUB", "Cx mck tìm sprout", "BSS_SproutHunter"}) do
@@ -852,7 +929,7 @@ create("TextLabel", {
     Size = UDim2.new(1, -170, 1, 0),
     Position = UDim2.fromOffset(16, 0),
     BackgroundTransparency = 1,
-    Text = "BSS HUB  |  MCK V5.4",
+    Text = "BSS HUB  |  MCK V5.6",
     TextColor3 = Color3.fromRGB(80, 225, 235),
     TextSize = 19,
     Font = Enum.Font.GothamBold,
@@ -899,7 +976,7 @@ local Status = create("TextLabel", {
 -- Ensure the ScreenGui is enabled/visible even if another UI was loaded before it.
 Gui.Enabled = true
 main.Visible = true
-print("[MCK V5.5] ScreenGui mounted:", Gui:GetFullName(), "DisplayOrder:", Gui.DisplayOrder)
+print("[MCK V5.6] ScreenGui mounted:", Gui:GetFullName(), "DisplayOrder:", Gui.DisplayOrder)
 
 local nav = create("Frame", {
     Name = "Navigation",
@@ -1391,15 +1468,28 @@ end)
 -- If a page widget encounters a runtime issue, keep the main GUI alive and
 -- fall back to the Sprout page instead of leaving an invisible / blank hub.
 local initialPageOk, initialPageError = pcall(showPage, "Statistics")
+local initialPageReady = initialPageOk
 if not initialPageOk then
-    warn("[MCK V5.5] Statistics page failed to render:", tostring(initialPageError))
+    warn("[MCK V5.6] Statistics page failed to render:", tostring(initialPageError))
     local fallbackOk, fallbackError = pcall(showPage, "Sprout Hop")
+    initialPageReady = fallbackOk
     if not fallbackOk then
-        warn("[MCK V5.5] Sprout page failed to render:", tostring(fallbackError))
+        warn("[MCK V5.6] Sprout page failed to render:", tostring(fallbackError))
     end
     SetStatus("GUI loaded - check Output for page error")
 end
-print("[MCK V5.5] GUI render stage completed. If not visible, check PlayerGui and Output logs.")
+if initialPageReady and BootstrapFrame and BootstrapFrame.Parent then
+    BootstrapFrame:Destroy()
+    BootstrapFrame = nil
+    BootstrapMessage = nil
+elseif BootstrapMessage and BootstrapMessage.Parent then
+    BootstrapMessage.Text = "Main window mounted, but page rendering failed. Check executor console for [MCK V5.6] error details."
+end
+if BootstrapLogConnection then
+    pcall(function() BootstrapLogConnection:Disconnect() end)
+    BootstrapLogConnection = nil
+end
+print("[MCK V5.6] GUI render stage completed and bootstrap panel cleared.")
 
 task.spawn(function()
     while Gui.Parent do
@@ -4020,21 +4110,21 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V5.5] BSS HUB + Sprout Hunter + Webhook loaded (Optimizer removed)")
+print("[MCK V5.6] BSS HUB + Sprout Hunter + Webhook loaded (Optimizer removed)")
 print("[MCK] Config path: " .. tostring(MCKConfigPath))
 
 -- One-shot diagnostics for common reasons the GUI appears missing.
 task.delay(1, function()
     if not Gui or not Gui.Parent then
-        warn("[MCK V5.5] GUI is no longer parented to PlayerGui.")
+        warn("[MCK V5.6] GUI is no longer parented to PlayerGui.")
         return
     end
     if not Gui.Enabled then
         Gui.Enabled = true
-        warn("[MCK V5.5] GUI.Enabled was false; restored to true.")
+        warn("[MCK V5.6] GUI.Enabled was false; restored to true.")
     end
     local visible = Gui:FindFirstChild("MainWindow")
     if not visible or not visible.Visible then
-        warn("[MCK V5.5] MainWindow is missing or not visible.")
+        warn("[MCK V5.6] MainWindow is missing or not visible.")
     end
 end)
