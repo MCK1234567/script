@@ -1,31 +1,5 @@
 --==================================================
--- MCK BSS HUB V4.8 - NEW NAVIGATION GUI + WEBHOOK STATISTICS
--- Based on the user's GitHub test script
--- Features:
---   * GUI Start / Stop
---   * Minimize / Restore
---   * Drag the left 1/4 of the mini GUI (mouse + touch)
---   * Detect 10 allow-listed Sprout variants by text metadata or user-provided colors
---   * Ignore all other Sprout variants and server-hop when none are found
---   * Check up to 6 empty hives and claim one
---   * Tween to Hive SpawnPos, then to Sprout
---   * Collect nearby Workspace.Collectibles (best effort)
---   * Noclip only during travel tweens, restoring collisions afterward
---   * After reaching the target field, stop tweening and walk at speed 50
---   * Detect the Sprout's FlowerZones field and move to its center
---   * Request one Sprinkler Builder per field
---   * Automatic 100 ms click injection via VirtualInputManager; no cursor movement; skips while left mouse is held
---   * Search public servers and attempt to hop when no Sprout is found
---   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
---   * Exclude Honey tokens by label, texture, and gold color #DFBB1B
---   * Collect every collectible whose detected color matches aqua #6EF4F0 or an Ability Token RGB (subject to Honey-token exclusion)
---   * Performance optimization: weak-key metadata caches, throttled scans,
---     cached FlowerZones parts, and event-driven noclip / WalkSpeed handling
---   * Automatically reset the character when CoreStats.Pollen reaches Capacity
---   * Prioritize selected rare items, but walk to every token at TokenWalkSpeed (no token tweens)
---   * Keep collecting drops after a Sprout disappears; refresh sweep timeout as tokens are handled
---   * Stay at the current field position between token scans instead of walking back to the Sprout
---   * Invalidate token target cache after every collection attempt so the next token is selected
+-- MCK BSS HUB V4.9 - NEW NAVIGATION GUI + WEBHOOK STATISTICS
 --==================================================
 
 -- Services
@@ -47,8 +21,8 @@ local Config = {
     Enabled = false,
     AutoStart = true, -- automatically start when the script finishes loading
 
-    Speed = 60, -- travel speed while tweening to a hive / field
-    FieldWalkSpeed = 50, -- idle / normal walking speed while staying in the field
+    Speed = 120, -- V4.9: travel speed while tweening to a hive / field
+    FieldWalkSpeed = 60, -- V4.9: idle / normal walking speed while staying in the field
     TokenWalkSpeed = 60, -- walk speed while approaching every collectible; token pickup never uses TweenService
     WalkToTimeout = 7,
     SproutHeight = 5,
@@ -144,10 +118,10 @@ local Config = {
 
     SearchInterval = 0.1, -- lightweight control-loop tick; expensive scans are throttled below
     SproutScanInterval = 0.35, -- full Sprout discovery at most ~3 times/second
-    TokenScanInterval = 0.10, -- refresh targets up to 10 times/second
+    TokenScanInterval = 0.08, -- V4.9: refresh token targets up to 12.5 times/second
     TokenWalkTimeout = 3.5, -- avoid long pauses on unreachable drops
     TokenPickupConfirmSeconds = 0.25, -- short confirmation window after walking over a token
-    AquaTokenEmptyConfirmSeconds = 2.0, -- after the Sprout pops, confirm the field has no aqua tokens before hopping
+    AquaTokenEmptyConfirmSeconds = 10.0, -- V4.9: require 10 seconds with no eligible aqua tokens before hopping
     SproutMetadataCacheTTL = 0.50, -- avoid repeated recursive metadata/color scans
     CollectibleMetadataCacheTTL = 1.00, -- item labels/textures are cached per token
     FieldCacheRefresh = 10, -- safety refresh; field additions/removals also invalidate immediately
@@ -613,7 +587,7 @@ local function ExtendPostSproutSweepDeadline()
 end
 
 --==================================================
--- BSS HUB V1.0 GUI FRAMEWORK (integrated with MCK V4.8)
+-- BSS HUB V1.0 GUI FRAMEWORK (integrated with MCK V4.9)
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
 for _, oldName in ipairs({"MCK", "BSS_HUB", "Cx mck tìm sprout", "BSS_SproutHunter"}) do
@@ -663,7 +637,7 @@ create("TextLabel", {
     Size = UDim2.new(1, -170, 1, 0),
     Position = UDim2.fromOffset(16, 0),
     BackgroundTransparency = 1,
-    Text = "BSS HUB  |  MCK V4.8",
+    Text = "BSS HUB  |  MCK V4.9",
     TextColor3 = Color3.fromRGB(80, 225, 235),
     TextSize = 19,
     Font = Enum.Font.GothamBold,
@@ -949,23 +923,104 @@ pages["Vicious Bee"] = function()
 end
 
 pages["Sprout Hop"] = function()
-    section("SPROUT HOP")
+    section("SPROUT HOP V4.9")
     toggle("Sprout Hopper", Config.Enabled, function(enabled)
         if SetAutomationEnabled then
             SetAutomationEnabled(enabled)
         end
     end)
-    input("Minimum Rarity", "Rare")
-    input("Allowed Fields", "Pine Tree, Cactus")
     toggle("Auto Server Hop", Config.AutoServerHop ~= false, function(enabled)
         Config.AutoServerHop = enabled
     end)
+
+    section("ALLOWED SPROUT TYPES - MULTI SELECT")
+    local sproutTypeNames = {
+        "Common Sprout", "Rare Sprout", "Epic Sprout", "Legendary Sprout",
+        "Supreme Sprout", "Moon Sprout", "Gummy Sprout", "Sticker Sprout",
+        "Festive Sprout", "Debug Sprout",
+    }
+    Config.AllowedSproutTypes = Config.AllowedSproutTypes or {}
+    local sproutTypeButtons = {}
+
+    local function refreshSproutTypeButton(sproutType)
+        local button = sproutTypeButtons[sproutType]
+        if not button then return end
+        local enabled = Config.AllowedSproutTypes[sproutType] == true
+        button.Text = (enabled and "[ON]  " or "[OFF]  ") .. sproutType
+        button.BackgroundColor3 = enabled
+            and Color3.fromRGB(31, 105, 91)
+            or Color3.fromRGB(36, 48, 68)
+    end
+
+    local allButtons = create("Frame", {
+        Name = "SproutTypeBulkActions",
+        Size = UDim2.new(1, -4, 0, 34),
+        BackgroundTransparency = 1,
+    }, content)
+    local selectAllButton = create("TextButton", {
+        Name = "SelectAllSprouts",
+        Size = UDim2.new(0.5, -4, 1, 0),
+        Position = UDim2.new(0, 0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(25, 125, 145),
+        Text = "SELECT ALL",
+        TextColor3 = Color3.new(1, 1, 1),
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+    }, allButtons)
+    create("UICorner", {CornerRadius = UDim.new(0, 7)}, selectAllButton)
+    local clearAllButton = create("TextButton", {
+        Name = "ClearAllSprouts",
+        Size = UDim2.new(0.5, -4, 1, 0),
+        Position = UDim2.new(0.5, 4, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(145, 55, 65),
+        Text = "CLEAR ALL",
+        TextColor3 = Color3.new(1, 1, 1),
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+    }, allButtons)
+    create("UICorner", {CornerRadius = UDim.new(0, 7)}, clearAllButton)
+
+    for index, sproutType in ipairs(sproutTypeNames) do
+        local button = create("TextButton", {
+            Name = "Allowed_" .. string.gsub(sproutType, "%W", ""),
+            LayoutOrder = index,
+            Size = UDim2.new(1, -4, 0, 32),
+            BackgroundColor3 = Color3.fromRGB(36, 48, 68),
+            TextColor3 = Color3.new(1, 1, 1),
+            TextSize = 12,
+            Font = Enum.Font.GothamMedium,
+        }, content)
+        create("UICorner", {CornerRadius = UDim.new(0, 6)}, button)
+        sproutTypeButtons[sproutType] = button
+        refreshSproutTypeButton(sproutType)
+        button.MouseButton1Click:Connect(function()
+            Config.AllowedSproutTypes[sproutType] = not Config.AllowedSproutTypes[sproutType]
+            refreshSproutTypeButton(sproutType)
+            SetStatus(sproutType .. (Config.AllowedSproutTypes[sproutType] and " enabled" or " disabled"))
+        end)
+    end
+
+    selectAllButton.MouseButton1Click:Connect(function()
+        for _, sproutType in ipairs(sproutTypeNames) do
+            Config.AllowedSproutTypes[sproutType] = true
+            refreshSproutTypeButton(sproutType)
+        end
+        SetStatus("All Sprout types enabled")
+    end)
+    clearAllButton.MouseButton1Click:Connect(function()
+        for _, sproutType in ipairs(sproutTypeNames) do
+            Config.AllowedSproutTypes[sproutType] = false
+            refreshSproutTypeButton(sproutType)
+        end
+        SetStatus("All Sprout types disabled")
+    end)
+
     action("Start Sprout Search", function()
         if SetAutomationEnabled then
             SetAutomationEnabled(true)
         end
     end)
-    infoLabel("SproutInfo", "This page controls the existing MCK Sprout Hunter.\nThe rarity and allowed-field text boxes are currently settings placeholders; the active core uses Config.AllowedSproutTypes and detected FlowerZones.", 74)
+    infoLabel("SproutInfo", "V4.9: Select multiple Sprout types. After a Sprout disappears, the collector continues sweeping aqua #6EF4F0 tokens and only requests a server hop after 10 seconds with no eligible aqua tokens.", 66)
 end
 
 pages["Windy & Mondo"] = function()
@@ -3151,7 +3206,7 @@ local function FarmNearSprout(sprout, sproutCFrame, allowMissingSprout)
                     local emptyDuration = os.clock() - emptySince
                     local confirmSeconds = math.max(
                         0.5,
-                        tonumber(Config.AquaTokenEmptyConfirmSeconds) or 2.0
+                        tonumber(Config.AquaTokenEmptyConfirmSeconds) or 10.0
                     )
                     SetStatus("Aqua tokens remaining: 0 - confirming "
                         .. string.format("%.1f", math.max(0, confirmSeconds - emptyDuration)) .. "s")
@@ -3614,4 +3669,4 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V4.8] BSS HUB GUI + Sprout Hunter + Webhook Statistics loaded")
+print("[MCK V4.9] BSS HUB GUI + Sprout Hunter + Webhook Statistics loaded")
