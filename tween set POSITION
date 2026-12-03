@@ -1,4 +1,3 @@
-
 -- MCK AUTO TWEEN POSITION V1.0
 
 local Players = game:GetService("Players")
