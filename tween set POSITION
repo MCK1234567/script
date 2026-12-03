@@ -1,91 +1,131 @@
--- MCK AUTO TWEEN POSITION V1.0
+
+-- MCK AUTO TWEEN V1.1
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
-
 local Player = Players.LocalPlayer
 
-local SavedPosition = nil
-local CurrentTween = nil
 local TweenSpeed = 120
+local CurrentTween
 
-local function GetRoot()
-    local Character = Player.Character
-    return Character and Character:FindFirstChild("HumanoidRootPart")
-end
-
--- GUI
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "MCK_Tween"
+GUI.Name = "MCK_AUTO_TWEEN"
 GUI.ResetOnSpawn = false
 GUI.Parent = game:GetService("CoreGui")
 
 local Frame = Instance.new("Frame")
-Frame.Size = UDim2.fromOffset(260, 180)
-Frame.Position = UDim2.new(0.5, -130, 0.5, -90)
+Frame.Size = UDim2.fromOffset(270, 250)
+Frame.Position = UDim2.new(0.5, -135, 0.5, -125)
 Frame.BackgroundColor3 = Color3.fromRGB(20, 25, 38)
 Frame.Parent = GUI
 
-local function CreateButton(name, text, y, callback)
-    local Button = Instance.new("TextButton")
-    Button.Size = UDim2.new(1, -20, 0, 32)
-    Button.Position = UDim2.fromOffset(10, y)
-    Button.BackgroundColor3 = Color3.fromRGB(40, 100, 160)
-    Button.TextColor3 = Color3.new(1, 1, 1)
-    Button.Text = text
-    Button.Name = name
-    Button.Parent = Frame
-    Button.MouseButton1Click:Connect(callback)
-    return Button
+local function Create(class, props, parent)
+    local obj = Instance.new(class)
+    for k, v in pairs(props) do
+        obj[k] = v
+    end
+    obj.Parent = parent
+    return obj
 end
 
-local Label = Instance.new("TextLabel")
-Label.Size = UDim2.new(1, -20, 0, 30)
-Label.Position = UDim2.fromOffset(10, 5)
-Label.BackgroundTransparency = 1
-Label.TextColor3 = Color3.new(1, 1, 1)
-Label.Text = "MCK AUTO TWEEN"
-Label.Parent = Frame
+Create("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 35),
+    BackgroundTransparency = 1,
+    Text = "MCK AUTO TWEEN",
+    TextColor3 = Color3.fromRGB(80, 180, 255),
+    TextSize = 18
+}, Frame)
 
-local Status = CreateButton("Status", "Position: Not saved", 38, function() end)
-Status.Active = false
+local function Input(name, placeholder, y)
+    return Create("TextBox", {
+        Name = name,
+        Size = UDim2.new(1, -30, 0, 30),
+        Position = UDim2.fromOffset(15, y),
+        BackgroundColor3 = Color3.fromRGB(35, 45, 60),
+        TextColor3 = Color3.new(1, 1, 1),
+        PlaceholderText = placeholder,
+        PlaceholderColor3 = Color3.fromRGB(160, 160, 160),
+        Text = "",
+        TextSize = 14,
+        ClearTextOnFocus = false
+    }, Frame)
+end
 
-CreateButton("Save", "SAVE POSITION", 75, function()
-    local Root = GetRoot()
-    if not Root then return end
+local XInput = Input("X", "Nhập tọa độ X", 45)
+local YInput = Input("Y", "Nhập tọa độ Y", 82)
+local ZInput = Input("Z", "Nhập tọa độ Z", 119)
 
-    SavedPosition = Root.Position
-    Status.Text = string.format(
-        "Saved: %.1f, %.1f, %.1f",
-        SavedPosition.X,
-        SavedPosition.Y,
-        SavedPosition.Z
-    )
-end)
+local SpeedInput = Input("Speed", "Tốc độ Tween (120)", 156)
+SpeedInput.Text = "120"
 
-CreateButton("Go", "GO TO POSITION", 112, function()
-    local Root = GetRoot()
-    if not Root or not SavedPosition then return end
+local Status = Create("TextLabel", {
+    Size = UDim2.new(1, -20, 0, 20),
+    Position = UDim2.fromOffset(10, 190),
+    BackgroundTransparency = 1,
+    Text = "Status: Idle",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 13
+}, Frame)
+
+local function Button(text, x, callback)
+    local b = Create("TextButton", {
+        Size = UDim2.fromOffset(115, 30),
+        Position = UDim2.fromOffset(x, 215),
+        BackgroundColor3 = Color3.fromRGB(35, 115, 180),
+        Text = text,
+        TextColor3 = Color3.new(1, 1, 1),
+        TextSize = 14
+    }, Frame)
+
+    b.MouseButton1Click:Connect(callback)
+end
+
+Button("TWEEN", 15, function()
+    local x = tonumber(XInput.Text)
+    local y = tonumber(YInput.Text)
+    local z = tonumber(ZInput.Text)
+    local speed = tonumber(SpeedInput.Text)
+
+    if not x or not y or not z or not speed or speed <= 0 then
+        Status.Text = "Status: Invalid coordinates/speed"
+        return
+    end
+
+    local character = Player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+
+    if not root then
+        Status.Text = "Status: Character not found"
+        return
+    end
 
     if CurrentTween then
         CurrentTween:Cancel()
     end
 
-    local Distance = (Root.Position - SavedPosition).Magnitude
-    local Duration = Distance / TweenSpeed
+    local target = Vector3.new(x, y, z)
+    local distance = (root.Position - target).Magnitude
 
     CurrentTween = TweenService:Create(
-        Root,
-        TweenInfo.new(Duration, Enum.EasingStyle.Linear),
-        {CFrame = CFrame.new(SavedPosition)}
+        root,
+        TweenInfo.new(distance / speed, Enum.EasingStyle.Linear),
+        {CFrame = CFrame.new(target)}
     )
 
+    Status.Text = "Status: Tweening..."
     CurrentTween:Play()
+
+    CurrentTween.Completed:Connect(function(state)
+        if state == Enum.PlaybackState.Completed then
+            Status.Text = "Status: Completed"
+        end
+    end)
 end)
 
-CreateButton("Stop", "STOP TWEEN", 149, function()
+Button("STOP", 140, function()
     if CurrentTween then
         CurrentTween:Cancel()
         CurrentTween = nil
     end
+    Status.Text = "Status: Stopped"
 end)
