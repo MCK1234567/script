@@ -1,0 +1,92 @@
+
+-- MCK AUTO TWEEN POSITION V1.0
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local Player = Players.LocalPlayer
+
+local SavedPosition = nil
+local CurrentTween = nil
+local TweenSpeed = 120
+
+local function GetRoot()
+    local Character = Player.Character
+    return Character and Character:FindFirstChild("HumanoidRootPart")
+end
+
+-- GUI
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "MCK_Tween"
+GUI.ResetOnSpawn = false
+GUI.Parent = game:GetService("CoreGui")
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.fromOffset(260, 180)
+Frame.Position = UDim2.new(0.5, -130, 0.5, -90)
+Frame.BackgroundColor3 = Color3.fromRGB(20, 25, 38)
+Frame.Parent = GUI
+
+local function CreateButton(name, text, y, callback)
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(1, -20, 0, 32)
+    Button.Position = UDim2.fromOffset(10, y)
+    Button.BackgroundColor3 = Color3.fromRGB(40, 100, 160)
+    Button.TextColor3 = Color3.new(1, 1, 1)
+    Button.Text = text
+    Button.Name = name
+    Button.Parent = Frame
+    Button.MouseButton1Click:Connect(callback)
+    return Button
+end
+
+local Label = Instance.new("TextLabel")
+Label.Size = UDim2.new(1, -20, 0, 30)
+Label.Position = UDim2.fromOffset(10, 5)
+Label.BackgroundTransparency = 1
+Label.TextColor3 = Color3.new(1, 1, 1)
+Label.Text = "MCK AUTO TWEEN"
+Label.Parent = Frame
+
+local Status = CreateButton("Status", "Position: Not saved", 38, function() end)
+Status.Active = false
+
+CreateButton("Save", "SAVE POSITION", 75, function()
+    local Root = GetRoot()
+    if not Root then return end
+
+    SavedPosition = Root.Position
+    Status.Text = string.format(
+        "Saved: %.1f, %.1f, %.1f",
+        SavedPosition.X,
+        SavedPosition.Y,
+        SavedPosition.Z
+    )
+end)
+
+CreateButton("Go", "GO TO POSITION", 112, function()
+    local Root = GetRoot()
+    if not Root or not SavedPosition then return end
+
+    if CurrentTween then
+        CurrentTween:Cancel()
+    end
+
+    local Distance = (Root.Position - SavedPosition).Magnitude
+    local Duration = Distance / TweenSpeed
+
+    CurrentTween = TweenService:Create(
+        Root,
+        TweenInfo.new(Duration, Enum.EasingStyle.Linear),
+        {CFrame = CFrame.new(SavedPosition)}
+    )
+
+    CurrentTween:Play()
+end)
+
+CreateButton("Stop", "STOP TWEEN", 149, function()
+    if CurrentTween then
+        CurrentTween:Cancel()
+        CurrentTween = nil
+    end
+end)
