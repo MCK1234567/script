@@ -1,0 +1,136 @@
+
+--[[
+    MCK AUTO HIVE SLOT V1.0
+    Bee Swarm Simulator
+    Draggable MiniGUI + Auto Monitor
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local Player = Players.LocalPlayer
+local running = false
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "MCK_AutoHiveSlot"
+GUI.ResetOnSpawn = false
+GUI.Parent = game:GetService("CoreGui")
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(260, 155)
+Main.Position = UDim2.new(0.5, -130, 0.5, -77)
+Main.BackgroundColor3 = Color3.fromRGB(20, 27, 40)
+Main.BorderSizePixel = 0
+Main.Parent = GUI
+
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 9)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 32)
+Title.BackgroundColor3 = Color3.fromRGB(35, 95, 155)
+Title.Text = "MCK | AUTO HIVE SLOT"
+Title.TextColor3 = Color3.new(1,1,1)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 13
+Title.Parent = Main
+
+-- Drag GUI: hold title and move
+local dragging = false
+local dragStart, startPos
+
+Title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = Main.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (
+        input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local delta = input.Position - dragStart
+        Main.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+local function Label(y, text)
+    local l = Instance.new("TextLabel")
+    l.Position = UDim2.fromOffset(12, y)
+    l.Size = UDim2.fromOffset(236, 22)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Color3.fromRGB(220,225,235)
+    l.Font = Enum.Font.Gotham
+    l.TextSize = 12
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = Main
+    return l
+end
+
+local HoneyLabel = Label(40, "Honey: Loading...")
+local PriceLabel = Label(64, "Next Slot: Unknown")
+local StatusLabel = Label(88, "Status: STOPPED")
+
+local function Button(x, text, color)
+    local b = Instance.new("TextButton")
+    b.Position = UDim2.fromOffset(x, 119)
+    b.Size = UDim2.fromOffset(112, 27)
+    b.BackgroundColor3 = color
+    b.Text = text
+    b.TextColor3 = Color3.new(1,1,1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 12
+    b.Parent = Main
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0,5)
+    return b
+end
+
+local Start = Button(12, "START", Color3.fromRGB(30,150,80))
+local Stop = Button(136, "STOP", Color3.fromRGB(180,55,55))
+
+local function GetHoney()
+    local stats = Player:FindFirstChild("leaderstats")
+    local honey = stats and stats:FindFirstChild("Honey")
+    return honey and honey.Value or 0
+end
+
+Start.MouseButton1Click:Connect(function()
+    running = true
+    StatusLabel.Text = "Status: MONITORING"
+end)
+
+Stop.MouseButton1Click:Connect(function()
+    running = false
+    StatusLabel.Text = "Status: STOPPED"
+end)
+
+task.spawn(function()
+    while GUI.Parent do
+        local honey = GetHoney()
+        HoneyLabel.Text = "Honey: " .. tostring(honey)
+
+        if running then
+            StatusLabel.Text = "Status: CHECKING"
+        end
+
+        task.wait(2)
+    end
+end)
+
+print("[MCK] Auto Hive Slot GUI Loaded")
