@@ -1,42 +1,71 @@
 
 --[[
-    MCK AUTO HIVE SLOT V1.0
+    MCK AUTO HIVE SLOT V1.1
     Bee Swarm Simulator
-    Draggable MiniGUI + Auto Monitor
+    MiniGUI + Honey Monitor
+
+    Honey path:
+    Players.LocalPlayer.CoreStats.Honey.Value
+
+    NOTE:
+    Next slot price and actual purchase interaction
+    require verified game purchase data.
 ]]
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
 
 local Player = Players.LocalPlayer
-local running = false
 
+local CONFIG = {
+    CheckInterval = 2,
+    NextSlotPrice = nil, -- Set after verifying the game's price source
+}
+
+local Running = false
+
+-- Remove old GUI
+pcall(function()
+    CoreGui:FindFirstChild("MCK_AutoHiveSlot"):Destroy()
+end)
+
+-- GUI
 local GUI = Instance.new("ScreenGui")
 GUI.Name = "MCK_AutoHiveSlot"
 GUI.ResetOnSpawn = false
-GUI.Parent = game:GetService("CoreGui")
+GUI.Parent = CoreGui
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(260, 155)
-Main.Position = UDim2.new(0.5, -130, 0.5, -77)
-Main.BackgroundColor3 = Color3.fromRGB(20, 27, 40)
+Main.Size = UDim2.fromOffset(270, 170)
+Main.Position = UDim2.new(0.5, -135, 0.5, -85)
+Main.BackgroundColor3 = Color3.fromRGB(17, 24, 39)
 Main.BorderSizePixel = 0
 Main.Parent = GUI
 
 Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 9)
 
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(77, 166, 255)
+Stroke.Thickness = 1.3
+Stroke.Parent = Main
+
+-- Title
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, 0, 0, 32)
-Title.BackgroundColor3 = Color3.fromRGB(35, 95, 155)
-Title.Text = "MCK | AUTO HIVE SLOT"
-Title.TextColor3 = Color3.new(1,1,1)
+Title.Size = UDim2.new(1, 0, 0, 34)
+Title.BackgroundColor3 = Color3.fromRGB(35, 75, 125)
+Title.Text = "MCK | AUTO HIVE SLOT V1.1"
+Title.TextColor3 = Color3.new(1, 1, 1)
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 13
+Title.TextSize = 12
 Title.Parent = Main
 
--- Drag GUI: hold title and move
+Instance.new("UICorner", Title).CornerRadius = UDim.new(0, 8)
+
+-- Drag GUI
 local dragging = false
-local dragStart, startPos
+local dragStart
+local startPos
 
 Title.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -53,6 +82,7 @@ UserInputService.InputChanged:Connect(function(input)
         or input.UserInputType == Enum.UserInputType.Touch
     ) then
         local delta = input.Position - dragStart
+
         Main.Position = UDim2.new(
             startPos.X.Scale,
             startPos.X.Offset + delta.X,
@@ -69,68 +99,128 @@ UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
-local function Label(y, text)
-    local l = Instance.new("TextLabel")
-    l.Position = UDim2.fromOffset(12, y)
-    l.Size = UDim2.fromOffset(236, 22)
-    l.BackgroundTransparency = 1
-    l.Text = text
-    l.TextColor3 = Color3.fromRGB(220,225,235)
-    l.Font = Enum.Font.Gotham
-    l.TextSize = 12
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.Parent = Main
-    return l
+-- Labels
+local function CreateLabel(y, initialText)
+    local label = Instance.new("TextLabel")
+    label.Position = UDim2.fromOffset(12, y)
+    label.Size = UDim2.fromOffset(246, 23)
+    label.BackgroundTransparency = 1
+    label.Text = initialText
+    label.TextColor3 = Color3.fromRGB(220, 225, 235)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = Main
+    return label
 end
 
-local HoneyLabel = Label(40, "Honey: Loading...")
-local PriceLabel = Label(64, "Next Slot: Unknown")
-local StatusLabel = Label(88, "Status: STOPPED")
+local HoneyLabel = CreateLabel(43, "Honey: Loading...")
+local PriceLabel = CreateLabel(68, "Next Slot: Unknown")
+local StatusLabel = CreateLabel(93, "Status: STOPPED")
 
-local function Button(x, text, color)
-    local b = Instance.new("TextButton")
-    b.Position = UDim2.fromOffset(x, 119)
-    b.Size = UDim2.fromOffset(112, 27)
-    b.BackgroundColor3 = color
-    b.Text = text
-    b.TextColor3 = Color3.new(1,1,1)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 12
-    b.Parent = Main
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0,5)
-    return b
+-- Buttons
+local function CreateButton(x, text, color)
+    local button = Instance.new("TextButton")
+    button.Position = UDim2.fromOffset(x, 132)
+    button.Size = UDim2.fromOffset(116, 27)
+    button.BackgroundColor3 = color
+    button.Text = text
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 12
+    button.Parent = Main
+
+    Instance.new("UICorner", button).CornerRadius =
+        UDim.new(0, 5)
+
+    return button
 end
 
-local Start = Button(12, "START", Color3.fromRGB(30,150,80))
-local Stop = Button(136, "STOP", Color3.fromRGB(180,55,55))
+local StartButton = CreateButton(
+    12, "START", Color3.fromRGB(25, 145, 80)
+)
 
+local StopButton = CreateButton(
+    142, "STOP", Color3.fromRGB(180, 55, 55)
+)
+
+-- Honey reader
 local function GetHoney()
-    local stats = Player:FindFirstChild("leaderstats")
-    local honey = stats and stats:FindFirstChild("Honey")
-    return honey and honey.Value or 0
+    local coreStats = Player:FindFirstChild("CoreStats")
+
+    if not coreStats then
+        return nil
+    end
+
+    local honey = coreStats:FindFirstChild("Honey")
+
+    if not honey then
+        return nil
+    end
+
+    return honey.Value
 end
 
-Start.MouseButton1Click:Connect(function()
-    running = true
+local function FormatNumber(number)
+    if not number then
+        return "Unknown"
+    end
+
+    local suffixes = {
+        {1e15, "Qa"},
+        {1e12, "T"},
+        {1e9, "B"},
+        {1e6, "M"},
+        {1e3, "K"}
+    }
+
+    for _, item in ipairs(suffixes) do
+        if number >= item[1] then
+            return string.format("%.2f%s", number / item[1], item[2])
+        end
+    end
+
+    return tostring(number)
+end
+
+-- Buttons
+StartButton.MouseButton1Click:Connect(function()
+    Running = true
     StatusLabel.Text = "Status: MONITORING"
 end)
 
-Stop.MouseButton1Click:Connect(function()
-    running = false
+StopButton.MouseButton1Click:Connect(function()
+    Running = false
     StatusLabel.Text = "Status: STOPPED"
 end)
 
+-- Monitor loop
 task.spawn(function()
     while GUI.Parent do
-        local honey = GetHoney()
-        HoneyLabel.Text = "Honey: " .. tostring(honey)
+        if Running then
+            local honey = GetHoney()
 
-        if running then
-            StatusLabel.Text = "Status: CHECKING"
+            if honey then
+                HoneyLabel.Text =
+                    "Honey: " .. FormatNumber(honey)
+            else
+                HoneyLabel.Text = "Honey: NOT FOUND"
+            end
+
+            if CONFIG.NextSlotPrice then
+                PriceLabel.Text =
+                    "Next Slot: " ..
+                    FormatNumber(CONFIG.NextSlotPrice)
+            else
+                PriceLabel.Text =
+                    "Next Slot: PRICE NOT FOUND"
+            end
+
+            StatusLabel.Text = "Status: MONITORING"
         end
 
-        task.wait(2)
+        task.wait(CONFIG.CheckInterval)
     end
 end)
 
-print("[MCK] Auto Hive Slot GUI Loaded")
+print("[MCK] AUTO HIVE SLOT V1.1 LOADED")
