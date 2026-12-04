@@ -1,278 +1,80 @@
---==================================================
--- MCK BSS HUB V4.9
--- BASE: MCK BSS HUB V4.8
--- Runtime patch loader
---==================================================
+-- MCK AUTO HIVE FILLER V1.0
+-- Hive discovery + empty cell scanner
 
-local SOURCE_URL =
-    "https://raw.githubusercontent.com/MCK1234567/script/refs/heads/main/test2"
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
 
-local function fetchSource()
-    local ok, result = pcall(function()
-        return game:HttpGet(SOURCE_URL)
-    end)
+local function GetPlayerHive()
+    local platforms = workspace:WaitForChild("HivePlatforms")
 
-    if not ok or type(result) ~= "string" or #result < 1000 then
-        error("[MCK V4.9] Không tải được mã nguồn V4.8.")
+    for _, platform in ipairs(platforms:GetChildren()) do
+        local playerRef = platform:FindFirstChild("PlayerRef")
+        local hiveRef = platform:FindFirstChild("Hive")
+
+        if playerRef and hiveRef
+            and playerRef.Value == LocalPlayer
+            and hiveRef.Value then
+
+            local hiveID = hiveRef.Value:FindFirstChild("HiveID")
+
+            if hiveID then
+                return hiveID.Value,
+                    workspace.Honeycombs:FindFirstChild(
+                        "Hive" .. hiveID.Value
+                    )
+            end
+        end
     end
 
-    return result
+    return nil, nil
 end
 
-local function replaceOnce(source, oldText, newText, label)
-    local first, last = string.find(source, oldText, 1, true)
+local function GetEmptyHiveSlots(hive)
+    local emptySlots = {}
 
-    if not first then
-        error("[MCK V4.9] Không tìm thấy đoạn cần sửa: " .. label)
+    if not hive or not hive:FindFirstChild("Cells") then
+        return emptySlots
     end
 
-    return string.sub(source, 1, first - 1)
-        .. newText
-        .. string.sub(source, last + 1)
-end
+    local cells = hive.Cells
 
-local source = fetchSource()
-
--- Đổi phiên bản
-source = source:gsub("V4%.8", "V4.9")
-
---==================================================
--- CONFIG V4.9
---==================================================
-
-source = replaceOnce(
-    source,
-    "Speed = 60, -- travel speed while tweening to a hive / field",
-    "Speed = 120, -- V4.9: tween speed",
-    "Tween Speed"
-)
-
-source = replaceOnce(
-    source,
-    "FieldWalkSpeed = 50, -- idle / normal walking speed while staying in the field",
-    "FieldWalkSpeed = 60, -- V4.9: field walk speed",
-    "Field WalkSpeed"
-)
-
-source = replaceOnce(
-    source,
-    "TokenScanInterval = 0.10, -- refresh targets up to 10 times/second",
-    "TokenScanInterval = 0.08, -- V4.9: scan tokens up to 12.5 times/second",
-    "Token Scan Interval"
-)
-
-source = replaceOnce(
-    source,
-    "AquaTokenEmptyConfirmSeconds = 2.0, -- after the Sprout pops, confirm the field has no aqua tokens before hopping",
-    "AquaTokenEmptyConfirmSeconds = 10.0, -- V4.9: wait 10 seconds with no aqua tokens before hopping",
-    "Aqua Empty Confirm"
-)
-
---==================================================
--- MULTI-SELECT SPROUT TYPES
---==================================================
-
-local oldSproutPage = [[pages["Sprout Hop"] = function()
-    section("SPROUT HOP")
-    toggle("Sprout Hopper", Config.Enabled, function(enabled)
-        if SetAutomationEnabled then
-            SetAutomationEnabled(enabled)
-        end
-    end)
-    input("Minimum Rarity", "Rare")
-    input("Allowed Fields", "Pine Tree, Cactus")
-    toggle("Auto Server Hop", Config.AutoServerHop ~= false, function(enabled)
-        Config.AutoServerHop = enabled
-    end)
-    action("Start Sprout Search", function()
-        if SetAutomationEnabled then
-            SetAutomationEnabled(true)
-        end
-    end)
-    infoLabel("SproutInfo", "This page controls the existing MCK Sprout Hunter.\nThe rarity and allowed-field text boxes are currently settings placeholders; the active core uses Config.AllowedSproutTypes and detected FlowerZones.", 74)
-end]]
-
-local newSproutPage = [=[
-pages["Sprout Hop"] = function()
-    section("SPROUT HOP V4.9")
-
-    toggle("Sprout Hopper", Config.Enabled, function(enabled)
-        if SetAutomationEnabled then
-            SetAutomationEnabled(enabled)
-        end
-    end)
-
-    toggle("Auto Server Hop", Config.AutoServerHop ~= false, function(enabled)
-        Config.AutoServerHop = enabled
-    end)
-
-    section("ALLOWED SPROUT TYPES")
-
-    Config.AllowedSproutTypes = Config.AllowedSproutTypes or {}
-
-    local sproutTypes = {
-        "Common Sprout",
-        "Rare Sprout",
-        "Epic Sprout",
-        "Legendary Sprout",
-        "Supreme Sprout",
-        "Moon Sprout",
-        "Gummy Sprout",
-        "Sticker Sprout",
-        "Festive Sprout",
-        "Debug Sprout",
-    }
-
-    local function updateSproutButton(button, sproutName)
-        local selected = Config.AllowedSproutTypes[sproutName] == true
-
-        button.Text = (selected and "[ON]  " or "[OFF]  ") .. sproutName
-        button.BackgroundColor3 = selected
-            and Color3.fromRGB(31, 105, 91)
-            or Color3.fromRGB(36, 48, 68)
-    end
-
-    -- Select All / Clear All
-    local controlFrame = create("Frame", {
-        Name = "SproutMultiSelectControls",
-        Size = UDim2.new(1, -4, 0, 36),
-        BackgroundTransparency = 1,
-    }, content)
-
-    local selectAll = create("TextButton", {
-        Size = UDim2.new(0.5, -5, 1, 0),
-        Position = UDim2.new(0, 0, 0, 0),
-        BackgroundColor3 = Color3.fromRGB(25, 125, 145),
-        Text = "SELECT ALL",
-        TextColor3 = Color3.new(1, 1, 1),
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-    }, controlFrame)
-
-    create("UICorner", {
-        CornerRadius = UDim.new(0, 7)
-    }, selectAll)
-
-    local clearAll = create("TextButton", {
-        Size = UDim2.new(0.5, -5, 1, 0),
-        Position = UDim2.new(0.5, 5, 0, 0),
-        BackgroundColor3 = Color3.fromRGB(145, 55, 65),
-        Text = "CLEAR ALL",
-        TextColor3 = Color3.new(1, 1, 1),
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-    }, controlFrame)
-
-    create("UICorner", {
-        CornerRadius = UDim.new(0, 7)
-    }, clearAll)
-
-    -- Multi-select grid
-    local listFrame = create("Frame", {
-        Name = "SproutMultiSelectList",
-        Size = UDim2.new(1, -4, 0, 190),
-        BackgroundTransparency = 1,
-    }, content)
-
-    local grid = create("UIGridLayout", {
-        CellSize = UDim2.new(0.5, -5, 0, 32),
-        CellPadding = UDim2.fromOffset(8, 6),
-        FillDirectionMaxCells = 2,
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, listFrame)
-
-    local sproutButtons = {}
-
-    for index, sproutName in ipairs(sproutTypes) do
-        local button = create("TextButton", {
-            Name = "Sprout_" .. tostring(index),
-            LayoutOrder = index,
-            BackgroundColor3 = Color3.fromRGB(36, 48, 68),
-            TextColor3 = Color3.new(1, 1, 1),
-            TextSize = 11,
-            Font = Enum.Font.GothamMedium,
-            TextWrapped = true,
-        }, listFrame)
-
-        create("UICorner", {
-            CornerRadius = UDim.new(0, 6)
-        }, button)
-
-        sproutButtons[sproutName] = button
-        updateSproutButton(button, sproutName)
-
-        button.MouseButton1Click:Connect(function()
-            Config.AllowedSproutTypes[sproutName] =
-                not Config.AllowedSproutTypes[sproutName]
-
-            updateSproutButton(button, sproutName)
-
-            SetStatus(
-                sproutName ..
-                (Config.AllowedSproutTypes[sproutName]
-                    and " enabled"
-                    or " disabled")
+    for row = 1, 5 do
+        for col = 1, 10 do
+            local cell = cells:FindFirstChild(
+                "C" .. row .. "," .. col
             )
-        end)
+
+            if cell then
+                local locked = cell:FindFirstChild("CellLocked")
+                local cellType = cell:FindFirstChild("CellType")
+                local bee = cell:FindFirstChild("Bee")
+
+                if locked and cellType and bee
+                    and not locked.Value
+                    and cellType.Value == "Empty"
+                    and bee.Value == nil then
+
+                    table.insert(emptySlots, cell)
+                end
+            end
+        end
     end
 
-    selectAll.MouseButton1Click:Connect(function()
-        for _, sproutName in ipairs(sproutTypes) do
-            Config.AllowedSproutTypes[sproutName] = true
-            updateSproutButton(sproutButtons[sproutName], sproutName)
-        end
-
-        SetStatus("All Sprout types enabled")
-    end)
-
-    clearAll.MouseButton1Click:Connect(function()
-        for _, sproutName in ipairs(sproutTypes) do
-            Config.AllowedSproutTypes[sproutName] = false
-            updateSproutButton(sproutButtons[sproutName], sproutName)
-        end
-
-        SetStatus("All Sprout types disabled")
-    end)
-
-    action("Start Sprout Search", function()
-        if SetAutomationEnabled then
-            SetAutomationEnabled(true)
-        end
-    end)
-
-    infoLabel(
-        "SproutInfo",
-        "V4.9 Multi-Select: chọn nhiều loại Sprout cùng lúc. "
-        .. "Sau khi Sprout biến mất, script tiếp tục nhặt token aqua "
-        .. "#6EF4F0 và xác nhận hết token trong 10 giây trước khi hop.",
-        78
-    )
-end
-]=]
-
-source = replaceOnce(
-    source,
-    oldSproutPage,
-    newSproutPage,
-    "Sprout Hop Multi-Select UI"
-)
-
---==================================================
--- COMPILE AND RUN
---==================================================
-
-local compiler = loadstring
-
-if type(compiler) ~= "function" then
-    error("[MCK V4.9] Executor không hỗ trợ loadstring.")
+    return emptySlots
 end
 
-local chunk, compileError = compiler(source)
+local hiveID, ownHive = GetPlayerHive()
 
-if not chunk then
-    error("[MCK V4.9] Compile error: " .. tostring(compileError))
+if ownHive then
+    local emptySlots = GetEmptyHiveSlots(ownHive)
+
+    print("MCK AUTO HIVE FILLER")
+    print("Hive ID:", hiveID)
+    print("Empty slots:", #emptySlots)
+
+    for _, cell in ipairs(emptySlots) do
+        print("Empty:", cell.Name)
+    end
+else
+    warn("MCK: Cannot find your Hive")
 end
-
-print("[MCK] V4.9 loaded from V4.8 base.")
-
-return chunk()
