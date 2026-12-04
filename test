@@ -1,27 +1,103 @@
+
 -- MCK AUTO HIVE FILLER V1.0
--- Hive discovery + empty cell scanner
+-- GUI + Hive Scanner
+-- Place in StarterPlayerScripts as LocalScript
 
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
+local UserInputService = game:GetService("UserInputService")
 
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "MCK_HiveFiller"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Size = UDim2.fromOffset(240, 105)
+Main.Position = UDim2.new(0, 25, 0, 180)
+Main.BackgroundColor3 = Color3.fromRGB(20, 25, 36)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Draggable = true
+Main.Parent = ScreenGui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 9)
+Corner.Parent = Main
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(77, 166, 255)
+Stroke.Thickness = 1.4
+Stroke.Parent = Main
+
+local function MakeLabel(name, text, position, size, color)
+    local label = Instance.new("TextLabel")
+    label.Name = name
+    label.Position = position
+    label.Size = size
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = color
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamMedium
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = Main
+    return label
+end
+
+MakeLabel(
+    "Title", "MCK",
+    UDim2.fromOffset(12, 5),
+    UDim2.fromOffset(180, 23),
+    Color3.fromRGB(77, 166, 255)
+).TextSize = 17
+
+local Status = MakeLabel(
+    "Status", "Status: Starting...",
+    UDim2.fromOffset(12, 32),
+    UDim2.fromOffset(220, 18),
+    Color3.fromRGB(100, 230, 140)
+)
+
+local HiveInfo = MakeLabel(
+    "HiveInfo", "Hive: Detecting...",
+    UDim2.fromOffset(12, 53),
+    UDim2.fromOffset(220, 18),
+    Color3.fromRGB(230, 230, 240)
+)
+
+local EmptyInfo = MakeLabel(
+    "EmptyInfo", "Empty Slots: -- / 50",
+    UDim2.fromOffset(12, 74),
+    UDim2.fromOffset(220, 18),
+    Color3.fromRGB(230, 230, 240)
+)
+
+-- Find player's own Hive
 local function GetPlayerHive()
-    local platforms = workspace:WaitForChild("HivePlatforms")
+    local platforms = workspace:FindFirstChild("HivePlatforms")
+    local honeycombs = workspace:FindFirstChild("Honeycombs")
+
+    if not platforms or not honeycombs then
+        return nil, nil
+    end
 
     for _, platform in ipairs(platforms:GetChildren()) do
         local playerRef = platform:FindFirstChild("PlayerRef")
         local hiveRef = platform:FindFirstChild("Hive")
 
         if playerRef and hiveRef
-            and playerRef.Value == LocalPlayer
+            and playerRef.Value == Player
             and hiveRef.Value then
 
-            local hiveID = hiveRef.Value:FindFirstChild("HiveID")
+            local id = hiveRef.Value:FindFirstChild("HiveID")
 
-            if hiveID then
-                return hiveID.Value,
-                    workspace.Honeycombs:FindFirstChild(
-                        "Hive" .. hiveID.Value
-                    )
+            if id then
+                return id.Value,
+                    honeycombs:FindFirstChild("Hive" .. id.Value)
             end
         end
     end
@@ -29,14 +105,18 @@ local function GetPlayerHive()
     return nil, nil
 end
 
+-- Count empty cells
 local function GetEmptyHiveSlots(hive)
-    local emptySlots = {}
+    local count = 0
 
-    if not hive or not hive:FindFirstChild("Cells") then
-        return emptySlots
+    if not hive then
+        return count
     end
 
-    local cells = hive.Cells
+    local cells = hive:FindFirstChild("Cells")
+    if not cells then
+        return count
+    end
 
     for row = 1, 5 do
         for col = 1, 10 do
@@ -54,27 +134,136 @@ local function GetEmptyHiveSlots(hive)
                     and cellType.Value == "Empty"
                     and bee.Value == nil then
 
-                    table.insert(emptySlots, cell)
+                    count += 1
                 end
             end
         end
     end
 
-    return emptySlots
+    return count
 end
 
-local hiveID, ownHive = GetPlayerHive()
+-- Update GUI
+task.spawn(function()
+    while ScreenGui.Parent do
+        local success, id, hive = pcall(GetPlayerHive)
 
-if ownHive then
-    local emptySlots = GetEmptyHiveSlots(ownHive)
+        if success and hive then
+            local empty = GetEmptyHiveSlots(hive)
 
-    print("MCK AUTO HIVE FILLER")
-    print("Hive ID:", hiveID)
-    print("Empty slots:", #emptySlots)
+            Status.Text = "Status: Running"
+            Status.TextColor3 = Color3.fromRGB(100, 230, 140)
 
-    for _, cell in ipairs(emptySlots) do
-        print("Empty:", cell.Name)
+            HiveInfo.Text = "Hive: Hive" .. tostring(id)
+            EmptyInfo.Text = "Empty Slots: " .. empty .. " / 50"
+        else
+            Status.Text = "Status: Waiting for Hive"
+            Status.TextColor3 = Color3.fromRGB(255, 190, 80)
+
+            HiveInfo.Text = "Hive: Not found"
+            EmptyInfo.Text = "Empty Slots: -- / 50"
+        end
+
+        task.wait(2)
     end
-else
-    warn("MCK: Cannot find your Hive")
+end)
+
+-- MCK TWEEN MOVEMENT
+
+local TweenService = game:GetService("TweenService")
+local Players = game:GetService("Players")
+
+local Player = Players.LocalPlayer
+
+local TWEEN_SPEED = 60
+local SHOP_POSITION = Vector3.new(
+    -143.431,
+    13.112,
+    233.86
+)
+
+local CurrentTween
+
+local function GetRoot()
+    local character = Player.Character
+    if not character then return nil end
+
+    return character:FindFirstChild("HumanoidRootPart")
 end
+
+local function StopTween()
+    if CurrentTween then
+        CurrentTween:Cancel()
+        CurrentTween = nil
+    end
+end
+
+local function TweenTo(position)
+    local root = GetRoot()
+    if not root then
+        return false
+    end
+
+    StopTween()
+
+    local distance = (root.Position - position).Magnitude
+    local duration = distance / TWEEN_SPEED
+
+    if duration <= 0.05 then
+        return true
+    end
+
+    CurrentTween = TweenService:Create(
+        root,
+        TweenInfo.new(
+            duration,
+            Enum.EasingStyle.Linear
+        ),
+        {
+            CFrame = CFrame.new(position)
+        }
+    )
+
+    CurrentTween:Play()
+
+    local state = CurrentTween.Completed:Wait()
+    CurrentTween = nil
+
+    return state == Enum.PlaybackState.Completed
+end
+
+local function TweenToShop()
+    return TweenTo(SHOP_POSITION)
+end
+
+local function TweenToHive()
+    local _, hive = GetPlayerHive()
+
+    if not hive then
+        return false
+    end
+
+    local platformFolder = workspace:FindFirstChild("HivePlatforms")
+    if not platformFolder then
+        return false
+    end
+
+    for _, platform in ipairs(platformFolder:GetChildren()) do
+        local playerRef = platform:FindFirstChild("PlayerRef")
+
+        if playerRef and playerRef.Value == Player then
+            local platformPart = platform:FindFirstChild("Platform")
+
+            if platformPart and platformPart:IsA("BasePart") then
+                return TweenTo(
+                    platformPart.Position + Vector3.new(0, 4, 0)
+                )
+            end
+        end
+    end
+
+    return false
+end
+
+
+print("[MCK] GUI loaded successfully")
