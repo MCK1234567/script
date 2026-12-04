@@ -1,24 +1,6 @@
 
 --[[
-    MCK AUTO HIVE SLOT V1.9
-    Full Client Monitor
-
-    Features:
-    - Draggable GUI
-    - START / STOP
-    - Minimize / Close
-    - ClientStatCache integration
-    - Honey monitor
-    - Hive Slot price calculator
-    - UnlockedCells monitor
-    - Auto Tween to purchase location
-    - Purchase confirmation from player stats
-    - Respawn recovery
-    - Connection cleanup
-
-    IMPORTANT:
-    Purchase is made through the normal in-game shop.
-    No unverified RemoteFunction calls.
+    MCK AUTO HIVE SLOT 
 ]]
 
 --==================================================
@@ -38,17 +20,17 @@ end
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --==================================================
 -- CONFIG
 --==================================================
 
 local CFG = {
-    Version = "1.9",
+    Version = "2.0",
 
     Target = Vector3.new(
         -29.502,
@@ -58,10 +40,9 @@ local CFG = {
 
     TweenSpeed = 100,
     CheckInterval = 1,
-
     MaxSlots = 50,
 
-    GUIName = "MCK_HIVE_SLOT_V19",
+    GUIName = "MCK_HIVE_SLOT_V20",
 
     Background = Color3.fromRGB(17, 24, 39),
     Accent = Color3.fromRGB(77, 166, 255),
@@ -76,10 +57,10 @@ local CFG = {
 
 local State = {
     Running = false,
-    Destroyed = false,
     MainLoop = false,
+    Destroyed = false,
+    Minimized = true,
 
-    Minimized = false,
     Tween = nil,
 
     LastSlots = nil,
@@ -87,7 +68,7 @@ local State = {
     LastHoney = nil,
 
     LastTransaction = "No transaction yet",
-    LastStatus = "Ready"
+    LastStatus = "Initializing"
 }
 
 local Connections = {}
@@ -113,16 +94,16 @@ end
 
 local ClientStatCache
 
-local cacheLoaded, cacheResult = pcall(function()
+local loaded, result = pcall(function()
     return require(
         ReplicatedStorage:WaitForChild("ClientStatCache")
     )
 end)
 
-if cacheLoaded then
-    ClientStatCache = cacheResult
+if loaded then
+    ClientStatCache = result
 else
-    warn("[MCK] ClientStatCache loading failed:", cacheResult)
+    warn("[MCK] ClientStatCache error:", result)
 end
 
 local function getPlayerData()
@@ -146,18 +127,13 @@ end
 --==================================================
 
 local function getHoney()
-    local stats = Player:FindFirstChild("CoreStats")
-    local honey = stats and stats:FindFirstChild("Honey")
+    local coreStats = Player:FindFirstChild("CoreStats")
+    local honey = coreStats and coreStats:FindFirstChild("Honey")
 
     if honey and honey:IsA("ValueBase") then
-        local value = tonumber(honey.Value)
-
-        if value then
-            return value
-        end
+        return tonumber(honey.Value)
     end
 
-    -- Fallback only if cache contains Honey
     local data = getPlayerData()
 
     if data and type(data.Honey) == "number" then
@@ -168,7 +144,7 @@ local function getHoney()
 end
 
 --==================================================
--- HIVE SLOT COUNT
+-- HIVE SLOTS
 --==================================================
 
 local function getSlots()
@@ -185,13 +161,7 @@ local function getSlots()
         return nil
     end
 
-    local slots = purchases.HiveSlots
-
-    if slots == nil then
-        return 0
-    end
-
-    return tonumber(slots)
+    return tonumber(purchases.HiveSlots or 0)
 end
 
 --==================================================
@@ -209,7 +179,8 @@ local function getUnlockedCells()
 end
 
 --==================================================
--- ORIGINAL HIVESLOT PRICE FORMULA
+-- HIVE SLOT PRICE
+-- Based on supplied HiveSlot source
 --==================================================
 
 local function calculatePrice(slot, amount)
@@ -217,7 +188,6 @@ local function calculatePrice(slot, amount)
         or type(amount) ~= "number"
         or slot < 1
         or amount < 1 then
-
         return nil
     end
 
@@ -255,7 +225,7 @@ local function calculatePrice(slot, amount)
 end
 
 --==================================================
--- NUMBER FORMAT
+-- FORMAT NUMBER
 --==================================================
 
 local function formatNumber(number)
@@ -280,11 +250,7 @@ local function formatNumber(number)
         index += 1
     end
 
-    return string.format(
-        "%.2f%s",
-        number,
-        suffixes[index]
-    )
+    return string.format("%.2f%s", number, suffixes[index])
 end
 
 --==================================================
@@ -298,7 +264,7 @@ if old then
 end
 
 --==================================================
--- GUI
+-- GUI ROOT
 --==================================================
 
 local GUI = Instance.new("ScreenGui")
@@ -310,15 +276,15 @@ GUI.Parent = PlayerGui
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(310, 250)
-Main.Position = UDim2.new(0.5, -155, 0.5, -125)
+Main.Size = UDim2.fromOffset(64, 38)
+Main.Position = UDim2.new(0.5, -32, 0.5, -19)
 Main.BackgroundColor3 = CFG.Background
 Main.BorderSizePixel = 0
 Main.Active = true
 Main.Parent = GUI
 
 Instance.new("UICorner", Main).CornerRadius =
-    UDim.new(0, 9)
+    UDim.new(0, 8)
 
 local Stroke = Instance.new("UIStroke")
 Stroke.Color = CFG.Accent
@@ -330,43 +296,58 @@ Stroke.Parent = Main
 --==================================================
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -95, 0, 34)
-Title.Position = UDim2.fromOffset(10, 0)
+Title.Name = "Title"
+Title.Size = UDim2.fromOffset(64, 38)
+Title.Position = UDim2.fromOffset(0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "MCK | AUTO HIVE SLOT V1.9"
+Title.Text = "MCK"
 Title.TextColor3 = CFG.Accent
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 13
-Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.TextSize = 14
+Title.TextXAlignment = Enum.TextXAlignment.Center
 Title.Parent = Main
 
 --==================================================
--- MINIMIZE BUTTON
+-- BUTTON CREATOR
 --==================================================
 
-local MinimizeButton = Instance.new("TextButton")
-MinimizeButton.Size = UDim2.fromOffset(30, 25)
-MinimizeButton.Position = UDim2.new(1, -70, 0, 5)
-MinimizeButton.Text = "-"
-MinimizeButton.TextColor3 = Color3.new(1, 1, 1)
-MinimizeButton.BackgroundColor3 = Color3.fromRGB(45, 65, 90)
-MinimizeButton.Font = Enum.Font.GothamBold
-MinimizeButton.TextSize = 16
-MinimizeButton.Parent = Main
+local function createButton(name, text, size, position, color)
+    local button = Instance.new("TextButton")
 
---==================================================
--- CLOSE BUTTON
---==================================================
+    button.Name = name
+    button.Size = size
+    button.Position = position
 
-local CloseButton = Instance.new("TextButton")
-CloseButton.Size = UDim2.fromOffset(30, 25)
-CloseButton.Position = UDim2.new(1, -35, 0, 5)
-CloseButton.Text = "X"
-CloseButton.TextColor3 = Color3.new(1, 1, 1)
-CloseButton.BackgroundColor3 = Color3.fromRGB(160, 55, 65)
-CloseButton.Font = Enum.Font.GothamBold
-CloseButton.TextSize = 12
-CloseButton.Parent = Main
+    button.BackgroundColor3 = color
+    button.Text = text
+    button.TextColor3 = Color3.new(1, 1, 1)
+
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 12
+
+    button.Parent = Main
+
+    Instance.new("UICorner", button).CornerRadius =
+        UDim.new(0, 6)
+
+    return button
+end
+
+local MinimizeButton = createButton(
+    "Minimize",
+    "-",
+    UDim2.fromOffset(30, 25),
+    UDim2.new(1, -70, 0, 5),
+    Color3.fromRGB(45, 65, 90)
+)
+
+local CloseButton = createButton(
+    "Close",
+    "X",
+    UDim2.fromOffset(30, 25),
+    UDim2.new(1, -35, 0, 5),
+    Color3.fromRGB(160, 55, 65)
+)
 
 --==================================================
 -- LABEL CREATOR
@@ -420,7 +401,7 @@ local UnlockedLabel = createLabel(
 
 local StatusLabel = createLabel(
     "Status",
-    "Status: Ready",
+    "Status: Initializing",
     138
 )
 
@@ -431,35 +412,10 @@ local TransactionLabel = createLabel(
     32
 )
 
---==================================================
--- BUTTON CREATOR
---==================================================
-
-local function createButton(name, text, position, color)
-    local button = Instance.new("TextButton")
-
-    button.Name = name
-    button.Size = UDim2.fromOffset(135, 30)
-    button.Position = position
-
-    button.BackgroundColor3 = color
-    button.Text = text
-
-    button.TextColor3 = Color3.new(1, 1, 1)
-    button.Font = Enum.Font.GothamBold
-    button.TextSize = 12
-
-    button.Parent = Main
-
-    Instance.new("UICorner", button).CornerRadius =
-        UDim.new(0, 6)
-
-    return button
-end
-
 local StartButton = createButton(
     "Start",
     "START",
+    UDim2.fromOffset(135, 30),
     UDim2.fromOffset(10, 207),
     CFG.StartColor
 )
@@ -467,17 +423,77 @@ local StartButton = createButton(
 local StopButton = createButton(
     "Stop",
     "STOP",
+    UDim2.fromOffset(135, 30),
     UDim2.fromOffset(165, 207),
     CFG.StopColor
 )
 
 --==================================================
--- DRAG GUI
+-- STATUS
+--==================================================
+
+local function setStatus(message, color)
+    State.LastStatus = message
+
+    if StatusLabel and StatusLabel.Parent then
+        StatusLabel.Text = "Status: " .. message
+
+        StatusLabel.TextColor3 =
+            color or Color3.fromRGB(230, 235, 245)
+    end
+end
+
+--==================================================
+-- GUI EXPAND / MINIMIZE
+--==================================================
+
+local function setExpanded(expanded)
+    State.Minimized = not expanded
+
+    local elements = {
+        HoneyLabel,
+        SlotsLabel,
+        PriceLabel,
+        UnlockedLabel,
+        StatusLabel,
+        TransactionLabel,
+        StartButton,
+        StopButton
+    }
+
+    for _, element in ipairs(elements) do
+        element.Visible = expanded
+    end
+
+    MinimizeButton.Visible = expanded
+    CloseButton.Visible = expanded
+
+    if expanded then
+        Main.Size = UDim2.fromOffset(310, 250)
+
+        Title.Text = "MCK | AUTO HIVE SLOT V2.0"
+        Title.Size = UDim2.new(1, -95, 0, 34)
+        Title.Position = UDim2.fromOffset(10, 0)
+        Title.TextXAlignment = Enum.TextXAlignment.Left
+    else
+        Main.Size = UDim2.fromOffset(64, 38)
+
+        Title.Text = "MCK"
+        Title.Size = UDim2.fromOffset(64, 38)
+        Title.Position = UDim2.fromOffset(0, 0)
+        Title.TextXAlignment = Enum.TextXAlignment.Center
+    end
+end
+
+--==================================================
+-- DRAG + CLICK MINI GUI
 --==================================================
 
 local dragging = false
+local dragMoved = false
 local dragStart
 local startPosition
+local activeInput
 
 track(Main.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -485,10 +501,12 @@ track(Main.InputBegan:Connect(function(input)
 
         local top = input.Position.Y - Main.AbsolutePosition.Y
 
-        if top <= 38 then
+        if State.Minimized or top <= 38 then
             dragging = true
+            dragMoved = false
             dragStart = input.Position
             startPosition = Main.Position
+            activeInput = input
         end
     end
 end))
@@ -498,10 +516,19 @@ track(UserInputService.InputChanged:Connect(function(input)
         return
     end
 
-    if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
+    local isMouse =
+        input.UserInputType == Enum.UserInputType.MouseMovement
 
+    local isTouch =
+        input.UserInputType == Enum.UserInputType.Touch
+        and input == activeInput
+
+    if isMouse or isTouch then
         local delta = input.Position - dragStart
+
+        if delta.Magnitude > 5 then
+            dragMoved = true
+        end
 
         Main.Position = UDim2.new(
             startPosition.X.Scale,
@@ -514,31 +541,24 @@ track(UserInputService.InputChanged:Connect(function(input)
 end))
 
 track(UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
+    local ended =
+        input.UserInputType == Enum.UserInputType.MouseButton1
+        or (
+            input.UserInputType == Enum.UserInputType.Touch
+            and input == activeInput
+        )
 
-        dragging = false
+    if not ended then
+        return
     end
+
+    if dragging and State.Minimized and not dragMoved then
+        setExpanded(true)
+    end
+
+    dragging = false
+    activeInput = nil
 end))
-
---==================================================
--- STATUS
---==================================================
-
-local function setStatus(message, color)
-    State.LastStatus = message
-
-    if StatusLabel and StatusLabel.Parent then
-        StatusLabel.Text = "Status: " .. message
-
-        if color then
-            StatusLabel.TextColor3 = color
-        else
-            StatusLabel.TextColor3 =
-                Color3.fromRGB(230, 235, 245)
-        end
-    end
-end
 
 --==================================================
 -- TWEEN
@@ -595,7 +615,6 @@ local function tweenToTarget()
     )
 
     State.Tween = tween
-
     tween:Play()
 
     local playbackState = tween.Completed:Wait()
@@ -645,17 +664,24 @@ local function updateGUI()
 end
 
 --==================================================
--- BASELINE
+-- CHARACTER
 --==================================================
 
-local function refreshBaseline()
-    State.LastSlots = getSlots()
-    State.LastUnlocked = getUnlockedCells()
-    State.LastHoney = getHoney()
+local function waitForCharacter()
+    while State.Running and not State.Destroyed do
+        if getRoot() then
+            return true
+        end
+
+        setStatus("Waiting for character")
+        task.wait(0.5)
+    end
+
+    return false
 end
 
 --==================================================
--- TRANSACTION MONITOR
+-- PURCHASE CONFIRMATION MONITOR
 --==================================================
 
 local function transactionChanged(
@@ -692,36 +718,12 @@ local function transactionChanged(
     return false
 end
 
---==================================================
--- WAIT FOR CHARACTER
---==================================================
-
-local function waitForCharacter()
-    while State.Running and not State.Destroyed do
-        local root = getRoot()
-
-        if root then
-            return true
-        end
-
-        setStatus("Waiting for character")
-
-        task.wait(0.5)
-    end
-
-    return false
-end
-
---==================================================
--- PURCHASE MONITOR
---==================================================
-
 local function waitForPurchase(
     baselineSlots,
     baselineUnlocked
 )
     setStatus(
-        "At location - Buy in game",
+        "At shop - Purchase in game",
         Color3.fromRGB(255, 190, 80)
     )
 
@@ -734,7 +736,6 @@ local function waitForPurchase(
             baselineSlots,
             baselineUnlocked
         ) then
-
             setStatus(
                 "Purchase confirmed",
                 Color3.fromRGB(80, 220, 130)
@@ -752,6 +753,16 @@ local function waitForPurchase(
     end
 
     return false
+end
+
+--==================================================
+-- BASELINE
+--==================================================
+
+local function refreshBaseline()
+    State.LastSlots = getSlots()
+    State.LastUnlocked = getUnlockedCells()
+    State.LastHoney = getHoney()
 end
 
 --==================================================
@@ -782,14 +793,10 @@ local function mainLoop()
                 "Maximum 50 slots reached",
                 Color3.fromRGB(80, 220, 130)
             )
-
             break
         end
 
-        local price = calculatePrice(
-            slots + 1,
-            1
-        )
+        local price = calculatePrice(slots + 1, 1)
 
         if not price then
             setStatus("Price calculation failed")
@@ -807,7 +814,6 @@ local function mainLoop()
             continue
         end
 
-        -- Enough Honey
         setStatus(
             "Enough Honey - Moving",
             Color3.fromRGB(80, 220, 130)
@@ -828,11 +834,9 @@ local function mainLoop()
             continue
         end
 
-        -- Save values BEFORE the user buys
         local baselineSlots = getSlots()
         local baselineUnlocked = getUnlockedCells()
 
-        -- Wait for normal in-game purchase
         local confirmed = waitForPurchase(
             baselineSlots,
             baselineUnlocked
@@ -844,14 +848,9 @@ local function mainLoop()
 
         if confirmed then
             refreshBaseline()
-
-            -- Next iteration calculates the next slot price
             task.wait(0.5)
         else
-            if State.Running then
-                setStatus("Waiting for next action")
-                task.wait(CFG.CheckInterval)
-            end
+            task.wait(CFG.CheckInterval)
         end
     end
 
@@ -873,7 +872,6 @@ local function start()
     if State.Running
         or State.MainLoop
         or State.Destroyed then
-
         return
     end
 
@@ -881,8 +879,6 @@ local function start()
     State.MainLoop = true
 
     StartButton.Text = "RUNNING"
-
-    refreshBaseline()
 
     task.spawn(mainLoop)
 end
@@ -893,7 +889,6 @@ end
 
 local function stop()
     State.Running = false
-
     stopTween()
 
     State.MainLoop = false
@@ -906,35 +901,7 @@ local function stop()
 end
 
 --==================================================
--- MINIMIZE
---==================================================
-
-local function minimize()
-    State.Minimized = not State.Minimized
-
-    local visible = not State.Minimized
-
-    HoneyLabel.Visible = visible
-    SlotsLabel.Visible = visible
-    PriceLabel.Visible = visible
-    UnlockedLabel.Visible = visible
-    StatusLabel.Visible = visible
-    TransactionLabel.Visible = visible
-
-    StartButton.Visible = visible
-    StopButton.Visible = visible
-
-    if State.Minimized then
-        Main.Size = UDim2.fromOffset(310, 38)
-        MinimizeButton.Text = "+"
-    else
-        Main.Size = UDim2.fromOffset(310, 250)
-        MinimizeButton.Text = "-"
-    end
-end
-
---==================================================
--- CLEANUP
+-- DESTROY
 --==================================================
 
 local function destroy()
@@ -961,7 +928,10 @@ end
 track(StartButton.MouseButton1Click:Connect(start))
 track(StopButton.MouseButton1Click:Connect(stop))
 
-track(MinimizeButton.MouseButton1Click:Connect(minimize))
+track(MinimizeButton.MouseButton1Click:Connect(function()
+    setExpanded(false)
+end))
+
 track(CloseButton.MouseButton1Click:Connect(destroy))
 
 --==================================================
@@ -979,16 +949,10 @@ track(Player.CharacterAdded:Connect(function()
         "Respawn detected - recovering",
         Color3.fromRGB(80, 190, 255)
     )
-
-    task.spawn(function()
-        if waitForCharacter() and State.Running then
-            setStatus("Character recovered")
-        end
-    end)
 end))
 
 --==================================================
--- API
+-- PUBLIC API
 --==================================================
 
 local API = {}
@@ -1004,7 +968,6 @@ end
 function API:GetStatus()
     return {
         Version = CFG.Version,
-
         Running = State.Running,
 
         Honey = getHoney(),
@@ -1023,11 +986,20 @@ getgenv().MCK_HIVE_SLOT = API
 --==================================================
 
 updateGUI()
+setExpanded(false)
 
-setStatus("Ready")
+setStatus("Auto Starting")
 
 print("================================")
-print(" MCK AUTO HIVE SLOT V1.9")
-print(" ClientStatCache Loaded:", ClientStatCache ~= nil)
-print(" GUI Initialized")
+print(" MCK AUTO HIVE SLOT V2.0")
+print(" AUTO START: ENABLED")
+print(" MINI GUI: ENABLED")
+print(" HOLD MCK: DRAG")
+print(" CLICK MCK: EXPAND")
 print("================================")
+
+task.delay(0.5, function()
+    if not State.Destroyed then
+        start()
+    end
+end)
