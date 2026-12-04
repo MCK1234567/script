@@ -1,117 +1,165 @@
---[[
-    MCK AUTO HIVE SLOT V1.3
-    Bee Swarm Simulator
 
-    Honey: LocalPlayer.CoreStats.Honey.Value
-    Price: ReplicatedStorage.ItemPackages.HiveSlot
+--[[
+    MCK AUTO HIVE SLOT V1.7
+    Client Monitor + Auto Tween
+    Purchase confirmation: server data only
+
+    Target:
+    Vector3.new(-29.502, 186.868, -122.344)
 ]]
 
+if getgenv().MCK_HIVE_SLOT then
+    getgenv().MCK_HIVE_SLOT:Stop()
+end
+
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
-local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
 
-local CONFIG = {
-    CheckInterval = 2,
-    MaxHiveCells = 50
+local CFG = {
+    Target = Vector3.new(-29.502, 186.868, -122.344),
+    TweenSpeed = 100,
+    CheckInterval = 1,
+    MaxSlots = 50,
+    GUIName = "MCK_HIVE_SLOT_V17"
 }
 
-local Running = false
+local State = {
+    Running = false,
+    Busy = false,
+    Connection = nil,
+    Tween = nil,
+    LastSlots = nil,
+    LastHoney = nil
+}
 
--- Load HiveSlot package
-local HiveSlot = require(
-    ReplicatedStorage.ItemPackages.HiveSlot
-)
+local function getHoney()
+    local stats = Player:FindFirstChild("CoreStats")
+    local honey = stats and stats:FindFirstChild("Honey")
 
--- Remove old GUI
-pcall(function()
-    local old = CoreGui:FindFirstChild("MCK_AutoHiveSlot")
-    if old then
-        old:Destroy()
+    if honey and honey:IsA("ValueBase") then
+        return honey.Value
     end
-end)
+
+    return nil
+end
+
+local function getPlayerData()
+    return Player:FindFirstChild("PlayerData")
+end
+
+local function getSlots()
+    local data = getPlayerData()
+    if not data then return nil end
+
+    local totals = data:FindFirstChild("Totals")
+    local purchases = totals and totals:FindFirstChild("Purchases")
+    local slots = purchases and purchases:FindFirstChild("HiveSlots")
+
+    if slots and slots:IsA("ValueBase") then
+        return slots.Value
+    end
+
+    return nil
+end
+
+-- Original HiveSlot price formula
+local function calculatePrice(slot, amount)
+    local total = 0
+
+    for current = slot, slot + amount - 1 do
+        local cost = 3000000
+        local count = 0
+
+        while count < current - 1 do
+            if current <= 15 then
+                cost = cost
+                    + cost * 0.25
+                    + cost / (count + 1)
+                    + 1000000
+            else
+                local multiplier = (current - 15) / 10
+
+                cost = cost
+                    + cost * (
+                        0.24
+                        + 0.35 * math.pow(multiplier, 1.2)
+                    )
+                    + cost / (count + 1)
+                    + 1000000
+            end
+
+            count += 1
+        end
+
+        total += cost
+    end
+
+    return math.floor(total + 0.5)
+end
+
+local function formatNumber(number)
+    if not number then return "Unknown" end
+
+    local suffixes = {
+        "", "K", "M", "B", "T", "Qa", "Qi"
+    }
+
+    local index = 1
+
+    while number >= 1000 and index < #suffixes do
+        number /= 1000
+        index += 1
+    end
+
+    return string.format("%.2f%s", number, suffixes[index])
+end
 
 -- GUI
+local old = PlayerGui:FindFirstChild(CFG.GUIName)
+if old then old:Destroy() end
+
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "MCK_AutoHiveSlot"
+GUI.Name = CFG.GUIName
 GUI.ResetOnSpawn = false
-GUI.Parent = CoreGui
+GUI.Parent = PlayerGui
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(280, 195)
-Main.Position = UDim2.new(0.5, -140, 0.5, -97)
+Main.Size = UDim2.fromOffset(290, 205)
+Main.Position = UDim2.new(0.5, -145, 0.5, -102)
 Main.BackgroundColor3 = Color3.fromRGB(17, 24, 39)
 Main.BorderSizePixel = 0
+Main.Active = true
 Main.Parent = GUI
 
-Instance.new("UICorner", Main).CornerRadius =
-    UDim.new(0, 9)
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 9)
 
 local Stroke = Instance.new("UIStroke")
 Stroke.Color = Color3.fromRGB(77, 166, 255)
-Stroke.Thickness = 1.3
+Stroke.Thickness = 1.5
 Stroke.Parent = Main
 
--- Title
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, 0, 0, 34)
-Title.BackgroundColor3 = Color3.fromRGB(35, 75, 125)
-Title.Text = "MCK | AUTO HIVE SLOT V1.3"
-Title.TextColor3 = Color3.new(1, 1, 1)
+Title.Size = UDim2.new(1, -15, 0, 34)
+Title.Position = UDim2.fromOffset(10, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "MCK | AUTO HIVE SLOT V1.7"
+Title.TextColor3 = Color3.fromRGB(77, 166, 255)
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 12
+Title.TextSize = 13
+Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Main
 
-Instance.new("UICorner", Title).CornerRadius =
-    UDim.new(0, 8)
-
--- Drag
-local dragging = false
-local dragStart
-local startPos
-
-Title.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPos = Main.Position
-    end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-    if dragging and (
-        input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch
-    ) then
-        local delta = input.Position - dragStart
-
-        Main.Position = UDim2.new(
-            startPos.X.Scale,
-            startPos.X.Offset + delta.X,
-            startPos.Y.Scale,
-            startPos.Y.Offset + delta.Y
-        )
-    end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
-    end
-end)
-
--- Labels
-local function CreateLabel(y, text)
+local function createLabel(name, y)
     local label = Instance.new("TextLabel")
-    label.Position = UDim2.fromOffset(12, y)
-    label.Size = UDim2.fromOffset(256, 22)
+    label.Name = name
+    label.Size = UDim2.new(1, -20, 0, 22)
+    label.Position = UDim2.fromOffset(10, y)
     label.BackgroundTransparency = 1
-    label.Text = text
-    label.TextColor3 = Color3.fromRGB(220, 225, 235)
+    label.TextColor3 = Color3.fromRGB(230, 235, 245)
     label.Font = Enum.Font.Gotham
     label.TextSize = 12
     label.TextXAlignment = Enum.TextXAlignment.Left
@@ -119,17 +167,15 @@ local function CreateLabel(y, text)
     return label
 end
 
-local HoneyLabel = CreateLabel(42, "Honey: Loading...")
-local PriceLabel = CreateLabel(65, "Next Slot: Loading...")
-local SlotsLabel = CreateLabel(88, "Purchased Slots: Loading...")
-local MissingLabel = CreateLabel(111, "Missing Honey: Loading...")
-local StatusLabel = CreateLabel(134, "Status: STOPPED")
+local HoneyLabel = createLabel("Honey", 40)
+local SlotsLabel = createLabel("Slots", 65)
+local PriceLabel = createLabel("Price", 90)
+local StatusLabel = createLabel("Status", 115)
 
--- Buttons
-local function CreateButton(x, text, color)
+local function createButton(text, position, color)
     local button = Instance.new("TextButton")
-    button.Position = UDim2.fromOffset(x, 162)
-    button.Size = UDim2.fromOffset(116, 25)
+    button.Size = UDim2.fromOffset(125, 30)
+    button.Position = position
     button.BackgroundColor3 = color
     button.Text = text
     button.TextColor3 = Color3.new(1, 1, 1)
@@ -138,159 +184,209 @@ local function CreateButton(x, text, color)
     button.Parent = Main
 
     Instance.new("UICorner", button).CornerRadius =
-        UDim.new(0, 5)
+        UDim.new(0, 6)
 
     return button
 end
 
-local StartButton = CreateButton(
-    12, "START", Color3.fromRGB(25, 145, 80)
+local StartButton = createButton(
+    "START",
+    UDim2.fromOffset(10, 158),
+    Color3.fromRGB(30, 150, 90)
 )
 
-local StopButton = CreateButton(
-    152, "STOP", Color3.fromRGB(180, 55, 55)
+local StopButton = createButton(
+    "STOP",
+    UDim2.fromOffset(155, 158),
+    Color3.fromRGB(180, 55, 65)
 )
 
--- Number formatting
-local function FormatNumber(number)
-    if not number then
-        return "Unknown"
+-- Draggable GUI
+local dragging = false
+local dragStart
+local startPosition
+
+Main.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPosition = Main.Position
     end
+end)
 
-    local suffixes = {
-        {1e15, "Qa"},
-        {1e12, "T"},
-        {1e9, "B"},
-        {1e6, "M"},
-        {1e3, "K"}
-    }
-
-    for _, item in ipairs(suffixes) do
-        if number >= item[1] then
-            return string.format("%.2f%s", number / item[1], item[2])
-        end
+Main.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
     end
+end)
 
-    return tostring(math.floor(number))
-end
+RunService.RenderStepped:Connect(function()
+    if dragging and dragStart and startPosition then
+        local mouse = Players.LocalPlayer:GetMouse()
+        local delta = Vector2.new(mouse.X, mouse.Y) - dragStart
 
--- Read Honey
-local function GetHoney()
-    local CoreStats = Player:FindFirstChild("CoreStats")
-    if not CoreStats then
-        return nil
-    end
-
-    local Honey = CoreStats:FindFirstChild("Honey")
-    if not Honey then
-        return nil
-    end
-
-    return Honey.Value
-end
-
--- Read PlayerData
-local function GetPlayerData()
-    -- PlayerData location has not been verified.
-    return nil
-end
-
--- Calculate next slot price
-local function GetNextSlotPrice(PlayerData)
-    if not PlayerData then
-        return nil
-    end
-
-    local Success, Cost = pcall(function()
-        return HiveSlot.GetCost(
-            {Amount = 1},
-            PlayerData
+        Main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
         )
+    end
+end)
+
+local function updateGUI()
+    local honey = getHoney()
+    local slots = getSlots()
+
+    HoneyLabel.Text = "Honey: " .. formatNumber(honey)
+    SlotsLabel.Text = "Hive Slots: " ..
+        (slots ~= nil and tostring(slots) or "Unknown")
+
+    if slots == nil then
+        PriceLabel.Text = "Next Price: Unknown"
+        return
+    end
+
+    if slots >= CFG.MaxSlots then
+        PriceLabel.Text = "Next Price: MAX"
+        return
+    end
+
+    local price = calculatePrice(slots + 1, 1)
+    PriceLabel.Text = "Next Price: " .. formatNumber(price)
+
+    if honey and honey >= price then
+        StatusLabel.Text = "Status: Enough Honey"
+        StatusLabel.TextColor3 = Color3.fromRGB(80, 220, 130)
+    else
+        StatusLabel.Text = "Status: Waiting for Honey"
+        StatusLabel.TextColor3 = Color3.fromRGB(255, 190, 80)
+    end
+end
+
+local function stopTween()
+    if State.Tween then
+        State.Tween:Cancel()
+        State.Tween = nil
+    end
+end
+
+local function tweenToTarget()
+    local character = Player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+
+    if not root then return false end
+
+    stopTween()
+
+    local distance = (root.Position - CFG.Target).Magnitude
+    local duration = math.max(distance / CFG.TweenSpeed, 0.1)
+
+    State.Tween = TweenService:Create(
+        root,
+        TweenInfo.new(duration, Enum.EasingStyle.Linear),
+        {CFrame = CFrame.new(CFG.Target)}
+    )
+
+    State.Tween:Play()
+    State.Tween.Completed:Wait()
+
+    State.Tween = nil
+    return State.Running
+end
+
+local function start()
+    if State.Running then return end
+
+    State.Running = true
+    State.LastSlots = getSlots()
+    State.LastHoney = getHoney()
+
+    task.spawn(function()
+        while State.Running do
+            updateGUI()
+
+            local slots = getSlots()
+            local honey = getHoney()
+
+            if slots and slots >= CFG.MaxSlots then
+                StatusLabel.Text = "Status: Maximum 50 Slots"
+                break
+            end
+
+            if slots and honey then
+                local price = calculatePrice(slots + 1, 1)
+
+                if honey >= price then
+                    StatusLabel.Text = "Status: Moving to target..."
+                    StatusLabel.TextColor3 =
+                        Color3.fromRGB(80, 190, 255)
+
+                    tweenToTarget()
+
+                    if not State.Running then break end
+
+                    StatusLabel.Text =
+                        "Status: At target - Purchase manually"
+
+                    -- No unverified remote calls.
+                    -- Wait for a legitimate in-game purchase.
+                    repeat
+                        task.wait(CFG.CheckInterval)
+                        updateGUI()
+
+                        local newSlots = getSlots()
+                        local newHoney = getHoney()
+
+                        if newSlots and State.LastSlots
+                            and newSlots > State.LastSlots then
+
+                            StatusLabel.Text =
+                                "Status: Purchase confirmed"
+
+                            State.LastSlots = newSlots
+                            State.LastHoney = newHoney
+                            break
+                        end
+
+                    until not State.Running
+                        or (newHoney and newHoney < price)
+
+                    if State.Running then
+                        StatusLabel.Text =
+                            "Status: Waiting for next purchase"
+                    end
+                else
+                    StatusLabel.Text = "Status: Farming Honey"
+                end
+            else
+                StatusLabel.Text =
+                    "Status: PlayerData not available"
+            end
+
+            task.wait(CFG.CheckInterval)
+        end
+
+        State.Running = false
     end)
-
-    if Success and Cost then
-        return Cost.Amount
-    end
-
-    return nil
 end
 
-local function UpdateDisplay()
-    local Honey = GetHoney()
-    local PlayerData = GetPlayerData()
-
-    if Honey == nil then
-        HoneyLabel.Text = "Honey: NOT FOUND"
-        return
-    end
-
-    HoneyLabel.Text = "Honey: " .. FormatNumber(Honey)
-
-    if not PlayerData then
-        PriceLabel.Text = "Next Slot: PLAYER DATA UNKNOWN"
-        SlotsLabel.Text = "Purchased Slots: UNKNOWN"
-        MissingLabel.Text = "Missing Honey: UNKNOWN"
-        return
-    end
-
-    local Purchases =
-        PlayerData.Totals
-        and PlayerData.Totals.Purchases
-
-    local Slots = Purchases
-        and (Purchases.HiveSlots or 0)
-
-    local Price = GetNextSlotPrice(PlayerData)
-
-    if Slots == nil then
-        SlotsLabel.Text = "Purchased Slots: UNKNOWN"
-        return
-    end
-
-    SlotsLabel.Text =
-        "Purchased Slots: " .. tostring(Slots)
-
-    if Slots >= CONFIG.MaxHiveCells then
-        PriceLabel.Text = "Next Slot: MAX REACHED"
-        MissingLabel.Text = "Missing Honey: 0"
-        StatusLabel.Text = "Status: MAX SLOTS"
-        return
-    end
-
-    if Price then
-        PriceLabel.Text = "Next Slot: " .. FormatNumber(Price)
-
-        local Missing = math.max(0, Price - Honey)
-
-        MissingLabel.Text =
-            "Missing Honey: " .. FormatNumber(Missing)
-
-        if Honey >= Price then
-            StatusLabel.Text = "Status: ENOUGH HONEY"
-        else
-            StatusLabel.Text = "Status: WAITING HONEY"
-        end
-    end
+local function stop()
+    State.Running = false
+    stopTween()
+    StatusLabel.Text = "Status: Stopped"
 end
 
-StartButton.MouseButton1Click:Connect(function()
-    Running = true
-    StatusLabel.Text = "Status: MONITORING"
-end)
+StartButton.MouseButton1Click:Connect(start)
+StopButton.MouseButton1Click:Connect(stop)
 
-StopButton.MouseButton1Click:Connect(function()
-    Running = false
-    StatusLabel.Text = "Status: STOPPED"
-end)
+local API = {}
 
-task.spawn(function()
-    while GUI.Parent do
-        if Running then
-            UpdateDisplay()
-        end
+function API:Stop()
+    stop()
+    if GUI then GUI:Destroy() end
+end
 
-        task.wait(CONFIG.CheckInterval)
-    end
-end)
+getgenv().MCK_HIVE_SLOT = API
 
-print("[MCK] AUTO HIVE SLOT V1.3 LOADED")
+updateGUI()
