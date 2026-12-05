@@ -1,6 +1,33 @@
 --==================================================
 -- MCK BSS HUB V4.9 - NEW NAVIGATION GUI + WEBHOOK STATISTICS
+-- Based on the user's GitHub test script
+-- Features:
+--   * GUI Start / Stop
+--   * Minimize / Restore
+--   * Drag the left 1/4 of the mini GUI (mouse + touch)
+--   * Detect 10 allow-listed Sprout variants by text metadata or user-provided colors
+--   * Ignore all other Sprout variants and server-hop when none are found
+--   * Check up to 6 empty hives and claim one
+--   * Tween to Hive SpawnPos, then to Sprout
+--   * Collect nearby Workspace.Collectibles (best effort)
+--   * Noclip only during travel tweens, restoring collisions afterward
+--   * After reaching the target field, stop tweening and walk at speed 50
+--   * Detect the Sprout's FlowerZones field and move to its center
+--   * Request one Sprinkler Builder per field
+--   * Automatic 100 ms click injection via VirtualInputManager; no cursor movement; skips while left mouse is held
+--   * Search public servers and attempt to hop when no Sprout is found
+--   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
+--   * Exclude Honey tokens by label, texture, and gold color #DFBB1B
+--   * Collect every collectible whose detected color matches aqua #6EF4F0 or an Ability Token RGB (subject to Honey-token exclusion)
+--   * Performance optimization: weak-key metadata caches, throttled scans,
+--     cached FlowerZones parts, and event-driven noclip / WalkSpeed handling
+--   * Automatically reset the character when CoreStats.Pollen reaches Capacity
+--   * Prioritize selected rare items, but walk to every token at TokenWalkSpeed (no token tweens)
+--   * Keep collecting drops after a Sprout disappears; refresh sweep timeout as tokens are handled
+--   * Stay at the current field position between token scans instead of walking back to the Sprout
+--   * Invalidate token target cache after every collection attempt so the next token is selected
 --==================================================
+
 -- Services
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -8,9 +35,11 @@ local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
+
 local Player = Players.LocalPlayer
 local PlaceId = game.PlaceId
 local CurrentJobId = game.JobId
+
 --==================================================
 -- CONFIG
 --==================================================
@@ -145,6 +174,117 @@ local Config = {
     WebhookSaveInterval = 30,
     WebhookDataFile = "MCK_BSS_STATS.json",
 }
+
+--==================================================
+-- USER CONFIG PERSISTENCE (V4.9)
+-- Saves Sprout selections and GUI choices between executions.
+--==================================================
+local UserConfigFile = "MCK_BSS_HUB_CONFIG.json"
+local HubConfig = {}
+local UserConfigSaveQueued = false
+
+local function SaveUserConfig()
+    if type(writefile) ~= "function" then
+        return false
+    end
+
+    local payload = {
+        Version = "4.9",
+        AllowedSproutTypes = {},
+        AutoServerHop = Config.AutoServerHop ~= false,
+        Speed = tonumber(Config.Speed) or 120,
+        FieldWalkSpeed = tonumber(Config.FieldWalkSpeed) or 60,
+        TokenWalkSpeed = tonumber(Config.TokenWalkSpeed) or 60,
+        WebhookStatsEnabled = Config.WebhookStatsEnabled ~= false,
+        WebhookAutoStart = Config.WebhookAutoStart == true,
+        WebhookSendInterval = tonumber(Config.WebhookSendInterval) or 600,
+        -- Stored locally in the executor config file; keep this file private.
+        WebhookURL = (type(Config.WebhookURL) == "string" and Config.WebhookURL ~= "YOUR_DISCORD_WEBHOOK_URL")
+            and Config.WebhookURL or "",
+        UI = {},
+    }
+
+    for name, enabled in pairs(Config.AllowedSproutTypes or {}) do
+        if type(name) == "string" then
+            payload.AllowedSproutTypes[name] = enabled == true
+        end
+    end
+    for name, value in pairs(HubConfig) do
+        local valueType = type(value)
+        if type(name) == "string" and (valueType == "boolean" or valueType == "string" or valueType == "number") then
+            -- The webhook URL is stored separately in payload.WebhookURL.
+            if name ~= "Discord Webhook" and name ~= "Sprout Hopper" then
+                payload.UI[name] = value
+            end
+        end
+    end
+
+    local ok, err = pcall(function()
+        writefile(UserConfigFile, HttpService:JSONEncode(payload))
+    end)
+    if not ok then
+        warn("[MCK Config] Could not save settings:", err)
+        return false
+    end
+    return true
+end
+
+local function QueueUserConfigSave()
+    if UserConfigSaveQueued then return end
+    UserConfigSaveQueued = true
+    task.delay(0.35, function()
+        UserConfigSaveQueued = false
+        SaveUserConfig()
+    end)
+end
+
+local function LoadUserConfig()
+    if type(isfile) ~= "function" or type(readfile) ~= "function" then
+        return false
+    end
+    local okExists, exists = pcall(isfile, UserConfigFile)
+    if not okExists or not exists then return false end
+
+    local ok, saved = pcall(function()
+        return HttpService:JSONDecode(readfile(UserConfigFile))
+    end)
+    if not ok or type(saved) ~= "table" then
+        warn("[MCK Config] Saved settings could not be read; using defaults.")
+        return false
+    end
+
+    if type(saved.AllowedSproutTypes) == "table" then
+        for name, enabled in pairs(saved.AllowedSproutTypes) do
+            if Config.AllowedSproutTypes[name] ~= nil and type(enabled) == "boolean" then
+                Config.AllowedSproutTypes[name] = enabled
+            end
+        end
+    end
+    if type(saved.AutoServerHop) == "boolean" then Config.AutoServerHop = saved.AutoServerHop end
+    if tonumber(saved.Speed) then Config.Speed = math.clamp(tonumber(saved.Speed), 1, 500) end
+    if tonumber(saved.FieldWalkSpeed) then Config.FieldWalkSpeed = math.clamp(tonumber(saved.FieldWalkSpeed), 1, 200) end
+    if tonumber(saved.TokenWalkSpeed) then Config.TokenWalkSpeed = math.clamp(tonumber(saved.TokenWalkSpeed), 1, 200) end
+    if type(saved.WebhookStatsEnabled) == "boolean" then Config.WebhookStatsEnabled = saved.WebhookStatsEnabled end
+    if type(saved.WebhookAutoStart) == "boolean" then Config.WebhookAutoStart = saved.WebhookAutoStart end
+    if tonumber(saved.WebhookSendInterval) then Config.WebhookSendInterval = math.clamp(tonumber(saved.WebhookSendInterval), 15, 86400) end
+    if type(saved.WebhookURL) == "string" then
+        Config.WebhookURL = saved.WebhookURL ~= "" and saved.WebhookURL or "YOUR_DISCORD_WEBHOOK_URL"
+    end
+    if type(saved.UI) == "table" then
+        for name, value in pairs(saved.UI) do
+            local valueType = type(value)
+            if type(name) == "string" and name ~= "Sprout Hopper"
+                and (valueType == "boolean" or valueType == "string" or valueType == "number") then
+                HubConfig[name] = value
+            end
+        end
+    end
+    return true
+end
+
+LoadUserConfig()
+-- Create the settings file on first run, then update it whenever a choice changes.
+SaveUserConfig()
 
 --==================================================
 -- STATE
@@ -721,7 +861,6 @@ create("UIListLayout", {
 }, content)
 
 local Actions = Instance.new("BindableEvent")
-local HubConfig = {}
 local HubToggleControls = {}
 local SetAutomationEnabled -- assigned next to the main Start/Stop handler
 local SetHubToggle
@@ -798,11 +937,15 @@ SetHubToggle = function(name, value, skipCallback)
     end
     if not skipCallback then
         Actions:Fire(name, control.value)
+        QueueUserConfigSave()
     end
     return true
 end
 
 local function toggle(name, default, callback)
+    if type(HubConfig[name]) == "boolean" then
+        default = HubConfig[name]
+    end
     HubConfig[name] = default == true
     local btn = create("TextButton", {
         Size = UDim2.new(1, -4, 0, 38),
@@ -823,6 +966,9 @@ local function toggle(name, default, callback)
 end
 
 local function input(name, default, callback)
+    if HubConfig[name] ~= nil then
+        default = HubConfig[name]
+    end
     HubConfig[name] = default
     local box = create("TextBox", {
         Size = UDim2.new(1, -4, 0, 38),
@@ -843,6 +989,7 @@ local function input(name, default, callback)
         if callback then
             callback(value)
         end
+        QueueUserConfigSave()
         -- Never print a Discord webhook URL to the output.
         local safeValue = name == "Discord Webhook"
             and (value == "" and "cleared" or "configured")
@@ -994,6 +1141,7 @@ pages["Sprout Hop"] = function()
             Config.AllowedSproutTypes[sproutType] = not Config.AllowedSproutTypes[sproutType]
             refreshSproutTypeButton(sproutType)
             SetStatus(sproutType .. (Config.AllowedSproutTypes[sproutType] and " enabled" or " disabled"))
+            QueueUserConfigSave()
         end)
     end
 
@@ -1003,6 +1151,7 @@ pages["Sprout Hop"] = function()
             refreshSproutTypeButton(sproutType)
         end
         SetStatus("All Sprout types enabled")
+        QueueUserConfigSave()
     end)
     clearAllButton.MouseButton1Click:Connect(function()
         for _, sproutType in ipairs(sproutTypeNames) do
@@ -1010,6 +1159,7 @@ pages["Sprout Hop"] = function()
             refreshSproutTypeButton(sproutType)
         end
         SetStatus("All Sprout types disabled")
+        QueueUserConfigSave()
     end)
 
     action("Start Sprout Search", function()
@@ -1039,13 +1189,281 @@ pages["Boss Hunter"] = function()
     infoLabel("BossInfo", "Boss toggles are UI placeholders. Webhook counters are available through the tracker API, but need verified game kill events to update automatically.", 56)
 end
 
+--==================================================
+-- AUTO PLANTER: SELECT -> TWEEN -> REQUEST PLACE
+-- Uses the PlayerActivesCommand format confirmed from the user's decompile.
+-- This sends a placement request after arriving at the selected FlowerZones field.
+--==================================================
+local AutoPlanterNames = {
+    "Paper Planter",
+    "Ticket Planter",
+    "Sticker Planter",
+    "Festive Planter",
+    "Plastic Planter",
+    "Candy Planter",
+    "Red Clay Planter",
+    "Blue Clay Planter",
+    "Tacky Planter",
+    "Pesticide Planter",
+    "Heat-Treated Planter",
+    "Hydroponic Planter",
+    "Petal Planter",
+    "Planter of Plenty",
+}
+
+local AutoPlanterFields = {
+    "Sunflower Field",
+    "Dandelion Field",
+    "Mushroom Field",
+    "Blue Flower Field",
+    "Clover Field",
+    "Strawberry Field",
+    "Spider Field",
+    "Bamboo Field",
+    "Pineapple Patch",
+    "Stump Field",
+    "Cactus Field",
+    "Pumpkin Patch",
+    "Pine Tree Forest",
+    "Rose Field",
+    "Mountain Top Field",
+    "Ant Field",
+    "Pepper Patch",
+    "Coconut Field",
+    "Hub Field",
+}
+
+local SelectedAutoPlanter = tostring(HubConfig["AP Selected Planter"] or "Paper Planter")
+local SelectedAutoPlanterField = tostring(HubConfig["AP Selected Field"] or "Sunflower Field")
+local AutoPlanterTweenSpeed = math.clamp(tonumber(HubConfig["AP Tween Speed"]) or 40, 5, 250)
+local AutoPlanterBusy = false
+local AutoPlanterTween = nil
+
+if not table.find(AutoPlanterNames, SelectedAutoPlanter) then
+    SelectedAutoPlanter = "Paper Planter"
+end
+if not table.find(AutoPlanterFields, SelectedAutoPlanterField) then
+    SelectedAutoPlanterField = "Sunflower Field"
+end
+
+local function GetAutoPlanterField(fieldName)
+    local zones = Workspace:FindFirstChild("FlowerZones")
+    local field = zones and zones:FindFirstChild(fieldName)
+    if not field or not field:IsA("BasePart") then
+        return nil
+    end
+    return field
+end
+
+local function TweenToAutoPlanterField(fieldName)
+    local field = GetAutoPlanterField(fieldName)
+    if not field then
+        return false, "Field not found: " .. tostring(fieldName)
+    end
+
+    local character = Player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not root or not humanoid or humanoid.Health <= 0 then
+        return false, "Character is not ready"
+    end
+
+    local destination = field.Position + Vector3.new(0, field.Size.Y / 2 + 3, 0)
+    local distance = (root.Position - destination).Magnitude
+    local duration = math.max(distance / math.max(AutoPlanterTweenSpeed, 1), 0.2)
+
+    if AutoPlanterTween then
+        pcall(function() AutoPlanterTween:Cancel() end)
+        AutoPlanterTween = nil
+    end
+
+    local tween = TweenService:Create(
+        root,
+        TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
+        {CFrame = CFrame.new(destination)}
+    )
+    AutoPlanterTween = tween
+    tween:Play()
+    local playbackState = tween.Completed:Wait()
+    if AutoPlanterTween == tween then
+        AutoPlanterTween = nil
+    end
+
+    if playbackState ~= Enum.PlaybackState.Completed then
+        return false, "Tween cancelled"
+    end
+    return true
+end
+
+local function RequestAutoPlanterUse(planterName)
+    local events = game:GetService("ReplicatedStorage"):WaitForChild("Events")
+    local remote = events:WaitForChild("PlayerActivesCommand")
+    remote:FireServer({Name = planterName})
+end
+
+local function StartAutoPlanterPlacement()
+    if AutoPlanterBusy then
+        SetStatus("Auto Planter is already moving")
+        return
+    end
+    if Config.Enabled then
+        SetStatus("Stop Sprout Hopper before using Auto Planter")
+        return
+    end
+    if not table.find(AutoPlanterNames, SelectedAutoPlanter) then
+        SetStatus("Select a valid Planter")
+        return
+    end
+    if not table.find(AutoPlanterFields, SelectedAutoPlanterField) then
+        SetStatus("Select a valid field")
+        return
+    end
+
+    AutoPlanterBusy = true
+    local planterName = SelectedAutoPlanter
+    local fieldName = SelectedAutoPlanterField
+    SetStatus("Tweening to " .. fieldName)
+
+    task.spawn(function()
+        local ok, moved, moveError = pcall(TweenToAutoPlanterField, fieldName)
+        if not ok then
+            warn("[MCK Auto Planter] Tween error:", moved)
+            SetStatus("Tween failed")
+            AutoPlanterBusy = false
+            return
+        end
+        if not moved then
+            SetStatus(moveError or "Could not reach field")
+            AutoPlanterBusy = false
+            return
+        end
+
+        task.wait(0.4)
+        local sent, sendError = pcall(RequestAutoPlanterUse, planterName)
+        if sent then
+            SetStatus("Placement request sent: " .. planterName)
+        else
+            warn("[MCK Auto Planter] Request failed:", sendError)
+            SetStatus("Planter request failed")
+        end
+        AutoPlanterBusy = false
+    end)
+end
+
 pages["Auto Planters"] = function()
-    section("AUTO PLANTERS")
-    toggle("Auto Place", false)
-    toggle("Auto Harvest", false)
-    input("Planter Type", "Any")
-    input("Target Field", "Pine Tree")
-    infoLabel("PlanterInfo", "Planter controls are UI placeholders; planter placement and harvesting are not implemented in this MCK build.", 56)
+    section("AUTO PLANTERS | TWEEN + PLACE")
+    infoLabel("PlanterInstructions", "Choose one Planter and one field. MCK will tween to the selected field, then send PlayerActivesCommand with the selected Planter name.", 52)
+
+    section("SELECT PLANTER")
+    local planterList = create("ScrollingFrame", {
+        Name = "AutoPlanterChoices",
+        Size = UDim2.new(1, -4, 0, 112),
+        BackgroundColor3 = Color3.fromRGB(30, 42, 62),
+        BorderSizePixel = 0,
+        ScrollBarThickness = 4,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    }, content)
+    create("UICorner", {CornerRadius = UDim.new(0, 7)}, planterList)
+    create("UIPadding", {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4)}, planterList)
+    create("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}, planterList)
+
+    local planterButtons = {}
+    local function refreshPlanterChoices()
+        for name, button in pairs(planterButtons) do
+            local selected = name == SelectedAutoPlanter
+            button.Text = (selected and "[SELECTED]  " or "[ ]  ") .. name
+            button.BackgroundColor3 = selected and Color3.fromRGB(25, 125, 145) or Color3.fromRGB(36, 48, 68)
+        end
+    end
+    for index, name in ipairs(AutoPlanterNames) do
+        local button = create("TextButton", {
+            Name = "PlanterChoice_" .. tostring(index),
+            LayoutOrder = index,
+            Size = UDim2.new(1, -2, 0, 27),
+            BackgroundColor3 = Color3.fromRGB(36, 48, 68),
+            TextColor3 = Color3.new(1, 1, 1),
+            TextSize = 11,
+            Font = Enum.Font.GothamMedium,
+            Text = name,
+        }, planterList)
+        create("UICorner", {CornerRadius = UDim.new(0, 5)}, button)
+        planterButtons[name] = button
+        button.MouseButton1Click:Connect(function()
+            SelectedAutoPlanter = name
+            HubConfig["AP Selected Planter"] = name
+            refreshPlanterChoices()
+            QueueUserConfigSave()
+            SetStatus("Selected " .. name)
+        end)
+    end
+    refreshPlanterChoices()
+
+    section("SELECT FIELD")
+    local fieldList = create("ScrollingFrame", {
+        Name = "AutoPlanterFieldChoices",
+        Size = UDim2.new(1, -4, 0, 112),
+        BackgroundColor3 = Color3.fromRGB(30, 42, 62),
+        BorderSizePixel = 0,
+        ScrollBarThickness = 4,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    }, content)
+    create("UICorner", {CornerRadius = UDim.new(0, 7)}, fieldList)
+    create("UIPadding", {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4)}, fieldList)
+    create("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}, fieldList)
+
+    local fieldButtons = {}
+    local function refreshFieldChoices()
+        for name, button in pairs(fieldButtons) do
+            local selected = name == SelectedAutoPlanterField
+            button.Text = (selected and "[SELECTED]  " or "[ ]  ") .. name
+            button.BackgroundColor3 = selected and Color3.fromRGB(25, 125, 145) or Color3.fromRGB(36, 48, 68)
+        end
+    end
+    for index, name in ipairs(AutoPlanterFields) do
+        local button = create("TextButton", {
+            Name = "FieldChoice_" .. tostring(index),
+            LayoutOrder = index,
+            Size = UDim2.new(1, -2, 0, 27),
+            BackgroundColor3 = Color3.fromRGB(36, 48, 68),
+            TextColor3 = Color3.new(1, 1, 1),
+            TextSize = 11,
+            Font = Enum.Font.GothamMedium,
+            Text = name,
+        }, fieldList)
+        create("UICorner", {CornerRadius = UDim.new(0, 5)}, button)
+        fieldButtons[name] = button
+        button.MouseButton1Click:Connect(function()
+            SelectedAutoPlanterField = name
+            HubConfig["AP Selected Field"] = name
+            refreshFieldChoices()
+            QueueUserConfigSave()
+            SetStatus("Selected " .. name)
+        end)
+    end
+    refreshFieldChoices()
+
+    input("AP Tween Speed", tostring(AutoPlanterTweenSpeed), function(value)
+        local speed = tonumber(value)
+        if not speed then
+            SetStatus("Tween speed must be a number")
+            return
+        end
+        AutoPlanterTweenSpeed = math.clamp(speed, 5, 250)
+        HubConfig["AP Tween Speed"] = AutoPlanterTweenSpeed
+        SetStatus("Planter Tween Speed: " .. tostring(AutoPlanterTweenSpeed))
+    end)
+    action("TWEEN + PLACE SELECTED PLANTER", StartAutoPlanterPlacement)
+    action("CANCEL PLANTER TWEEN", function()
+        if AutoPlanterTween then
+            AutoPlanterTween:Cancel()
+            AutoPlanterTween = nil
+        end
+        AutoPlanterBusy = false
+        SetStatus("Planter movement cancelled")
+    end)
+    infoLabel("PlanterStatusInfo", "Placement request is sent after the tween completes. The server decides whether the selected Planter can be placed; this build does not claim success without observing the game result.", 58)
 end
 
 pages["Anti-Lag"] = function()
@@ -1166,6 +1584,11 @@ UserInputService.InputEnded:Connect(function(inputObject)
 end)
 
 close.MouseButton1Click:Connect(function()
+    if AutoPlanterTween then
+        pcall(function() AutoPlanterTween:Cancel() end)
+        AutoPlanterTween = nil
+    end
+    AutoPlanterBusy = false
     if SetAutomationEnabled then
         SetAutomationEnabled(false)
     else
@@ -3360,6 +3783,7 @@ end)
 SetAutomationEnabled = function(enabled)
     enabled = enabled == true
     Config.Enabled = enabled
+    QueueUserConfigSave()
 
     if enabled then
         LastSproutTime = os.clock()
