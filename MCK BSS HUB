@@ -1,31 +1,5 @@
 --==================================================
 -- MCK BSS HUB V4.9 - NEW NAVIGATION GUI + WEBHOOK STATISTICS
--- Based on the user's GitHub test script
--- Features:
---   * GUI Start / Stop
---   * Minimize / Restore
---   * Drag the left 1/4 of the mini GUI (mouse + touch)
---   * Detect 10 allow-listed Sprout variants by text metadata or user-provided colors
---   * Ignore all other Sprout variants and server-hop when none are found
---   * Check up to 6 empty hives and claim one
---   * Tween to Hive SpawnPos, then to Sprout
---   * Collect nearby Workspace.Collectibles (best effort)
---   * Noclip only during travel tweens, restoring collisions afterward
---   * After reaching the target field, stop tweening and walk at speed 50
---   * Detect the Sprout's FlowerZones field and move to its center
---   * Request one Sprinkler Builder per field
---   * Automatic 100 ms click injection via VirtualInputManager; no cursor movement; skips while left mouse is held
---   * Search public servers and attempt to hop when no Sprout is found
---   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
---   * Exclude Honey tokens by label, texture, and gold color #DFBB1B
---   * Collect every collectible whose detected color matches aqua #6EF4F0 or an Ability Token RGB (subject to Honey-token exclusion)
---   * Performance optimization: weak-key metadata caches, throttled scans,
---     cached FlowerZones parts, and event-driven noclip / WalkSpeed handling
---   * Automatically reset the character when CoreStats.Pollen reaches Capacity
---   * Prioritize selected rare items, but walk to every token at TokenWalkSpeed (no token tweens)
---   * Keep collecting drops after a Sprout disappears; refresh sweep timeout as tokens are handled
---   * Stay at the current field position between token scans instead of walking back to the Sprout
---   * Invalidate token target cache after every collection attempt so the next token is selected
 --==================================================
 
 -- Services
@@ -895,7 +869,7 @@ local function section(name)
     }, content)
 end
 
-local function infoLabel(name, text, height)
+local function statsLabel(name, text, height)
     local label = create("TextLabel", {
         Name = name,
         Size = UDim2.new(1, -4, 0, height or 90),
@@ -1167,7 +1141,6 @@ pages["Sprout Hop"] = function()
             SetAutomationEnabled(true)
         end
     end)
-    infoLabel("SproutInfo", "V4.9: Select multiple Sprout types. After a Sprout disappears, the collector continues sweeping aqua #6EF4F0 tokens and only requests a server hop after 10 seconds with no eligible aqua tokens.", 66)
 end
 
 pages["Windy & Mondo"] = function()
@@ -1177,7 +1150,6 @@ pages["Windy & Mondo"] = function()
     section("MONDO CHICK")
     toggle("Mondo Detector", false)
     toggle("Mondo Notification", true)
-    infoLabel("WindyMondoInfo", "Windy Bee and Mondo detection controls are UI placeholders. No verified detector events are connected in this build.", 56)
 end
 
 pages["Boss Hunter"] = function()
@@ -1186,97 +1158,84 @@ pages["Boss Hunter"] = function()
     toggle("Tunnel Bear", false)
     toggle("Coconut Crab", false)
     toggle("Boss Notifications", true)
-    infoLabel("BossInfo", "Boss toggles are UI placeholders. Webhook counters are available through the tracker API, but need verified game kill events to update automatically.", 56)
 end
 
 --==================================================
--- AUTO PLANTER: SELECT -> TWEEN -> REQUEST PLACE
--- Uses the PlayerActivesCommand format confirmed from the user's decompile.
--- This sends a placement request after arriving at the selected FlowerZones field.
+-- AUTO PLANTER: MULTI SELECT -> TWEEN(120) -> REQUEST PLACE
 --==================================================
 local AutoPlanterNames = {
-    "Paper Planter",
-    "Ticket Planter",
-    "Sticker Planter",
-    "Festive Planter",
-    "Plastic Planter",
-    "Candy Planter",
-    "Red Clay Planter",
-    "Blue Clay Planter",
-    "Tacky Planter",
-    "Pesticide Planter",
-    "Heat-Treated Planter",
-    "Hydroponic Planter",
-    "Petal Planter",
-    "Planter of Plenty",
+    "Paper Planter", "Ticket Planter", "Sticker Planter", "Festive Planter",
+    "Plastic Planter", "Candy Planter", "Red Clay Planter", "Blue Clay Planter",
+    "Tacky Planter", "Pesticide Planter", "Heat-Treated Planter", "Hydroponic Planter",
+    "Petal Planter", "Planter of Plenty",
 }
 
 local AutoPlanterFields = {
-    "Sunflower Field",
-    "Dandelion Field",
-    "Mushroom Field",
-    "Blue Flower Field",
-    "Clover Field",
-    "Strawberry Field",
-    "Spider Field",
-    "Bamboo Field",
-    "Pineapple Patch",
-    "Stump Field",
-    "Cactus Field",
-    "Pumpkin Patch",
-    "Pine Tree Forest",
-    "Rose Field",
-    "Mountain Top Field",
-    "Ant Field",
-    "Pepper Patch",
-    "Coconut Field",
-    "Hub Field",
+    "Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field",
+    "Clover Field", "Strawberry Field", "Spider Field", "Bamboo Field",
+    "Pineapple Patch", "Stump Field", "Cactus Field", "Pumpkin Patch",
+    "Pine Tree Forest", "Rose Field", "Mountain Top Field", "Ant Field",
+    "Pepper Patch", "Coconut Field", "Hub Field",
 }
 
-local SelectedAutoPlanter = tostring(HubConfig["AP Selected Planter"] or "Paper Planter")
-local SelectedAutoPlanterField = tostring(HubConfig["AP Selected Field"] or "Sunflower Field")
-local AutoPlanterTweenSpeed = math.clamp(tonumber(HubConfig["AP Tween Speed"]) or 40, 5, 250)
+local AUTO_PLANTER_TWEEN_SPEED = 120 -- fixed; no user speed input
+local SelectedAutoPlanters = {}
+local SelectedAutoPlanterFields = {}
+local AutoPlanterRunning = false
 local AutoPlanterBusy = false
 local AutoPlanterTween = nil
+local AutoPlanterCollectRunning = false
+local AutoPlanterCollectibleFolderName = "Collectibles"
+local StoredAutoPlanterPositions = type(HubConfig["AP Planter Positions"]) == "table" and HubConfig["AP Planter Positions"] or {}
 
-if not table.find(AutoPlanterNames, SelectedAutoPlanter) then
-    SelectedAutoPlanter = "Paper Planter"
+local function LoadNameSet(configKey, validNames, defaultAll)
+    local result = {}
+    local stored = HubConfig[configKey]
+    if type(stored) == "table" then
+        for _, name in ipairs(stored) do
+            if table.find(validNames, name) then result[name] = true end
+        end
+    elseif defaultAll then
+        for _, name in ipairs(validNames) do result[name] = true end
+    end
+    return result
 end
-if not table.find(AutoPlanterFields, SelectedAutoPlanterField) then
-    SelectedAutoPlanterField = "Sunflower Field"
+
+SelectedAutoPlanters = LoadNameSet("AP Selected Planters", AutoPlanterNames, false)
+SelectedAutoPlanterFields = LoadNameSet("AP Selected Fields", AutoPlanterFields, true)
+
+local function SaveNameSet(configKey, validNames, set)
+    local values = {}
+    for _, name in ipairs(validNames) do
+        if set[name] then table.insert(values, name) end
+    end
+    HubConfig[configKey] = values
+    QueueUserConfigSave()
 end
 
 local function GetAutoPlanterField(fieldName)
     local zones = Workspace:FindFirstChild("FlowerZones")
     local field = zones and zones:FindFirstChild(fieldName)
-    if not field or not field:IsA("BasePart") then
-        return nil
-    end
+    if not field or not field:IsA("BasePart") then return nil end
     return field
 end
 
-local function TweenToAutoPlanterField(fieldName)
-    local field = GetAutoPlanterField(fieldName)
-    if not field then
-        return false, "Field not found: " .. tostring(fieldName)
-    end
-
+local function GetAutoPlanterRoot()
     local character = Player.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     if not root or not humanoid or humanoid.Health <= 0 then
-        return false, "Character is not ready"
+        return nil, "Character is not ready"
     end
+    return root
+end
 
-    local destination = field.Position + Vector3.new(0, field.Size.Y / 2 + 3, 0)
+local function TweenAutoPlanterToPosition(destination)
+    local root, rootError = GetAutoPlanterRoot()
+    if not root then return false, rootError end
     local distance = (root.Position - destination).Magnitude
-    local duration = math.max(distance / math.max(AutoPlanterTweenSpeed, 1), 0.2)
-
-    if AutoPlanterTween then
-        pcall(function() AutoPlanterTween:Cancel() end)
-        AutoPlanterTween = nil
-    end
-
+    local duration = math.max(distance / AUTO_PLANTER_TWEEN_SPEED, 0.2)
+    if AutoPlanterTween then pcall(function() AutoPlanterTween:Cancel() end) end
     local tween = TweenService:Create(
         root,
         TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
@@ -1285,14 +1244,133 @@ local function TweenToAutoPlanterField(fieldName)
     AutoPlanterTween = tween
     tween:Play()
     local playbackState = tween.Completed:Wait()
-    if AutoPlanterTween == tween then
-        AutoPlanterTween = nil
-    end
-
+    if AutoPlanterTween == tween then AutoPlanterTween = nil end
     if playbackState ~= Enum.PlaybackState.Completed then
         return false, "Tween cancelled"
     end
     return true
+end
+
+local function TweenToAutoPlanterField(fieldName)
+    local field = GetAutoPlanterField(fieldName)
+    if not field then return false, "Field not found: " .. tostring(fieldName) end
+    local destination = field.Position + Vector3.new(0, field.Size.Y / 2 + 3, 0)
+    local moved, moveError = TweenAutoPlanterToPosition(destination)
+    return moved, moveError, destination
+end
+
+local function SaveAutoPlanterPosition(fieldName, position)
+    StoredAutoPlanterPositions[fieldName] = {X = position.X, Y = position.Y, Z = position.Z}
+    HubConfig["AP Planter Positions"] = StoredAutoPlanterPositions
+    QueueUserConfigSave()
+end
+
+local function GetStoredAutoPlanterPosition(fieldName)
+    local data = StoredAutoPlanterPositions[fieldName]
+    if type(data) ~= "table" then return nil end
+    local x, y, z = tonumber(data.X), tonumber(data.Y), tonumber(data.Z)
+    if not x or not y or not z then return nil end
+    return Vector3.new(x, y, z)
+end
+
+local function GetAutoPlanterTokenPosition(object)
+    if object:IsA("BasePart") then return object.Position end
+    if object:IsA("Model") then
+        local ok, pivot = pcall(function() return object:GetPivot() end)
+        if ok then return pivot.Position end
+    end
+    local part = object:FindFirstChildWhichIsA("BasePart", true)
+    return part and part.Position or nil
+end
+
+local function IsPositionInsideAutoPlanterField(position, field)
+    local localPos = field.CFrame:PointToObjectSpace(position)
+    return math.abs(localPos.X) <= field.Size.X / 2 + 8
+        and math.abs(localPos.Z) <= field.Size.Z / 2 + 8
+        and math.abs(localPos.Y) <= math.max(field.Size.Y / 2 + 35, 45)
+end
+
+local function CollectTokensAtStoredPlanterPositions()
+    if AutoPlanterCollectRunning or AutoPlanterRunning or AutoPlanterBusy then
+        SetStatus("Auto Planters is busy")
+        return
+    end
+    if Config.Enabled then
+        SetStatus("Stop Sprout Hopper before Tween Collect")
+        return
+    end
+    local savedFields = {}
+    for _, fieldName in ipairs(AutoPlanterFields) do
+        if GetStoredAutoPlanterPosition(fieldName) then
+            table.insert(savedFields, fieldName)
+        end
+    end
+    if #savedFields == 0 then
+        SetStatus("No saved planter coordinates yet")
+        return
+    end
+
+    AutoPlanterCollectRunning = true
+    SetStatus("Tween Collect started | Speed 120")
+    task.spawn(function()
+        local totalCollectedAttempts = 0
+        for _, fieldName in ipairs(savedFields) do
+            if not AutoPlanterCollectRunning then break end
+            local field = GetAutoPlanterField(fieldName)
+            local savedPosition = GetStoredAutoPlanterPosition(fieldName)
+            if field and savedPosition then
+                SetStatus("Returning to planter: " .. fieldName)
+                local moved, moveError = TweenAutoPlanterToPosition(savedPosition)
+                if not moved then
+                    warn("[MCK Auto Planter] Collect return tween failed:", moveError)
+                    break
+                end
+                task.wait(0.25)
+                local folder = Workspace:FindFirstChild(AutoPlanterCollectibleFolderName)
+                if folder then
+                    -- Re-scan while collecting so newly spawned planter drops are included.
+                    for pass = 1, 3 do
+                        if not AutoPlanterCollectRunning then break end
+                        local tokens = {}
+                        for _, token in ipairs(folder:GetChildren()) do
+                            if token.Name == "C" then
+                                local tokenPosition = GetAutoPlanterTokenPosition(token)
+                                if tokenPosition
+                                    and IsPositionInsideAutoPlanterField(tokenPosition, field)
+                                    and (tokenPosition - savedPosition).Magnitude <= 45 then
+                                    table.insert(tokens, {Object = token, Position = tokenPosition})
+                                end
+                            end
+                        end
+                        if #tokens == 0 then break end
+                        table.sort(tokens, function(a, b)
+                            local root = GetAutoPlanterRoot()
+                            if not root then return false end
+                            return (a.Position - root.Position).Magnitude < (b.Position - root.Position).Magnitude
+                        end)
+                        local movedAny = false
+                        for _, entry in ipairs(tokens) do
+                            if not AutoPlanterCollectRunning then break end
+                            if entry.Object and entry.Object.Parent then
+                                SetStatus("Collecting token at " .. fieldName)
+                                local reached = TweenAutoPlanterToPosition(entry.Position)
+                                if reached then
+                                    totalCollectedAttempts = totalCollectedAttempts + 1
+                                    movedAny = true
+                                    task.wait(0.12)
+                                end
+                            end
+                        end
+                        if not movedAny then break end
+                        task.wait(0.2)
+                    end
+                end
+            end
+        end
+        AutoPlanterCollectRunning = false
+        if AutoPlanterTween then pcall(function() AutoPlanterTween:Cancel() end) AutoPlanterTween = nil end
+        SetStatus("Tween Collect finished | " .. tostring(totalCollectedAttempts) .. " token approach(es)")
+    end)
 end
 
 local function RequestAutoPlanterUse(planterName)
@@ -1301,169 +1379,223 @@ local function RequestAutoPlanterUse(planterName)
     remote:FireServer({Name = planterName})
 end
 
-local function StartAutoPlanterPlacement()
-    if AutoPlanterBusy then
-        SetStatus("Auto Planter is already moving")
+local function StopAutoPlanters(reason)
+    AutoPlanterRunning = false
+    if AutoPlanterTween then
+        pcall(function() AutoPlanterTween:Cancel() end)
+        AutoPlanterTween = nil
+    end
+    if reason then SetStatus(reason) else SetStatus("Auto Planters stopped") end
+end
+
+local function StartAutoPlanters()
+    if AutoPlanterRunning or AutoPlanterBusy then
+        SetStatus("Auto Planters is already running")
         return
     end
     if Config.Enabled then
-        SetStatus("Stop Sprout Hopper before using Auto Planter")
-        return
-    end
-    if not table.find(AutoPlanterNames, SelectedAutoPlanter) then
-        SetStatus("Select a valid Planter")
-        return
-    end
-    if not table.find(AutoPlanterFields, SelectedAutoPlanterField) then
-        SetStatus("Select a valid field")
+        SetStatus("Stop Sprout Hopper before using Auto Planters")
         return
     end
 
-    AutoPlanterBusy = true
-    local planterName = SelectedAutoPlanter
-    local fieldName = SelectedAutoPlanterField
-    SetStatus("Tweening to " .. fieldName)
+    local planters, fields = {}, {}
+    for _, name in ipairs(AutoPlanterNames) do
+        if SelectedAutoPlanters[name] then table.insert(planters, name) end
+    end
+    for _, name in ipairs(AutoPlanterFields) do
+        if SelectedAutoPlanterFields[name] then table.insert(fields, name) end
+    end
+    if #planters == 0 then SetStatus("Select at least one Planter") return end
+    if #fields == 0 then SetStatus("Select at least one field") return end
+
+    AutoPlanterRunning = true
+    SetStatus("Auto Planters started | Tween 120")
 
     task.spawn(function()
-        local ok, moved, moveError = pcall(TweenToAutoPlanterField, fieldName)
-        if not ok then
-            warn("[MCK Auto Planter] Tween error:", moved)
-            SetStatus("Tween failed")
+        -- Pair selected Planters and Fields in list order: one placement request
+        -- per field. The game/server remains authoritative about placement limits.
+        local count = math.min(#planters, #fields)
+        for index = 1, count do
+            if not AutoPlanterRunning then break end
+            local planterName, fieldName = planters[index], fields[index]
+            AutoPlanterBusy = true
+            SetStatus("Tweening to " .. fieldName .. " | " .. planterName)
+
+            local callOK, moved, moveError, placementPosition = pcall(TweenToAutoPlanterField, fieldName)
+            if not AutoPlanterRunning then break end
+            if not callOK or not moved then
+                warn("[MCK Auto Planter] Tween failed:", callOK and moveError or moved)
+                SetStatus("Could not reach " .. fieldName)
+                AutoPlanterBusy = false
+                break
+            end
+
+            task.wait(0.4)
+            if not AutoPlanterRunning then break end
+            local sent, sendError = pcall(RequestAutoPlanterUse, planterName)
+            if not sent then
+                warn("[MCK Auto Planter] Request failed:", sendError)
+                SetStatus("Request failed: " .. planterName)
+                AutoPlanterBusy = false
+                break
+            end
+            if placementPosition then
+                SaveAutoPlanterPosition(fieldName, placementPosition)
+            end
+            SetStatus("Placement request sent: " .. planterName .. " -> " .. fieldName)
             AutoPlanterBusy = false
-            return
-        end
-        if not moved then
-            SetStatus(moveError or "Could not reach field")
-            AutoPlanterBusy = false
-            return
+            if index < count then task.wait(1) end
         end
 
-        task.wait(0.4)
-        local sent, sendError = pcall(RequestAutoPlanterUse, planterName)
-        if sent then
-            SetStatus("Placement request sent: " .. planterName)
-        else
-            warn("[MCK Auto Planter] Request failed:", sendError)
-            SetStatus("Planter request failed")
-        end
         AutoPlanterBusy = false
+        if AutoPlanterRunning then
+            AutoPlanterRunning = false
+            SetStatus("Auto Planters finished | " .. tostring(count) .. " request(s) sent")
+        else
+            SetStatus("Auto Planters stopped")
+        end
     end)
 end
 
 pages["Auto Planters"] = function()
-    section("AUTO PLANTERS | TWEEN + PLACE")
-    infoLabel("PlanterInstructions", "Choose one Planter and one field. MCK will tween to the selected field, then send PlayerActivesCommand with the selected Planter name.", 52)
+    section("AUTO PLANTERS | MULTI SELECT")
 
-    section("SELECT PLANTER")
+    section("SELECT PLANTERS")
+    local planterActions = create("Frame", {
+        Name = "AutoPlanterSelectActions", Size = UDim2.new(1, -4, 0, 30),
+        BackgroundTransparency = 1,
+    }, content)
+    local planterAll = create("TextButton", {
+        Name = "SelectAllPlanters", Size = UDim2.new(0.49, 0, 1, 0), Position = UDim2.new(0, 0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(25, 125, 145), TextColor3 = Color3.new(1,1,1),
+        Text = "SELECT ALL", TextSize = 11, Font = Enum.Font.GothamBold,
+    }, planterActions)
+    local planterClear = create("TextButton", {
+        Name = "ClearAllPlanters", Size = UDim2.new(0.49, 0, 1, 0), Position = UDim2.new(0.51, 0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(75, 82, 98), TextColor3 = Color3.new(1,1,1),
+        Text = "CLEAR ALL", TextSize = 11, Font = Enum.Font.GothamBold,
+    }, planterActions)
+    create("UICorner", {CornerRadius = UDim.new(0, 5)}, planterAll)
+    create("UICorner", {CornerRadius = UDim.new(0, 5)}, planterClear)
+
     local planterList = create("ScrollingFrame", {
-        Name = "AutoPlanterChoices",
-        Size = UDim2.new(1, -4, 0, 112),
-        BackgroundColor3 = Color3.fromRGB(30, 42, 62),
-        BorderSizePixel = 0,
-        ScrollBarThickness = 4,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Name = "AutoPlanterChoices", Size = UDim2.new(1, -4, 0, 145),
+        BackgroundColor3 = Color3.fromRGB(30, 42, 62), BorderSizePixel = 0,
+        ScrollBarThickness = 4, CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
     }, content)
     create("UICorner", {CornerRadius = UDim.new(0, 7)}, planterList)
-    create("UIPadding", {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4)}, planterList)
-    create("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}, planterList)
+    create("UIPadding", {PaddingTop = UDim.new(0,4), PaddingBottom = UDim.new(0,4), PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4)}, planterList)
+    create("UIListLayout", {Padding = UDim.new(0,3), SortOrder = Enum.SortOrder.LayoutOrder}, planterList)
 
     local planterButtons = {}
     local function refreshPlanterChoices()
         for name, button in pairs(planterButtons) do
-            local selected = name == SelectedAutoPlanter
-            button.Text = (selected and "[SELECTED]  " or "[ ]  ") .. name
-            button.BackgroundColor3 = selected and Color3.fromRGB(25, 125, 145) or Color3.fromRGB(36, 48, 68)
+            local selected = SelectedAutoPlanters[name] == true
+            button.Text = (selected and "[X]  " or "[ ]  ") .. name
+            button.BackgroundColor3 = selected and Color3.fromRGB(25,125,145) or Color3.fromRGB(36,48,68)
         end
     end
     for index, name in ipairs(AutoPlanterNames) do
         local button = create("TextButton", {
-            Name = "PlanterChoice_" .. tostring(index),
-            LayoutOrder = index,
-            Size = UDim2.new(1, -2, 0, 27),
-            BackgroundColor3 = Color3.fromRGB(36, 48, 68),
-            TextColor3 = Color3.new(1, 1, 1),
-            TextSize = 11,
-            Font = Enum.Font.GothamMedium,
-            Text = name,
+            Name = "PlanterChoice_" .. tostring(index), LayoutOrder = index,
+            Size = UDim2.new(1,-2,0,27), BackgroundColor3 = Color3.fromRGB(36,48,68),
+            TextColor3 = Color3.new(1,1,1), TextSize = 11, Font = Enum.Font.GothamMedium,
+            Text = "[ ]  " .. name,
         }, planterList)
-        create("UICorner", {CornerRadius = UDim.new(0, 5)}, button)
+        create("UICorner", {CornerRadius = UDim.new(0,5)}, button)
         planterButtons[name] = button
         button.MouseButton1Click:Connect(function()
-            SelectedAutoPlanter = name
-            HubConfig["AP Selected Planter"] = name
+            SelectedAutoPlanters[name] = not SelectedAutoPlanters[name] or nil
             refreshPlanterChoices()
-            QueueUserConfigSave()
-            SetStatus("Selected " .. name)
+            SaveNameSet("AP Selected Planters", AutoPlanterNames, SelectedAutoPlanters)
+            SetStatus((SelectedAutoPlanters[name] and "Selected " or "Unselected ") .. name)
         end)
     end
+    planterAll.MouseButton1Click:Connect(function()
+        for _, name in ipairs(AutoPlanterNames) do SelectedAutoPlanters[name] = true end
+        refreshPlanterChoices()
+        SaveNameSet("AP Selected Planters", AutoPlanterNames, SelectedAutoPlanters)
+        SetStatus("All Planters selected")
+    end)
+    planterClear.MouseButton1Click:Connect(function()
+        table.clear(SelectedAutoPlanters)
+        refreshPlanterChoices()
+        SaveNameSet("AP Selected Planters", AutoPlanterNames, SelectedAutoPlanters)
+        SetStatus("All Planters cleared")
+    end)
     refreshPlanterChoices()
 
-    section("SELECT FIELD")
+    section("SELECT FIELDS")
+    local fieldActions = create("Frame", {
+        Name = "AutoPlanterFieldSelectActions", Size = UDim2.new(1,-4,0,30),
+        BackgroundTransparency = 1,
+    }, content)
+    local fieldAll = create("TextButton", {
+        Name = "SelectAllFields", Size = UDim2.new(0.49,0,1,0), Position = UDim2.new(0,0,0,0),
+        BackgroundColor3 = Color3.fromRGB(25,125,145), TextColor3 = Color3.new(1,1,1),
+        Text = "SELECT ALL", TextSize = 11, Font = Enum.Font.GothamBold,
+    }, fieldActions)
+    local fieldClear = create("TextButton", {
+        Name = "ClearAllFields", Size = UDim2.new(0.49,0,1,0), Position = UDim2.new(0.51,0,0,0),
+        BackgroundColor3 = Color3.fromRGB(75,82,98), TextColor3 = Color3.new(1,1,1),
+        Text = "CLEAR ALL", TextSize = 11, Font = Enum.Font.GothamBold,
+    }, fieldActions)
+    create("UICorner", {CornerRadius = UDim.new(0,5)}, fieldAll)
+    create("UICorner", {CornerRadius = UDim.new(0,5)}, fieldClear)
+
     local fieldList = create("ScrollingFrame", {
-        Name = "AutoPlanterFieldChoices",
-        Size = UDim2.new(1, -4, 0, 112),
-        BackgroundColor3 = Color3.fromRGB(30, 42, 62),
-        BorderSizePixel = 0,
-        ScrollBarThickness = 4,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Name = "AutoPlanterFieldChoices", Size = UDim2.new(1,-4,0,150),
+        BackgroundColor3 = Color3.fromRGB(30,42,62), BorderSizePixel = 0,
+        ScrollBarThickness = 4, CanvasSize = UDim2.new(0,0,0,0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
     }, content)
-    create("UICorner", {CornerRadius = UDim.new(0, 7)}, fieldList)
-    create("UIPadding", {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4)}, fieldList)
-    create("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}, fieldList)
+    create("UICorner", {CornerRadius = UDim.new(0,7)}, fieldList)
+    create("UIPadding", {PaddingTop = UDim.new(0,4), PaddingBottom = UDim.new(0,4), PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4)}, fieldList)
+    create("UIListLayout", {Padding = UDim.new(0,3), SortOrder = Enum.SortOrder.LayoutOrder}, fieldList)
 
     local fieldButtons = {}
     local function refreshFieldChoices()
         for name, button in pairs(fieldButtons) do
-            local selected = name == SelectedAutoPlanterField
-            button.Text = (selected and "[SELECTED]  " or "[ ]  ") .. name
-            button.BackgroundColor3 = selected and Color3.fromRGB(25, 125, 145) or Color3.fromRGB(36, 48, 68)
+            local selected = SelectedAutoPlanterFields[name] == true
+            button.Text = (selected and "[X]  " or "[ ]  ") .. name
+            button.BackgroundColor3 = selected and Color3.fromRGB(25,125,145) or Color3.fromRGB(36,48,68)
         end
     end
     for index, name in ipairs(AutoPlanterFields) do
         local button = create("TextButton", {
-            Name = "FieldChoice_" .. tostring(index),
-            LayoutOrder = index,
-            Size = UDim2.new(1, -2, 0, 27),
-            BackgroundColor3 = Color3.fromRGB(36, 48, 68),
-            TextColor3 = Color3.new(1, 1, 1),
-            TextSize = 11,
-            Font = Enum.Font.GothamMedium,
-            Text = name,
+            Name = "FieldChoice_" .. tostring(index), LayoutOrder = index,
+            Size = UDim2.new(1,-2,0,27), BackgroundColor3 = Color3.fromRGB(36,48,68),
+            TextColor3 = Color3.new(1,1,1), TextSize = 11, Font = Enum.Font.GothamMedium,
+            Text = "[X]  " .. name,
         }, fieldList)
-        create("UICorner", {CornerRadius = UDim.new(0, 5)}, button)
+        create("UICorner", {CornerRadius = UDim.new(0,5)}, button)
         fieldButtons[name] = button
         button.MouseButton1Click:Connect(function()
-            SelectedAutoPlanterField = name
-            HubConfig["AP Selected Field"] = name
+            SelectedAutoPlanterFields[name] = not SelectedAutoPlanterFields[name] or nil
             refreshFieldChoices()
-            QueueUserConfigSave()
-            SetStatus("Selected " .. name)
+            SaveNameSet("AP Selected Fields", AutoPlanterFields, SelectedAutoPlanterFields)
+            SetStatus((SelectedAutoPlanterFields[name] and "Selected " or "Unselected ") .. name)
         end)
     end
+    fieldAll.MouseButton1Click:Connect(function()
+        for _, name in ipairs(AutoPlanterFields) do SelectedAutoPlanterFields[name] = true end
+        refreshFieldChoices()
+        SaveNameSet("AP Selected Fields", AutoPlanterFields, SelectedAutoPlanterFields)
+        SetStatus("All fields selected")
+    end)
+    fieldClear.MouseButton1Click:Connect(function()
+        table.clear(SelectedAutoPlanterFields)
+        refreshFieldChoices()
+        SaveNameSet("AP Selected Fields", AutoPlanterFields, SelectedAutoPlanterFields)
+        SetStatus("All fields cleared")
+    end)
     refreshFieldChoices()
 
-    input("AP Tween Speed", tostring(AutoPlanterTweenSpeed), function(value)
-        local speed = tonumber(value)
-        if not speed then
-            SetStatus("Tween speed must be a number")
-            return
-        end
-        AutoPlanterTweenSpeed = math.clamp(speed, 5, 250)
-        HubConfig["AP Tween Speed"] = AutoPlanterTweenSpeed
-        SetStatus("Planter Tween Speed: " .. tostring(AutoPlanterTweenSpeed))
-    end)
-    action("TWEEN + PLACE SELECTED PLANTER", StartAutoPlanterPlacement)
-    action("CANCEL PLANTER TWEEN", function()
-        if AutoPlanterTween then
-            AutoPlanterTween:Cancel()
-            AutoPlanterTween = nil
-        end
-        AutoPlanterBusy = false
-        SetStatus("Planter movement cancelled")
-    end)
-    infoLabel("PlanterStatusInfo", "Placement request is sent after the tween completes. The server decides whether the selected Planter can be placed; this build does not claim success without observing the game result.", 58)
+    section("AUTOMATION")
+    action("START AUTO PLANTERS", StartAutoPlanters)
+    action("STOP AUTO PLANTERS", function() StopAutoPlanters("Auto Planters stopped by user") end)
+    action("TWEEN COLLECT", CollectTokensAtStoredPlanterPositions)
 end
 
 pages["Anti-Lag"] = function()
@@ -1473,12 +1605,11 @@ pages["Anti-Lag"] = function()
     toggle("Reduce Effects", false)
     toggle("Fast Tween", false)
     input("Tween Speed", tostring(Config.Speed or 60))
-    infoLabel("PerformanceInfo", "The existing MCK core includes scan throttling and cached field/token metadata. These extra switches are UI settings only and do not change rendering in this build.", 62)
 end
 
 pages["Statistics"] = function()
     section("SESSION + LIFETIME STATISTICS")
-    StatsDisplayLabel = infoLabel("StatsSummary", "Loading statistics...", 250)
+    StatsDisplayLabel = statsLabel("StatsSummary", "Loading statistics...", 250)
     toggle("Stats Tracking", Config.WebhookStatsEnabled ~= false, function(enabled)
         Config.WebhookStatsEnabled = enabled
     end)
@@ -1589,6 +1720,8 @@ close.MouseButton1Click:Connect(function()
         AutoPlanterTween = nil
     end
     AutoPlanterBusy = false
+    AutoPlanterRunning = false
+    AutoPlanterCollectRunning = false
     if SetAutomationEnabled then
         SetAutomationEnabled(false)
     else
