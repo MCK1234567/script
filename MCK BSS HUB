@@ -36,7 +36,20 @@ local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
 
+-- Wait for the client LocalPlayer before any code accesses Character / PlayerGui.
+-- This avoids indexing nil when the executor starts the file very early.
 local Player = Players.LocalPlayer
+if not Player then
+    local deadline = os.clock() + 15
+    repeat
+        task.wait(0.1)
+        Player = Players.LocalPlayer
+    until Player or os.clock() >= deadline
+end
+if not Player then
+    error("[MCK] LocalPlayer is nil. Run this file from a Roblox client, not a server context.")
+end
+
 local PlaceId = game.PlaceId
 local CurrentJobId = game.JobId
 
@@ -1210,9 +1223,6 @@ local SelectedAutoPlanterFields = {}
 local AutoPlanterRunning = false
 local AutoPlanterBusy = false
 local AutoPlanterTween = nil
-local AutoPlanterCollectRunning = false
-local AutoPlanterCollectibleFolderName = "Collectibles"
-local StoredAutoPlanterPositions = type(HubConfig["AP Planter Positions"]) == "table" and HubConfig["AP Planter Positions"] or {}
 
 local function LoadNameSet(configKey, validNames, defaultAll)
     local result = {}
@@ -1246,21 +1256,21 @@ local function GetAutoPlanterField(fieldName)
     return field
 end
 
-local function GetAutoPlanterRoot()
+local function TweenToAutoPlanterField(fieldName)
+    local field = GetAutoPlanterField(fieldName)
+    if not field then return false, "Field not found: " .. tostring(fieldName) end
+
     local character = Player.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     if not root or not humanoid or humanoid.Health <= 0 then
-        return nil, "Character is not ready"
+        return false, "Character is not ready"
     end
-    return root
-end
 
-local function TweenAutoPlanterToPosition(destination)
-    local root, rootError = GetAutoPlanterRoot()
-    if not root then return false, rootError end
+    local destination = field.Position + Vector3.new(0, field.Size.Y / 2 + 3, 0)
     local distance = (root.Position - destination).Magnitude
     local duration = math.max(distance / AUTO_PLANTER_TWEEN_SPEED, 0.2)
+
     if AutoPlanterTween then pcall(function() AutoPlanterTween:Cancel() end) end
     local tween = TweenService:Create(
         root,
@@ -1271,132 +1281,11 @@ local function TweenAutoPlanterToPosition(destination)
     tween:Play()
     local playbackState = tween.Completed:Wait()
     if AutoPlanterTween == tween then AutoPlanterTween = nil end
+
     if playbackState ~= Enum.PlaybackState.Completed then
         return false, "Tween cancelled"
     end
     return true
-end
-
-local function TweenToAutoPlanterField(fieldName)
-    local field = GetAutoPlanterField(fieldName)
-    if not field then return false, "Field not found: " .. tostring(fieldName) end
-    local destination = field.Position + Vector3.new(0, field.Size.Y / 2 + 3, 0)
-    local moved, moveError = TweenAutoPlanterToPosition(destination)
-    return moved, moveError, destination
-end
-
-local function SaveAutoPlanterPosition(fieldName, position)
-    StoredAutoPlanterPositions[fieldName] = {X = position.X, Y = position.Y, Z = position.Z}
-    HubConfig["AP Planter Positions"] = StoredAutoPlanterPositions
-    QueueUserConfigSave()
-end
-
-local function GetStoredAutoPlanterPosition(fieldName)
-    local data = StoredAutoPlanterPositions[fieldName]
-    if type(data) ~= "table" then return nil end
-    local x, y, z = tonumber(data.X), tonumber(data.Y), tonumber(data.Z)
-    if not x or not y or not z then return nil end
-    return Vector3.new(x, y, z)
-end
-
-local function GetAutoPlanterTokenPosition(object)
-    if object:IsA("BasePart") then return object.Position end
-    if object:IsA("Model") then
-        local ok, pivot = pcall(function() return object:GetPivot() end)
-        if ok then return pivot.Position end
-    end
-    local part = object:FindFirstChildWhichIsA("BasePart", true)
-    return part and part.Position or nil
-end
-
-local function IsPositionInsideAutoPlanterField(position, field)
-    local localPos = field.CFrame:PointToObjectSpace(position)
-    return math.abs(localPos.X) <= field.Size.X / 2 + 8
-        and math.abs(localPos.Z) <= field.Size.Z / 2 + 8
-        and math.abs(localPos.Y) <= math.max(field.Size.Y / 2 + 35, 45)
-end
-
-local function CollectTokensAtStoredPlanterPositions()
-    if AutoPlanterCollectRunning or AutoPlanterRunning or AutoPlanterBusy then
-        SetStatus("Auto Planters is busy")
-        return
-    end
-    if Config.Enabled then
-        SetStatus("Stop Sprout Hopper before Tween Collect")
-        return
-    end
-    local savedFields = {}
-    for _, fieldName in ipairs(AutoPlanterFields) do
-        if GetStoredAutoPlanterPosition(fieldName) then
-            table.insert(savedFields, fieldName)
-        end
-    end
-    if #savedFields == 0 then
-        SetStatus("No saved planter coordinates yet")
-        return
-    end
-
-    AutoPlanterCollectRunning = true
-    SetStatus("Tween Collect started | Speed 120")
-    task.spawn(function()
-        local totalCollectedAttempts = 0
-        for _, fieldName in ipairs(savedFields) do
-            if not AutoPlanterCollectRunning then break end
-            local field = GetAutoPlanterField(fieldName)
-            local savedPosition = GetStoredAutoPlanterPosition(fieldName)
-            if field and savedPosition then
-                SetStatus("Returning to planter: " .. fieldName)
-                local moved, moveError = TweenAutoPlanterToPosition(savedPosition)
-                if not moved then
-                    warn("[MCK Auto Planter] Collect return tween failed:", moveError)
-                    break
-                end
-                task.wait(0.25)
-                local folder = Workspace:FindFirstChild(AutoPlanterCollectibleFolderName)
-                if folder then
-                    -- Re-scan while collecting so newly spawned planter drops are included.
-                    for pass = 1, 3 do
-                        if not AutoPlanterCollectRunning then break end
-                        local tokens = {}
-                        for _, token in ipairs(folder:GetChildren()) do
-                            if token.Name == "C" then
-                                local tokenPosition = GetAutoPlanterTokenPosition(token)
-                                if tokenPosition
-                                    and IsPositionInsideAutoPlanterField(tokenPosition, field)
-                                    and (tokenPosition - savedPosition).Magnitude <= 45 then
-                                    table.insert(tokens, {Object = token, Position = tokenPosition})
-                                end
-                            end
-                        end
-                        if #tokens == 0 then break end
-                        table.sort(tokens, function(a, b)
-                            local root = GetAutoPlanterRoot()
-                            if not root then return false end
-                            return (a.Position - root.Position).Magnitude < (b.Position - root.Position).Magnitude
-                        end)
-                        local movedAny = false
-                        for _, entry in ipairs(tokens) do
-                            if not AutoPlanterCollectRunning then break end
-                            if entry.Object and entry.Object.Parent then
-                                SetStatus("Collecting token at " .. fieldName)
-                                local reached = TweenAutoPlanterToPosition(entry.Position)
-                                if reached then
-                                    totalCollectedAttempts = totalCollectedAttempts + 1
-                                    movedAny = true
-                                    task.wait(0.12)
-                                end
-                            end
-                        end
-                        if not movedAny then break end
-                        task.wait(0.2)
-                    end
-                end
-            end
-        end
-        AutoPlanterCollectRunning = false
-        if AutoPlanterTween then pcall(function() AutoPlanterTween:Cancel() end) AutoPlanterTween = nil end
-        SetStatus("Tween Collect finished | " .. tostring(totalCollectedAttempts) .. " token approach(es)")
-    end)
 end
 
 local function RequestAutoPlanterUse(planterName)
@@ -1447,7 +1336,7 @@ local function StartAutoPlanters()
             AutoPlanterBusy = true
             SetStatus("Tweening to " .. fieldName .. " | " .. planterName)
 
-            local callOK, moved, moveError, placementPosition = pcall(TweenToAutoPlanterField, fieldName)
+            local callOK, moved, moveError = pcall(TweenToAutoPlanterField, fieldName)
             if not AutoPlanterRunning then break end
             if not callOK or not moved then
                 warn("[MCK Auto Planter] Tween failed:", callOK and moveError or moved)
@@ -1464,9 +1353,6 @@ local function StartAutoPlanters()
                 SetStatus("Request failed: " .. planterName)
                 AutoPlanterBusy = false
                 break
-            end
-            if placementPosition then
-                SaveAutoPlanterPosition(fieldName, placementPosition)
             end
             SetStatus("Placement request sent: " .. planterName .. " -> " .. fieldName)
             AutoPlanterBusy = false
@@ -1621,7 +1507,6 @@ pages["Auto Planters"] = function()
     section("AUTOMATION")
     action("START AUTO PLANTERS", StartAutoPlanters)
     action("STOP AUTO PLANTERS", function() StopAutoPlanters("Auto Planters stopped by user") end)
-    action("TWEEN COLLECT", CollectTokensAtStoredPlanterPositions)
 end
 
 pages["Anti-Lag"] = function()
@@ -1747,7 +1632,6 @@ close.MouseButton1Click:Connect(function()
     end
     AutoPlanterBusy = false
     AutoPlanterRunning = false
-    AutoPlanterCollectRunning = false
     if SetAutomationEnabled then
         SetAutomationEnabled(false)
     else
