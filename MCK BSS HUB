@@ -1,5 +1,5 @@
 --==================================================
--- MCK BSS HUB V4.9 - NEW NAVIGATION GUI + WEBHOOK STATISTICS
+-- MCK BSS HUB V5.0 - WORLD DETECTORS + RESTORE-SAFE PERFORMANCE + WEBHOOK
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -189,7 +189,7 @@ local Config = {
 }
 
 --==================================================
--- USER CONFIG PERSISTENCE (V4.9)
+-- USER CONFIG PERSISTENCE (V5.0; backward-compatible with V4.9 config)
 -- Saves Sprout selections and GUI choices between executions.
 --==================================================
 local UserConfigFile = "MCK_BSS_HUB_CONFIG.json"
@@ -202,7 +202,7 @@ local function SaveUserConfig()
     end
 
     local payload = {
-        Version = "4.9",
+        Version = "5.0",
         AllowedSproutTypes = {},
         AutoServerHop = Config.AutoServerHop ~= false,
         Speed = tonumber(Config.Speed) or 120,
@@ -737,7 +737,7 @@ local function ExtendPostSproutSweepDeadline()
 end
 
 --==================================================
--- BSS HUB V1.0 GUI FRAMEWORK (integrated with MCK V4.9)
+-- BSS HUB V1.0 GUI FRAMEWORK (integrated with MCK V5.0)
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
 for _, oldName in ipairs({"MCK", "BSS_HUB", "Cx mck tìm sprout", "BSS_SproutHunter"}) do
@@ -787,7 +787,7 @@ create("TextLabel", {
     Size = UDim2.new(1, -170, 1, 0),
     Position = UDim2.fromOffset(16, 0),
     BackgroundTransparency = 1,
-    Text = "BSS HUB  |  MCK V4.9",
+    Text = "BSS HUB  |  MCK V5.0",
     TextColor3 = Color3.fromRGB(80, 225, 235),
     TextSize = 19,
     Font = Enum.Font.GothamBold,
@@ -1056,6 +1056,171 @@ local function UpdateStatsDisplay()
         .. "\n\nLIFETIME\n" .. FormatStatsForGUI(stats.Lifetime)
 end
 
+--==================================================
+-- V5.0 FEATURE CORE: WORLD DETECTORS + RESTORE-SAFE PERFORMANCE
+-- Detectors are observational: they do not invent combat or server remotes.
+--==================================================
+local V5Flags = {
+    Vicious = false, Windy = false, Mondo = false,
+    KingBeetle = false, TunnelBear = false, CoconutCrab = false,
+    BossNotifications = true, WindyNotifications = true, MondoNotifications = true,
+}
+local V5Seen = setmetatable({}, {__mode = "k"})
+local V5LastNotice = {}
+local V5MonitorRunning = false
+
+local function V5Notify(title, message)
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = tostring(title), Text = tostring(message), Duration = 5,
+        })
+    end)
+end
+
+local function V5Normalize(value)
+    return string.lower(string.gsub(tostring(value or ""), "[^%w]", ""))
+end
+
+local function V5FindEntityFromList(objects, aliases)
+    for _, obj in ipairs(objects) do
+        local normalized = V5Normalize(obj.Name)
+        for _, alias in ipairs(aliases) do
+            if string.find(normalized, alias, 1, true) then
+                local model = obj:IsA("Model") and obj or obj:FindFirstAncestorOfClass("Model")
+                return model or obj
+            end
+        end
+    end
+    return nil
+end
+
+local function V5ReportOnce(key, entity, title, message, enabled)
+    if not enabled or not entity then return end
+    if V5Seen[entity] then return end
+    V5Seen[entity] = true
+    local now = os.clock()
+    if now - (V5LastNotice[key] or 0) < 3 then return end
+    V5LastNotice[key] = now
+    V5Notify(title, message)
+    SetStatus(message)
+end
+
+local function V5StartMonitor()
+    if V5MonitorRunning then return end
+    V5MonitorRunning = true
+    task.spawn(function()
+        while V5MonitorRunning do
+            local allObjects = Workspace:GetDescendants()
+            if V5Flags.Vicious then
+                local thorn = V5FindEntityFromList(allObjects, {"waitingthorn", "viciousbee"})
+                V5ReportOnce("Vicious", thorn, "MCK | Vicious Bee", "Phát hiện dấu hiệu Vicious Bee", true)
+            end
+            if V5Flags.Windy then
+                local windy = V5FindEntityFromList(allObjects, {"windybee"})
+                V5ReportOnce("Windy", windy, "MCK | Windy Bee", "Phát hiện Windy Bee", V5Flags.WindyNotifications)
+            end
+            if V5Flags.Mondo then
+                local mondo = V5FindEntityFromList(allObjects, {"mondochick"})
+                V5ReportOnce("Mondo", mondo, "MCK | Mondo Chick", "Phát hiện Mondo Chick", V5Flags.MondoNotifications)
+            end
+            local bossChecks = {
+                {"KingBeetle", {"kingbeetle"}, "King Beetle"},
+                {"TunnelBear", {"tunnelbear"}, "Tunnel Bear"},
+                {"CoconutCrab", {"coconutcrab"}, "Coconut Crab"},
+            }
+            for _, spec in ipairs(bossChecks) do
+                if V5Flags[spec[1]] then
+                    local entity = V5FindEntityFromList(allObjects, spec[2])
+                    V5ReportOnce(spec[1], entity, "MCK | Boss Hunter", "Phát hiện " .. spec[3], V5Flags.BossNotifications)
+                end
+            end
+            task.wait(2)
+        end
+    end)
+end
+
+local function V5SetFlag(flag, enabled)
+    V5Flags[flag] = enabled == true
+    if enabled then
+        V5StartMonitor()
+        SetStatus("Detector enabled: " .. flag)
+    else
+        SetStatus("Detector disabled: " .. flag)
+    end
+end
+
+-- Restore-safe client-side visual reduction. Only properties changed by this
+-- module are restored; newly-created instances are captured on the next pass.
+local V5VisualState = nil
+local V5CaptureAndReduce, V5RestoreVisuals
+local V5VisualFlags = {AntiLag = false, Graphics = false, Effects = false}
+local function V5ApplyVisualFlags()
+    if V5VisualFlags.AntiLag or V5VisualFlags.Graphics or V5VisualFlags.Effects then
+        V5CaptureAndReduce()
+    else
+        V5RestoreVisuals()
+    end
+end
+V5CaptureAndReduce = function()
+    if V5VisualState then return end
+    local state = {Lighting = {}, Objects = setmetatable({}, {__mode = "k"})}
+    local lighting = game:GetService("Lighting")
+    for _, prop in ipairs({"GlobalShadows", "FogEnd", "Brightness", "EnvironmentDiffuseScale", "EnvironmentSpecularScale"}) do
+        pcall(function() state.Lighting[prop] = lighting[prop] end)
+    end
+    local terrain = Workspace:FindFirstChildOfClass("Terrain")
+    if terrain then
+        state.Terrain = {}
+        for _, prop in ipairs({"Decoration", "WaterWaveSize", "WaterWaveSpeed", "WaterReflectance", "WaterTransparency"}) do
+            pcall(function() state.Terrain[prop] = terrain[prop] end)
+        end
+        pcall(function() terrain.Decoration = false; terrain.WaterWaveSize = 0; terrain.WaterWaveSpeed = 0; terrain.WaterReflectance = 0 end)
+    end
+    pcall(function() lighting.GlobalShadows = false; lighting.EnvironmentDiffuseScale = 0; lighting.EnvironmentSpecularScale = 0 end)
+    local function reduceObject(obj)
+        local saved = {}
+        local props = nil
+        if obj:IsA("BasePart") then
+            props = {"Material", "CastShadow", "Reflectance"}
+        elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+            props = {"Enabled"}
+        elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+            props = {"Enabled", "Shadows", "Brightness"}
+        end
+        if props then
+            for _, prop in ipairs(props) do pcall(function() saved[prop] = obj[prop] end) end
+            state.Objects[obj] = saved
+            if obj:IsA("BasePart") then pcall(function() obj.Material = Enum.Material.SmoothPlastic; obj.CastShadow = false; obj.Reflectance = 0 end)
+            else pcall(function() obj.Enabled = false end) end
+        end
+    end
+    for _, obj in ipairs(Workspace:GetDescendants()) do reduceObject(obj) end
+    V5VisualState = state
+end
+
+V5RestoreVisuals = function()
+    local state = V5VisualState
+    if not state then return end
+    local lighting = game:GetService("Lighting")
+    for prop, value in pairs(state.Lighting) do pcall(function() lighting[prop] = value end) end
+    local terrain = Workspace:FindFirstChildOfClass("Terrain")
+    if terrain and state.Terrain then
+        for prop, value in pairs(state.Terrain) do pcall(function() terrain[prop] = value end) end
+    end
+    for obj, props in pairs(state.Objects) do
+        if obj and obj.Parent then
+            for prop, value in pairs(props) do pcall(function() obj[prop] = value end) end
+        end
+    end
+    V5VisualState = nil
+end
+
+local function V5SetAntiLag(enabled)
+    V5VisualFlags.AntiLag = enabled == true
+    V5ApplyVisualFlags()
+    SetStatus(enabled and "Anti-Lag ON | local visual effects reduced" or "Anti-Lag OFF")
+end
+
 local pages = {}
 local pageOrder = {
     "Vicious Bee",
@@ -1069,18 +1234,25 @@ local pageOrder = {
 
 pages["Vicious Bee"] = function()
     section("VICIOUS BEE HOPPER")
-    toggle("Vicious Hopper", false)
+    toggle("Vicious Hopper", false, function(enabled) V5SetFlag("Vicious", enabled) end)
     toggle("Require Gifted", true)
-    input("Minimum Bee Level", "15")
-    toggle("Alt Account Sync", false)
+    input("Minimum Bee Level", "15", function(value)
+        local level = tonumber(value)
+        if not level or level < 1 or level > 25 then SetStatus("Minimum Bee Level must be 1-25") end
+    end)
+    toggle("Alt Account Sync", false, function(enabled)
+        SetStatus(enabled and "Alt Sync selected | shared cross-client transport is not configured" or "Alt Sync disabled")
+    end)
     input("Account Group", "Main")
-    action("Start Vicious Search", function()
-        SetStatus("Vicious Bee page controls are UI-only in this build")
+    action("START VICIOUS DETECTOR", function()
+        V5SetFlag("Vicious", true)
+        SetHubToggle("Vicious Hopper", true, true)
+        SetStatus("Vicious detector running | combat/hop automation not configured")
     end)
 end
 
 pages["Sprout Hop"] = function()
-    section("SPROUT HOP V4.9")
+    section("SPROUT HOP V5.0")
     toggle("Sprout Hopper", Config.Enabled, function(enabled)
         if SetAutomationEnabled then
             SetAutomationEnabled(enabled)
@@ -1184,19 +1356,21 @@ end
 
 pages["Windy & Mondo"] = function()
     section("WINDY BEE")
-    toggle("Windy Bee Detector", false)
-    toggle("Windy Server Hop", false)
+    toggle("Windy Bee Detector", false, function(enabled) V5SetFlag("Windy", enabled) end)
+    toggle("Windy Server Hop", false, function(enabled)
+        SetStatus(enabled and "Windy hop preference saved | automatic hopping requires confirmed detection/teleport rules" or "Windy server hop disabled")
+    end)
     section("MONDO CHICK")
-    toggle("Mondo Detector", false)
-    toggle("Mondo Notification", true)
+    toggle("Mondo Detector", false, function(enabled) V5SetFlag("Mondo", enabled) end)
+    toggle("Mondo Notification", true, function(enabled) V5Flags.MondoNotifications = enabled end)
 end
 
 pages["Boss Hunter"] = function()
     section("BOSS HUNTER")
-    toggle("King Beetle", false)
-    toggle("Tunnel Bear", false)
-    toggle("Coconut Crab", false)
-    toggle("Boss Notifications", true)
+    toggle("King Beetle", false, function(enabled) V5SetFlag("KingBeetle", enabled) end)
+    toggle("Tunnel Bear", false, function(enabled) V5SetFlag("TunnelBear", enabled) end)
+    toggle("Coconut Crab", false, function(enabled) V5SetFlag("CoconutCrab", enabled) end)
+    toggle("Boss Notifications", true, function(enabled) V5Flags.BossNotifications = enabled end)
 end
 
 --==================================================
@@ -1511,11 +1685,40 @@ end
 
 pages["Anti-Lag"] = function()
     section("PERFORMANCE")
-    toggle("Anti-Lag", false)
-    toggle("Reduce Graphics", false)
-    toggle("Reduce Effects", false)
-    toggle("Fast Tween", false)
-    input("Tween Speed", tostring(Config.Speed or 60))
+    toggle("Anti-Lag", false, V5SetAntiLag)
+    toggle("Reduce Graphics", false, function(enabled)
+        V5VisualFlags.Graphics = enabled == true
+        V5ApplyVisualFlags()
+    end)
+    toggle("Reduce Effects", false, function(enabled)
+        V5VisualFlags.Effects = enabled == true
+        V5ApplyVisualFlags()
+    end)
+    toggle("Fast Tween", true, function(enabled)
+        Config.Speed = enabled and 120 or 60
+        QueueUserConfigSave()
+        SetStatus("Sprout travel speed set to " .. tostring(Config.Speed))
+    end)
+    input("Tween Speed", tostring(Config.Speed or 120), function(value)
+        local speed = tonumber(value)
+        if not speed or speed < 10 or speed > 250 then
+            SetStatus("Tween Speed must be between 10 and 250")
+            return
+        end
+        Config.Speed = speed
+        QueueUserConfigSave()
+        SetStatus("Tween Speed set to " .. tostring(speed))
+    end)
+    action("RESTORE ORIGINAL VISUALS", function()
+        V5VisualFlags.AntiLag = false
+        V5VisualFlags.Graphics = false
+        V5VisualFlags.Effects = false
+        V5RestoreVisuals()
+        SetHubToggle("Anti-Lag", false, true)
+        SetHubToggle("Reduce Graphics", false, true)
+        SetHubToggle("Reduce Effects", false, true)
+        SetStatus("Original captured visuals restored")
+    end)
 end
 
 pages["Statistics"] = function()
@@ -4133,4 +4336,4 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V4.9] BSS HUB GUI + Sprout Hunter + Webhook Statistics loaded")
+print("[MCK V5.0] BSS HUB + Sprout Hunter + World Detectors + Restore-Safe Anti-Lag + Webhook Statistics loaded")
