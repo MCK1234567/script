@@ -1,5 +1,5 @@
 --==================================================
--- MCK BSS HUB V5.0 - WORLD DETECTORS + WEBHOOK
+-- MCK BSS HUB V5.1 - FILTERED HOPPER + WORLD DETECTORS + WEBHOOK
 -- Based on the user's GitHub test script
 -- Features:
 --   * GUI Start / Stop
@@ -54,6 +54,19 @@ end
 local PlaceId = game.PlaceId
 local CurrentJobId = game.JobId
 
+-- Field list is taken from the 17 official flower fields in bss_game_reference(1).md.
+local SproutFieldNames = {
+    "Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field",
+    "Clover Field", "Bamboo Field", "Spider Field", "Strawberry Field",
+    "Pineapple Patch", "Stump Field", "Cactus Field", "Pumpkin Patch",
+    "Pine Tree Forest", "Rose Field", "Mountain Top Field", "Coconut Field",
+    "Pepper Patch",
+}
+local DefaultAllowedSproutFields = {}
+for _, fieldName in ipairs(SproutFieldNames) do
+    DefaultAllowedSproutFields[fieldName] = true
+end
+
 --==================================================
 -- CONFIG
 --==================================================
@@ -106,6 +119,7 @@ local Config = {
         ["Festive Sprout"] = true,
         ["Debug Sprout"] = true,
     },
+    AllowedSproutFields = table.clone(DefaultAllowedSproutFields),
     -- Color-based fallback detection for generic Sprout instances.
     -- ColorTolerance is normalized RGB distance (0 = exact, 1 = very different).
     SproutColorDetection = true,
@@ -203,8 +217,9 @@ local function SaveUserConfig()
     end
 
     local payload = {
-        Version = "5.0",
+        Version = "5.1",
         AllowedSproutTypes = {},
+        AllowedSproutFields = {},
         AutoServerHop = Config.AutoServerHop ~= false,
         Speed = tonumber(Config.Speed) or 120,
         FieldWalkSpeed = tonumber(Config.FieldWalkSpeed) or 60,
@@ -221,6 +236,11 @@ local function SaveUserConfig()
     for name, enabled in pairs(Config.AllowedSproutTypes or {}) do
         if type(name) == "string" then
             payload.AllowedSproutTypes[name] = enabled == true
+        end
+    end
+    for name, enabled in pairs(Config.AllowedSproutFields or {}) do
+        if type(name) == "string" then
+            payload.AllowedSproutFields[name] = enabled == true
         end
     end
     for name, value in pairs(HubConfig) do
@@ -271,6 +291,13 @@ local function LoadUserConfig()
         for name, enabled in pairs(saved.AllowedSproutTypes) do
             if Config.AllowedSproutTypes[name] ~= nil and type(enabled) == "boolean" then
                 Config.AllowedSproutTypes[name] = enabled
+            end
+        end
+    end
+    if type(saved.AllowedSproutFields) == "table" then
+        for name, enabled in pairs(saved.AllowedSproutFields) do
+            if Config.AllowedSproutFields[name] ~= nil and type(enabled) == "boolean" then
+                Config.AllowedSproutFields[name] = enabled
             end
         end
     end
@@ -738,7 +765,7 @@ local function ExtendPostSproutSweepDeadline()
 end
 
 --==================================================
--- BSS HUB V1.0 GUI FRAMEWORK (integrated with MCK V5.0)
+-- MCK GUI FRAMEWORK (integrated with MCK V5.1)
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
 for _, oldName in ipairs({"MCK", "BSS_HUB", "Cx mck tìm sprout", "BSS_SproutHunter"}) do
@@ -758,7 +785,7 @@ local function create(className, props, parent)
 end
 
 local Gui = create("ScreenGui", {
-    Name = "BSS_HUB",
+    Name = "MCK",
     ResetOnSpawn = false,
     DisplayOrder = 50,
     IgnoreGuiInset = false,
@@ -788,7 +815,7 @@ create("TextLabel", {
     Size = UDim2.new(1, -170, 1, 0),
     Position = UDim2.fromOffset(16, 0),
     BackgroundTransparency = 1,
-    Text = "BSS HUB  |  MCK V5.0",
+    Text = "MCK  |  BSS V5.1",
     TextColor3 = Color3.fromRGB(80, 225, 235),
     TextSize = 19,
     Font = Enum.Font.GothamBold,
@@ -1067,8 +1094,101 @@ local V5Flags = {
     BossNotifications = true, WindyNotifications = true, MondoNotifications = true,
 }
 local V5Seen = setmetatable({}, {__mode = "k"})
+local V5Killed = setmetatable({}, {__mode = "k"})
 local V5LastNotice = {}
 local V5MonitorRunning = false
+local ViciousSearchStartedAt = os.clock()
+local ViciousLastHopAt = -math.huge
+local WindySearchStartedAt = os.clock()
+local WindyLastHopAt = -math.huge
+local ServerHop -- assigned by the server-hop module later in this file
+
+local function V5GetViciousHiveInfo()
+    local function traitIsGifted(traits)
+        if type(traits) ~= "table" then return false end
+        if traits.Gifted == true or traits[1] == "Gifted" then return true end
+        for _, value in pairs(traits) do
+            if tostring(value):lower() == "gifted" then return true end
+            if type(value) == "table" and tostring(value.Type or value.Name or ""):lower() == "gifted" then
+                return true
+            end
+        end
+        return false
+    end
+
+    local found = nil
+    local rs = game:GetService("ReplicatedStorage")
+    local cacheModule = rs:FindFirstChild("ClientStatCache")
+    if cacheModule and cacheModule:IsA("ModuleScript") then
+        local ok, cacheApi = pcall(require, cacheModule)
+        if ok and type(cacheApi) == "table" and type(cacheApi.Get) == "function" then
+            local got, cache = pcall(cacheApi.Get)
+            if got and type(cache) == "table" and type(cache.Honeycomb) == "table" then
+                for _, column in pairs(cache.Honeycomb) do
+                    if type(column) == "table" then
+                        for _, cell in pairs(column) do
+                            if type(cell) == "table" and tostring(cell.Type or ""):lower():find("vicious", 1, true) then
+                                local level = tonumber(cell.Lvl or cell.Level) or 1
+                                found = {Level = level, Gifted = traitIsGifted(cell.Traits)}
+                                break
+                            end
+                        end
+                    end
+                    if found then break end
+                end
+            end
+        end
+    end
+
+    if not found then
+        local hiveValue = Player:FindFirstChild("Honeycomb")
+        local hive = hiveValue and hiveValue.Value
+        if not hive then
+            local hives = Workspace:FindFirstChild("Honeycombs")
+            if hives then
+                for _, candidate in ipairs(hives:GetChildren()) do
+                    local owner = candidate:FindFirstChild("Owner")
+                    if owner and owner.Value == Player then hive = candidate break end
+                end
+            end
+        end
+        local cells = hive and hive:FindFirstChild("Cells")
+        if cells then
+            for _, cell in ipairs(cells:GetChildren()) do
+                local cellType = cell:FindFirstChild("CellType")
+                if cellType and tostring(cellType.Value):lower():find("vicious", 1, true) then
+                    local level = 1
+                    local levelPart = cell:FindFirstChild("LevelPart", true)
+                    local label = levelPart and levelPart:FindFirstChildWhichIsA("TextLabel", true)
+                    if label then level = tonumber(label.Text:match("%d+")) or 1 end
+                    local gifted = cell:FindFirstChild("GiftedCell", true)
+                    local isGifted = false
+                    if gifted then
+                        pcall(function()
+                            isGifted = gifted.Visible == true or gifted.Enabled == true
+                        end)
+                    end
+                    found = {Level = level, Gifted = isGifted}
+                    break
+                end
+            end
+        end
+    end
+    return found
+end
+
+local function V5ViciousFilterPasses()
+    local info = V5GetViciousHiveInfo()
+    if not info then return false, "Hive has no Vicious Bee" end
+    local minimum = tonumber(HubConfig["Minimum Bee Level"]) or 1
+    if info.Level < minimum then
+        return false, string.format("Vicious Bee Lv %d below filter Lv %d", info.Level, minimum)
+    end
+    if HubConfig["Require Gifted"] ~= false and not info.Gifted then
+        return false, "Vicious Bee is not Gifted"
+    end
+    return true, string.format("Vicious Bee filter passed | Lv %d%s", info.Level, info.Gifted and " Gifted" or "")
+end
 
 local function V5Notify(title, message)
     pcall(function()
@@ -1112,17 +1232,74 @@ local function V5StartMonitor()
     task.spawn(function()
         while V5MonitorRunning do
             local allObjects = Workspace:GetDescendants()
+
             if V5Flags.Vicious then
-                local thorn = V5FindEntityFromList(allObjects, {"waitingthorn", "viciousbee"})
-                V5ReportOnce("Vicious", thorn, "MCK | Vicious Bee", "Phát hiện dấu hiệu Vicious Bee", true)
+                local qualified, filterMessage = V5ViciousFilterPasses()
+                if qualified then
+                    local monsters = Workspace:FindFirstChild("Monsters")
+                    local thornFolder = Workspace:FindFirstChild("Particles")
+                    thornFolder = thornFolder and thornFolder:FindFirstChild("WTs")
+                    local vicious = monsters and V5FindEntityFromList(monsters:GetChildren(), {"giftedvicious", "vicious"})
+                    local thorn = thornFolder and V5FindEntityFromList(thornFolder:GetChildren(), {"waitingthorn"})
+                    local target = vicious or thorn
+                    if target then
+                        ViciousSearchStartedAt = os.clock()
+                        V5ReportOnce("Vicious", target, "MCK | Vicious Bee", "Phát hiện dấu hiệu Vicious Bee", true)
+                        local humanoid = vicious and vicious:FindFirstChildOfClass("Humanoid")
+                        if humanoid and humanoid.Health <= 0 and not V5Killed[vicious] then
+                            V5Killed[vicious] = true
+                            local gifted = V5Normalize(vicious.Name):find("gifted", 1, true) ~= nil
+                            local level = tonumber(vicious.Name:match("[Ll]vl%s*(%d+)"))
+                            MCKWebhook.RecordVicious(gifted, level)
+                        end
+                    else
+                        local hopDelay = math.clamp(tonumber(HubConfig["Vicious Hop Delay (seconds)"]) or 180, 30, 1800)
+                        if HubConfig["Vicious Server Hop"] == true
+                            and os.clock() - ViciousSearchStartedAt >= hopDelay
+                            and os.clock() - ViciousLastHopAt >= 30
+                            and type(ServerHop) == "function" then
+                            ViciousLastHopAt = os.clock()
+                            ViciousSearchStartedAt = os.clock()
+                            SetStatus("Vicious not found after " .. tostring(hopDelay) .. "s | hopping")
+                            task.spawn(function() pcall(ServerHop) end)
+                        end
+                    end
+                else
+                    ViciousSearchStartedAt = os.clock()
+                    SetStatus(filterMessage)
+                end
             end
+
             if V5Flags.Windy then
                 local windy = V5FindEntityFromList(allObjects, {"windybee"})
-                V5ReportOnce("Windy", windy, "MCK | Windy Bee", "Phát hiện Windy Bee", V5Flags.WindyNotifications)
+                if windy then
+                    WindySearchStartedAt = os.clock()
+                    V5ReportOnce("Windy", windy, "MCK | Windy Bee", "Phát hiện Windy Bee", V5Flags.WindyNotifications)
+                    local hum = windy:FindFirstChildOfClass("Humanoid")
+                    if hum and hum.Health <= 0 and not V5Killed[windy] then
+                        V5Killed[windy] = true
+                        MCKWebhook.RecordBoss("Windy Bee")
+                    end
+                elseif HubConfig["Windy Server Hop"] == true then
+                    local delaySeconds = math.clamp(tonumber(HubConfig["Windy Hop Delay (seconds)"]) or 180, 30, 1800)
+                    if os.clock() - WindySearchStartedAt >= delaySeconds
+                        and os.clock() - WindyLastHopAt >= 30
+                        and type(ServerHop) == "function" then
+                        WindyLastHopAt = os.clock()
+                        WindySearchStartedAt = os.clock()
+                        SetStatus("Windy Bee not found after " .. tostring(delaySeconds) .. "s | hopping")
+                        task.spawn(function() pcall(ServerHop) end)
+                    end
+                end
             end
             if V5Flags.Mondo then
                 local mondo = V5FindEntityFromList(allObjects, {"mondochick"})
                 V5ReportOnce("Mondo", mondo, "MCK | Mondo Chick", "Phát hiện Mondo Chick", V5Flags.MondoNotifications)
+                local hum = mondo and mondo:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health <= 0 and not V5Killed[mondo] then
+                    V5Killed[mondo] = true
+                    MCKWebhook.RecordBoss("Mondo Chick")
+                end
             end
             local bossChecks = {
                 {"KingBeetle", {"kingbeetle"}, "King Beetle"},
@@ -1131,8 +1308,14 @@ local function V5StartMonitor()
             }
             for _, spec in ipairs(bossChecks) do
                 if V5Flags[spec[1]] then
-                    local entity = V5FindEntityFromList(allObjects, spec[2])
+                    local monsters = Workspace:FindFirstChild("Monsters")
+                    local entity = monsters and V5FindEntityFromList(monsters:GetChildren(), spec[2])
                     V5ReportOnce(spec[1], entity, "MCK | Boss Hunter", "Phát hiện " .. spec[3], V5Flags.BossNotifications)
+                    local hum = entity and entity:FindFirstChildOfClass("Humanoid")
+                    if hum and hum.Health <= 0 and not V5Killed[entity] then
+                        V5Killed[entity] = true
+                        MCKWebhook.RecordBoss(spec[3])
+                    end
                 end
             end
             task.wait(2)
@@ -1164,18 +1347,42 @@ pages["Vicious Bee"] = function()
     section("VICIOUS BEE HOPPER")
     toggle("Vicious Hopper", false, function(enabled) V5SetFlag("Vicious", enabled) end)
     toggle("Require Gifted", true)
-    input("Minimum Bee Level", "15", function(value)
+    input("Minimum Bee Level", tostring(HubConfig["Minimum Bee Level"] or "15"), function(value)
         local level = tonumber(value)
-        if not level or level < 1 or level > 25 then SetStatus("Minimum Bee Level must be 1-25") end
+        if not level or level < 1 or level > 25 then
+            SetStatus("Minimum Bee Level must be 1-25")
+        else
+            HubConfig["Minimum Bee Level"] = tostring(math.floor(level))
+            QueueUserConfigSave()
+        end
+    end)
+    toggle("Vicious Server Hop", false, function(enabled)
+        ViciousSearchStartedAt = os.clock()
+        SetStatus(enabled and "Vicious auto-hop enabled" or "Vicious auto-hop disabled")
+    end)
+    input("Vicious Hop Delay (seconds)", tostring(HubConfig["Vicious Hop Delay (seconds)"] or "180"), function(value)
+        local delaySeconds = tonumber(value)
+        if not delaySeconds or delaySeconds < 30 or delaySeconds > 1800 then
+            SetStatus("Vicious Hop Delay must be 30-1800 seconds")
+        else
+            HubConfig["Vicious Hop Delay (seconds)"] = tostring(math.floor(delaySeconds))
+            QueueUserConfigSave()
+        end
     end)
     toggle("Alt Account Sync", false, function(enabled)
-        SetStatus(enabled and "Alt Sync selected | shared cross-client transport is not configured" or "Alt Sync disabled")
+        SetStatus(enabled and "Alt Sync UI enabled; cross-client transport is not present in the reference" or "Alt Sync disabled")
     end)
     input("Account Group", "Main")
-    action("START VICIOUS DETECTOR", function()
+    action("CHECK VICIOUS FILTER", function()
+        local pass, message = V5ViciousFilterPasses()
+        SetStatus(message)
+        V5Notify("MCK | Vicious Filter", message)
+    end)
+    action("START VICIOUS HOPPER", function()
         V5SetFlag("Vicious", true)
         SetHubToggle("Vicious Hopper", true, true)
-        SetStatus("Vicious detector running | combat/hop automation not configured")
+        ViciousSearchStartedAt = os.clock()
+        SetStatus("Vicious monitor running with Gifted/Level filter")
     end)
 end
 
@@ -1291,6 +1498,85 @@ pages["Sprout Hop"] = function()
         QueueUserConfigSave()
     end)
 
+    section("ALLOWED FIELDS - MULTI SELECT")
+    local fieldBulk = create("Frame", {
+        Name = "SproutFieldBulkActions",
+        Size = UDim2.new(1, -4, 0, 32),
+        BackgroundTransparency = 1,
+    }, content)
+    local fieldSelectAll = create("TextButton", {
+        Size = UDim2.new(0.5, -3, 1, 0),
+        BackgroundColor3 = Color3.fromRGB(25, 125, 145),
+        Text = "SELECT ALL FIELDS", TextColor3 = Color3.new(1,1,1),
+        TextSize = 11, Font = Enum.Font.GothamBold,
+    }, fieldBulk)
+    local fieldClearAll = create("TextButton", {
+        Size = UDim2.new(0.5, -3, 1, 0), Position = UDim2.new(0.5, 3, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(145, 55, 65),
+        Text = "CLEAR ALL", TextColor3 = Color3.new(1,1,1),
+        TextSize = 11, Font = Enum.Font.GothamBold,
+    }, fieldBulk)
+    create("UICorner", {CornerRadius = UDim.new(0, 6)}, fieldSelectAll)
+    create("UICorner", {CornerRadius = UDim.new(0, 6)}, fieldClearAll)
+
+    local sproutFieldList = create("ScrollingFrame", {
+        Name = "SproutFieldChoices",
+        Size = UDim2.new(1, -4, 0, 150),
+        BackgroundColor3 = Color3.fromRGB(30, 42, 62),
+        BorderSizePixel = 0, ScrollBarThickness = 4,
+        CanvasSize = UDim2.new(0,0,0,0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    }, content)
+    create("UICorner", {CornerRadius = UDim.new(0, 7)}, sproutFieldList)
+    create("UIPadding", {
+        PaddingTop = UDim.new(0,4), PaddingBottom = UDim.new(0,4),
+        PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4),
+    }, sproutFieldList)
+    create("UIListLayout", {
+        Padding = UDim.new(0,3), SortOrder = Enum.SortOrder.LayoutOrder,
+    }, sproutFieldList)
+
+    local sproutFieldButtons = {}
+    local function refreshSproutFieldButtons()
+        for fieldName, button in pairs(sproutFieldButtons) do
+            local enabled = Config.AllowedSproutFields[fieldName] == true
+            button.Text = (enabled and "[ON]  " or "[OFF]  ") .. fieldName
+            button.BackgroundColor3 = enabled
+                and Color3.fromRGB(31, 105, 91)
+                or Color3.fromRGB(36, 48, 68)
+        end
+    end
+    for index, fieldName in ipairs(SproutFieldNames) do
+        local button = create("TextButton", {
+            Name = "SproutField_" .. tostring(index), LayoutOrder = index,
+            Size = UDim2.new(1, -2, 0, 27),
+            BackgroundColor3 = Color3.fromRGB(36, 48, 68),
+            TextColor3 = Color3.new(1,1,1), TextSize = 11,
+            Font = Enum.Font.GothamMedium,
+        }, sproutFieldList)
+        create("UICorner", {CornerRadius = UDim.new(0,5)}, button)
+        sproutFieldButtons[fieldName] = button
+        button.MouseButton1Click:Connect(function()
+            Config.AllowedSproutFields[fieldName] = not Config.AllowedSproutFields[fieldName]
+            refreshSproutFieldButtons()
+            QueueUserConfigSave()
+            SetStatus(fieldName .. (Config.AllowedSproutFields[fieldName] and " enabled" or " disabled"))
+        end)
+    end
+    fieldSelectAll.MouseButton1Click:Connect(function()
+        for _, fieldName in ipairs(SproutFieldNames) do Config.AllowedSproutFields[fieldName] = true end
+        refreshSproutFieldButtons()
+        QueueUserConfigSave()
+        SetStatus("All Sprout fields enabled")
+    end)
+    fieldClearAll.MouseButton1Click:Connect(function()
+        for _, fieldName in ipairs(SproutFieldNames) do Config.AllowedSproutFields[fieldName] = false end
+        refreshSproutFieldButtons()
+        QueueUserConfigSave()
+        SetStatus("All Sprout fields disabled")
+    end)
+    refreshSproutFieldButtons()
+
     action("Start Sprout Search", function()
         if SetAutomationEnabled then
             SetAutomationEnabled(true)
@@ -1302,7 +1588,17 @@ pages["Windy & Mondo"] = function()
     section("WINDY BEE")
     toggle("Windy Bee Detector", false, function(enabled) V5SetFlag("Windy", enabled) end)
     toggle("Windy Server Hop", false, function(enabled)
-        SetStatus(enabled and "Windy hop preference saved | automatic hopping requires confirmed detection/teleport rules" or "Windy server hop disabled")
+        WindySearchStartedAt = os.clock()
+        SetStatus(enabled and "Windy auto-hop enabled" or "Windy server hop disabled")
+    end)
+    input("Windy Hop Delay (seconds)", tostring(HubConfig["Windy Hop Delay (seconds)"] or "180"), function(value)
+        local delaySeconds = tonumber(value)
+        if not delaySeconds or delaySeconds < 30 or delaySeconds > 1800 then
+            SetStatus("Windy Hop Delay must be 30-1800 seconds")
+        else
+            HubConfig["Windy Hop Delay (seconds)"] = tostring(math.floor(delaySeconds))
+            QueueUserConfigSave()
+        end
     end)
     section("MONDO CHICK")
     toggle("Mondo Detector", false, function(enabled) V5SetFlag("Mondo", enabled) end)
@@ -1331,8 +1627,8 @@ local AutoPlanterFields = {
     "Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field",
     "Clover Field", "Strawberry Field", "Spider Field", "Bamboo Field",
     "Pineapple Patch", "Stump Field", "Cactus Field", "Pumpkin Patch",
-    "Pine Tree Forest", "Rose Field", "Mountain Top Field", "Ant Field",
-    "Pepper Patch", "Coconut Field", "Hub Field",
+    "Pine Tree Forest", "Rose Field", "Mountain Top Field",
+    "Pepper Patch", "Coconut Field",
 }
 
 local AUTO_PLANTER_TWEEN_SPEED = 120 -- fixed; no user speed input
@@ -1412,6 +1708,30 @@ local function RequestAutoPlanterUse(planterName)
     remote:FireServer({Name = planterName})
 end
 
+local function IsAutoPlanterFieldOccupied(fieldName)
+    local zones = Workspace:FindFirstChild("FlowerZones")
+    local field = zones and zones:FindFirstChild(fieldName)
+    local plantersFolder = Workspace:FindFirstChild("Planters")
+    if not field or not plantersFolder then return false end
+    for _, planter in ipairs(plantersFolder:GetChildren()) do
+        local position = nil
+        if planter:IsA("BasePart") then
+            position = planter.Position
+        elseif planter:IsA("Model") then
+            local ok, pivot = pcall(function() return planter:GetPivot() end)
+            if ok then position = pivot.Position end
+        end
+        if position then
+            local localPos = field.CFrame:PointToObjectSpace(position)
+            if math.abs(localPos.X) <= field.Size.X / 2
+                and math.abs(localPos.Z) <= field.Size.Z / 2 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function StopAutoPlanters(reason)
     AutoPlanterRunning = false
     if AutoPlanterTween then
@@ -1447,10 +1767,16 @@ local function StartAutoPlanters()
     task.spawn(function()
         -- Pair selected Planters and Fields in list order: one placement request
         -- per field. The game/server remains authoritative about placement limits.
-        local count = math.min(#planters, #fields)
-        for index = 1, count do
-            if not AutoPlanterRunning then break end
-            local planterName, fieldName = planters[index], fields[index]
+        local count = math.min(#planters, #fields, 3)
+        local placed = 0
+        for index = 1, #fields do
+            if not AutoPlanterRunning or placed >= count then break end
+            local planterName, fieldName = planters[placed + 1], fields[index]
+            if IsAutoPlanterFieldOccupied(fieldName) then
+                SetStatus("Skipping occupied field: " .. fieldName)
+                task.wait(0.2)
+                continue
+            end
             AutoPlanterBusy = true
             SetStatus("Tweening to " .. fieldName .. " | " .. planterName)
 
@@ -1473,14 +1799,15 @@ local function StartAutoPlanters()
                 break
             end
             SetStatus("Placement request sent: " .. planterName .. " -> " .. fieldName)
+            placed = placed + 1
             AutoPlanterBusy = false
-            if index < count then task.wait(1) end
+            if placed < count then task.wait(1) end
         end
 
         AutoPlanterBusy = false
         if AutoPlanterRunning then
             AutoPlanterRunning = false
-            SetStatus("Auto Planters finished | " .. tostring(count) .. " request(s) sent")
+            SetStatus("Auto Planters finished | " .. tostring(placed) .. " request(s) sent")
         else
             SetStatus("Auto Planters stopped")
         end
@@ -1739,6 +2066,7 @@ close.MouseButton1Click:Connect(function()
         pcall(function() AutoPlanterTween:Cancel() end)
         AutoPlanterTween = nil
     end
+    V5MonitorRunning = false
     AutoPlanterBusy = false
     AutoPlanterRunning = false
     if SetAutomationEnabled then
@@ -2235,6 +2563,24 @@ local function GetSproutType(object)
     return detected
 end
 
+local function IsSproutFieldAllowedAt(position)
+    local zones = Workspace:FindFirstChild("FlowerZones")
+    if not zones then return false end
+    for fieldName, enabled in pairs(Config.AllowedSproutFields or {}) do
+        if enabled then
+            local field = zones:FindFirstChild(fieldName)
+            if field and field:IsA("BasePart") then
+                local localPos = field.CFrame:PointToObjectSpace(position)
+                if math.abs(localPos.X) <= field.Size.X / 2
+                    and math.abs(localPos.Z) <= field.Size.Z / 2 then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function FindSprout()
     local now = os.clock()
     local scanInterval = math.max(0.1, tonumber(Config.SproutScanInterval) or 0.35)
@@ -2243,8 +2589,11 @@ local function FindSprout()
     if (now - LastSproutScanAt) < scanInterval then
         if IsValidTarget(CachedSprout) then
             local liveCFrame = GetObjectCFrame(CachedSprout)
-            if liveCFrame then
+            if liveCFrame and IsSproutFieldAllowedAt(liveCFrame.Position) then
                 return CachedSprout, liveCFrame, CachedSproutType
+            else
+                CachedSprout = nil
+                CachedSproutType = nil
             end
         elseif CachedSprout == nil then
             return nil, nil, nil
@@ -2270,7 +2619,7 @@ local function FindSprout()
         local sproutType = GetSproutType(object)
         if sproutType and Config.AllowedSproutTypes[sproutType] then
             local targetCFrame = GetObjectCFrame(object)
-            if targetCFrame then
+            if targetCFrame and IsSproutFieldAllowedAt(targetCFrame.Position) then
                 local distance = root
                     and (root.Position - targetCFrame.Position).Magnitude
                     or 0
@@ -3879,8 +4228,9 @@ local function FindPublicServer()
     return bestServer
 end
 
-local function ServerHop()
-    if not Config.Enabled or Config.AutoServerHop == false or IsTeleporting or IsServerHopSearching then
+ServerHop = function()
+    if (not Config.Enabled and not V5Flags.Vicious and not V5Flags.Windy)
+        or Config.AutoServerHop == false or IsTeleporting or IsServerHopSearching then
         return
     end
 
@@ -4242,4 +4592,4 @@ task.spawn(function()
     end
 end)
 
-print("[MCK V5.0] BSS HUB + Sprout Hunter + World Detectors + Webhook Statistics loaded")
+print("[MCK V5.1] MCK HUB + Filtered Sprout/Vicious + World Detectors + Auto Planters + Webhook loaded")
