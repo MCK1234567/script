@@ -1,33 +1,6 @@
 --==================================================
--- MCK BSS HUB V5.0 - WORLD DETECTORS + RESTORE-SAFE PERFORMANCE + WEBHOOK
--- Based on the user's GitHub test script
--- Features:
---   * GUI Start / Stop
---   * Minimize / Restore
---   * Drag the left 1/4 of the mini GUI (mouse + touch)
---   * Detect 10 allow-listed Sprout variants by text metadata or user-provided colors
---   * Ignore all other Sprout variants and server-hop when none are found
---   * Check up to 6 empty hives and claim one
---   * Tween to Hive SpawnPos, then to Sprout
---   * Collect nearby Workspace.Collectibles (best effort)
---   * Noclip only during travel tweens, restoring collisions afterward
---   * After reaching the target field, stop tweening and walk at speed 50
---   * Detect the Sprout's FlowerZones field and move to its center
---   * Request one Sprinkler Builder per field
---   * Automatic 100 ms click injection via VirtualInputManager; no cursor movement; skips while left mouse is held
---   * Search public servers and attempt to hop when no Sprout is found
---   * Separate horizontal TokenRadius and vertical TokenVerticalRadius filters
---   * Exclude Honey tokens by label, texture, and gold color #DFBB1B
---   * Collect every collectible whose detected color matches aqua #6EF4F0 or an Ability Token RGB (subject to Honey-token exclusion)
---   * Performance optimization: weak-key metadata caches, throttled scans,
---     cached FlowerZones parts, and event-driven noclip / WalkSpeed handling
---   * Automatically reset the character when CoreStats.Pollen reaches Capacity
---   * Prioritize selected rare items, but walk to every token at TokenWalkSpeed (no token tweens)
---   * Keep collecting drops after a Sprout disappears; refresh sweep timeout as tokens are handled
---   * Stay at the current field position between token scans instead of walking back to the Sprout
---   * Invalidate token target cache after every collection attempt so the next token is selected
+-- MCK BSS HUB V5.0
 --==================================================
-
 -- Services
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -39,17 +12,6 @@ local UserInputService = game:GetService("UserInputService")
 -- Wait for the client LocalPlayer before any code accesses Character / PlayerGui.
 -- This avoids indexing nil when the executor starts the file very early.
 local Player = Players.LocalPlayer
-if not Player then
-    local deadline = os.clock() + 15
-    repeat
-        task.wait(0.1)
-        Player = Players.LocalPlayer
-    until Player or os.clock() >= deadline
-end
-if not Player then
-    error("[MCK] LocalPlayer is nil. Run this file from a Roblox client, not a server context.")
-end
-
 local PlaceId = game.PlaceId
 local CurrentJobId = game.JobId
 
@@ -58,25 +20,25 @@ local CurrentJobId = game.JobId
 --==================================================
 local Config = {
     Enabled = false,
-    AutoStart = true, -- automatically start when the script finishes loading
+    AutoStart = true,    -- automatically start when the script finishes loading
 
-    Speed = 120, -- V4.9: travel speed while tweening to a hive / field
+    Speed = 120,         -- V4.9: travel speed while tweening to a hive / field
     FieldWalkSpeed = 60, -- V4.9: idle / normal walking speed while staying in the field
     TokenWalkSpeed = 60, -- walk speed while approaching every collectible; token pickup never uses TweenService
     WalkToTimeout = 7,
     SproutHeight = 5,
     ArrivalDistance = 8,
-    TokenRadius = 85, -- maximum horizontal X/Z distance from the Sprout
-    TokenVerticalRadius = 5, -- maximum absolute Y difference from the Sprout; higher/lower tokens are rejected
-    TokenFieldPadding = 0, -- strict field footprint; 0 means no expansion beyond the field edge
+    TokenRadius = 85,          -- maximum horizontal X/Z distance from the Sprout
+    TokenVerticalRadius = 5,   -- maximum absolute Y difference from the Sprout; higher/lower tokens are rejected
+    TokenFieldPadding = 0,     -- strict field footprint; 0 means no expansion beyond the field edge
     ExcludeHoneyTokens = true, -- skip Honey / Honey Token collectibles, including labeled descendants
     -- Color-based collectible recognition.
     -- EVERY collectible matching aqua #6EF4F0 is eligible, independent of
     -- Instance name / item label (including Treat if it has this exact tint).
     -- Honey tokens remain excluded by label, texture, or gold color #DFBB1B.
     SproutDropTokenColor = Color3.fromRGB(110, 244, 240), -- #6EF4F0; direct C.Color is checked first
-    HoneyTokenColor = Color3.fromRGB(223, 187, 27), -- #DFBB1B
-    CollectibleColorTolerance = 0.10, -- normalized RGB distance; lower is stricter
+    HoneyTokenColor = Color3.fromRGB(223, 187, 27),       -- #DFBB1B
+    CollectibleColorTolerance = 0.10,                     -- normalized RGB distance; lower is stricter
     CollectAllAquaColorTokens = true,
     PrioritizeSproutDropColor = true,
     SproutDropPriorityName = "Aqua Color Token", -- fallback label so all aqua tokens receive priority tween
@@ -115,9 +77,9 @@ local Config = {
     StickerRainbowSampleInterval = 0.2,
 
     AutoRespawnWhenBagFull = true, -- reset the character when the pollen bag reaches capacity
-    BagFullThreshold = 1.0, -- 1.0 = 100% full
-    BagFullRearmPercent = 0.90, -- allow another reset only after pollen falls below 90%
-    BagFullRespawnTimeout = 15, -- seconds to wait for the new character after reset
+    BagFullThreshold = 1.0,        -- 1.0 = 100% full
+    BagFullRearmPercent = 0.90,    -- allow another reset only after pollen falls below 90%
+    BagFullRespawnTimeout = 15,    -- seconds to wait for the new character after reset
 
     -- Listed items are selected before ordinary collectibles.
     -- Matching uses the collectible Instance name, an ItemName/Name attribute,
@@ -155,17 +117,17 @@ local Config = {
         ["Turpentine"] = true,
     },
 
-    SearchInterval = 0.1, -- lightweight control-loop tick; expensive scans are throttled below
-    SproutScanInterval = 0.35, -- full Sprout discovery at most ~3 times/second
-    TokenScanInterval = 0.08, -- V4.9: refresh token targets up to 12.5 times/second
-    TokenWalkTimeout = 3.5, -- avoid long pauses on unreachable drops
-    TokenPickupConfirmSeconds = 0.25, -- short confirmation window after walking over a token
+    SearchInterval = 0.1,                -- lightweight control-loop tick; expensive scans are throttled below
+    SproutScanInterval = 0.35,           -- full Sprout discovery at most ~3 times/second
+    TokenScanInterval = 0.08,            -- V4.9: refresh token targets up to 12.5 times/second
+    TokenWalkTimeout = 3.5,              -- avoid long pauses on unreachable drops
+    TokenPickupConfirmSeconds = 0.25,    -- short confirmation window after walking over a token
     AquaTokenEmptyConfirmSeconds = 10.0, -- V4.9: require 10 seconds with no eligible aqua tokens before hopping
-    SproutMetadataCacheTTL = 0.50, -- avoid repeated recursive metadata/color scans
-    CollectibleMetadataCacheTTL = 1.00, -- item labels/textures are cached per token
-    FieldCacheRefresh = 10, -- safety refresh; field additions/removals also invalidate immediately
+    SproutMetadataCacheTTL = 0.50,       -- avoid repeated recursive metadata/color scans
+    CollectibleMetadataCacheTTL = 1.00,  -- item labels/textures are cached per token
+    FieldCacheRefresh = 10,              -- safety refresh; field additions/removals also invalidate immediately
     HopAfter = 5,
-    PostSproutTokenSweepSeconds = 25, -- keep the old field active while its aqua drops are collected
+    PostSproutTokenSweepSeconds = 25,    -- keep the old field active while its aqua drops are collected
     HopCooldown = 5,
     MaxPages = 5,
     MaxHives = 6,
@@ -174,13 +136,13 @@ local Config = {
 
     -- Field actions
     FieldCenterHeight = 4,
-    AutoClickInterval = 0.1, -- automatic click every 100 ms while inside the active field
-    AutoClickEdgePadding = 32, -- click 32 pixels from the bottom-right screen edges
+    AutoClickInterval = 0.1,           -- automatic click every 100 ms while inside the active field
+    AutoClickEdgePadding = 32,         -- click 32 pixels from the bottom-right screen edges
     AutoClickSkipWhenMouseHeld = true, -- do not inject while the player is holding left mouse
 
     -- Discord webhook reporting (replace the placeholder with your own webhook URL).
     WebhookURL = "YOUR_DISCORD_WEBHOOK_URL",
-    WebhookAutoStart = false, -- controlled from the Statistics page
+    WebhookAutoStart = false,  -- controlled from the Statistics page
     WebhookStatsEnabled = true,
     WebhookSendInterval = 600, -- 10 minutes by default; editable in the GUI
     AutoServerHop = true,
@@ -279,7 +241,10 @@ local function LoadUserConfig()
     if tonumber(saved.TokenWalkSpeed) then Config.TokenWalkSpeed = math.clamp(tonumber(saved.TokenWalkSpeed), 1, 200) end
     if type(saved.WebhookStatsEnabled) == "boolean" then Config.WebhookStatsEnabled = saved.WebhookStatsEnabled end
     if type(saved.WebhookAutoStart) == "boolean" then Config.WebhookAutoStart = saved.WebhookAutoStart end
-    if tonumber(saved.WebhookSendInterval) then Config.WebhookSendInterval = math.clamp(tonumber(saved.WebhookSendInterval), 15, 86400) end
+    if tonumber(saved.WebhookSendInterval) then
+        Config.WebhookSendInterval = math.clamp(
+            tonumber(saved.WebhookSendInterval), 15, 86400)
+    end
     if type(saved.WebhookURL) == "string" then
         Config.WebhookURL = saved.WebhookURL ~= "" and saved.WebhookURL or "YOUR_DISCORD_WEBHOOK_URL"
     end
@@ -307,7 +272,7 @@ local LastHopTime = -math.huge
 local LastClaimAttempt = -math.huge
 local CurrentSprout = nil
 local CurrentSproutType = nil
-local RecordedSproutObjects = setmetatable({}, {__mode = "k"})
+local RecordedSproutObjects = setmetatable({}, { __mode = "k" })
 local ActiveTween = nil
 local NoclipConnection = nil
 local NoclipOriginal = {}
@@ -324,14 +289,14 @@ local AttemptedTokens = {}
 -- Failed pathing/pickup attempts are cooled down instead of permanently
 -- blacklisting a live token. This prevents one missed touch from making the
 -- scanner report "No eligible token" while valid tokens remain in the field.
-local TokenRetryAfter = setmetatable({}, {__mode = "k"})
-local TokenAttemptCounts = setmetatable({}, {__mode = "k"})
+local TokenRetryAfter = setmetatable({}, { __mode = "k" })
+local TokenAttemptCounts = setmetatable({}, { __mode = "k" })
 local LastTokenScanSummary = "not scanned yet"
-local VisitedServers = {[CurrentJobId] = true}
+local VisitedServers = { [CurrentJobId] = true }
 
 -- Weak-key caches: removed Sprout/token Instances do not stay in memory.
-local SproutDetectionCache = setmetatable({}, {__mode = "k"})
-local CollectibleMetadataCache = setmetatable({}, {__mode = "k"})
+local SproutDetectionCache = setmetatable({}, { __mode = "k" })
+local CollectibleMetadataCache = setmetatable({}, { __mode = "k" })
 local LastSproutScanAt = -math.huge
 local CachedSprout = nil
 local CachedSproutType = nil
@@ -509,17 +474,30 @@ local function RecordWebhookKill(category, gifted, level)
 end
 
 local SproutStatAliases = {
-    basic = "Basic", common = "Basic", commonsprout = "Basic", basicsprout = "Basic",
-    rare = "Rare", raresprout = "Rare",
-    epic = "Epic", epicsprout = "Epic",
-    legendary = "Legendary", legendarysprout = "Legendary",
-    mythic = "Mythic", mythicsprout = "Mythic",
-    supreme = "Supreme", supremesprout = "Supreme",
-    moon = "Moon", moonsprout = "Moon",
-    gummy = "Gummy", gummysprout = "Gummy",
-    sticker = "Sticker", stickersprout = "Sticker",
-    festive = "Festive", festivesprout = "Festive",
-    debug = "Debug", debugsprout = "Debug",
+    basic = "Basic",
+    common = "Basic",
+    commonsprout = "Basic",
+    basicsprout = "Basic",
+    rare = "Rare",
+    raresprout = "Rare",
+    epic = "Epic",
+    epicsprout = "Epic",
+    legendary = "Legendary",
+    legendarysprout = "Legendary",
+    mythic = "Mythic",
+    mythicsprout = "Mythic",
+    supreme = "Supreme",
+    supremesprout = "Supreme",
+    moon = "Moon",
+    moonsprout = "Moon",
+    gummy = "Gummy",
+    gummysprout = "Gummy",
+    sticker = "Sticker",
+    stickersprout = "Sticker",
+    festive = "Festive",
+    festivesprout = "Festive",
+    debug = "Debug",
+    debugsprout = "Debug",
 }
 
 local function RecordWebhookSprout(rarity)
@@ -572,7 +550,7 @@ end
 local function FormatWebhookStats(stats)
     local levels = {}
     for level, count in pairs(stats.Vicious.Levels or {}) do
-        levels[#levels + 1] = {level = tostring(level), count = tonumber(count) or 0}
+        levels[#levels + 1] = { level = tostring(level), count = tonumber(count) or 0 }
     end
     table.sort(levels, function(a, b)
         local na, nb = tonumber(a.level), tonumber(b.level)
@@ -601,12 +579,15 @@ local function FormatWebhookStats(stats)
         "",
         "**SPROUT**",
         string.format("Basic: %d | Rare: %d | Epic: %d", stats.Sprout.Basic, stats.Sprout.Rare, stats.Sprout.Epic),
-        string.format("Legendary: %d | Mythic: %d | Supreme: %d", stats.Sprout.Legendary, stats.Sprout.Mythic, stats.Sprout.Supreme),
-        string.format("Moon: %d | Gummy: %d | Sticker: %d | Festive: %d | Debug: %d", stats.Sprout.Moon, stats.Sprout.Gummy, stats.Sprout.Sticker, stats.Sprout.Festive, stats.Sprout.Debug),
+        string.format("Legendary: %d | Mythic: %d | Supreme: %d", stats.Sprout.Legendary, stats.Sprout.Mythic,
+            stats.Sprout.Supreme),
+        string.format("Moon: %d | Gummy: %d | Sticker: %d | Festive: %d | Debug: %d", stats.Sprout.Moon,
+            stats.Sprout.Gummy, stats.Sprout.Sticker, stats.Sprout.Festive, stats.Sprout.Debug),
         "",
         "**BOSS KILLS**",
         string.format("Windy Bee: %d | Mondo Chick: %d", stats.Bosses.WindyBee, stats.Bosses.MondoChick),
-        string.format("King Beetle: %d | Tunnel Bear: %d | Coconut Crab: %d", stats.Bosses.KingBeetle, stats.Bosses.TunnelBear, stats.Bosses.CoconutCrab),
+        string.format("King Beetle: %d | Tunnel Bear: %d | Coconut Crab: %d", stats.Bosses.KingBeetle,
+            stats.Bosses.TunnelBear, stats.Bosses.CoconutCrab),
     }, "\n")
 end
 
@@ -635,18 +616,19 @@ local function SendWebhookReport()
 
     local payload = {
         username = "MCK BSS Tracker",
-        embeds = {{
+        embeds = { {
             title = "MCK BSS STATISTICS",
             color = 5793266,
             fields = {
-                {name = "SESSION STATISTICS", value = FormatWebhookStats(WebhookSession), inline = false},
-                {name = "LIFETIME STATISTICS", value = FormatWebhookStats(WebhookLifetime), inline = false},
+                { name = "SESSION STATISTICS",  value = FormatWebhookStats(WebhookSession),  inline = false },
+                { name = "LIFETIME STATISTICS", value = FormatWebhookStats(WebhookLifetime), inline = false },
             },
             footer = {
-                text = "MCK BSS Webhook Hub | Session started " .. os.date("!%Y-%m-%d %H:%M UTC", WebhookSessionStartedAt),
+                text = "MCK BSS Webhook Hub | Session started " ..
+                    os.date("!%Y-%m-%d %H:%M UTC", WebhookSessionStartedAt),
             },
             timestamp = DateTime.now():ToIsoDate(),
-        }},
+        } },
     }
 
     WebhookSending = true
@@ -683,9 +665,11 @@ local MCKWebhook = {}
 function MCKWebhook.RecordVicious(gifted, level)
     return RecordWebhookKill("Vicious", gifted == true, level)
 end
+
 function MCKWebhook.RecordSprout(rarity)
     return RecordWebhookSprout(rarity)
 end
+
 function MCKWebhook.RecordBoss(bossName)
     local normalized = string.lower(tostring(bossName or "")):gsub("[%s%p_]+", "")
     local category = BossAliases[normalized]
@@ -695,12 +679,15 @@ function MCKWebhook.RecordBoss(bossName)
     end
     return RecordWebhookKill(category)
 end
+
 function MCKWebhook.SendReport()
     return SendWebhookReport()
 end
+
 function MCKWebhook.Save()
     return SaveWebhookLifetime(true)
 end
+
 function MCKWebhook.SetWebhookURL(url)
     if type(url) ~= "string" then
         return false
@@ -709,12 +696,14 @@ function MCKWebhook.SetWebhookURL(url)
     WebhookWarnedNoURL = false
     return true
 end
+
 function MCKWebhook.GetStats()
     return {
         Session = HttpService:JSONDecode(HttpService:JSONEncode(WebhookSession)),
         Lifetime = HttpService:JSONDecode(HttpService:JSONEncode(WebhookLifetime)),
     }
 end
+
 _G.MCK_BSS_TRACKER = MCKWebhook
 
 local function InvalidateTokenScanCache()
@@ -740,7 +729,7 @@ end
 -- BSS HUB V1.0 GUI FRAMEWORK (integrated with MCK V5.0)
 --==================================================
 local PlayerGui = Player:WaitForChild("PlayerGui")
-for _, oldName in ipairs({"MCK", "BSS_HUB", "Cx mck tìm sprout", "BSS_SproutHunter"}) do
+for _, oldName in ipairs({ "MCK", "BSS_HUB", "Cx mck tìm sprout", "BSS_SproutHunter" }) do
     local oldGui = PlayerGui:FindFirstChild(oldName)
     if oldGui then
         oldGui:Destroy()
@@ -771,7 +760,7 @@ local main = create("Frame", {
     BorderSizePixel = 0,
     Active = true,
 }, Gui)
-create("UICorner", {CornerRadius = UDim.new(0, 12)}, main)
+create("UICorner", { CornerRadius = UDim.new(0, 12) }, main)
 
 local top = create("Frame", {
     Name = "TopBar",
@@ -780,7 +769,7 @@ local top = create("Frame", {
     BorderSizePixel = 0,
     Active = true,
 }, main)
-create("UICorner", {CornerRadius = UDim.new(0, 12)}, top)
+create("UICorner", { CornerRadius = UDim.new(0, 12) }, top)
 
 create("TextLabel", {
     Name = "Title",
@@ -804,7 +793,7 @@ local Button = create("TextButton", {
     Font = Enum.Font.GothamBold,
     BackgroundColor3 = Color3.fromRGB(40, 160, 90),
 }, top)
-create("UICorner", {CornerRadius = UDim.new(0, 8)}, Button)
+create("UICorner", { CornerRadius = UDim.new(0, 8) }, Button)
 
 local close = create("TextButton", {
     Name = "Close",
@@ -816,7 +805,7 @@ local close = create("TextButton", {
     Font = Enum.Font.GothamBold,
     BackgroundColor3 = Color3.fromRGB(180, 55, 65),
 }, top)
-create("UICorner", {CornerRadius = UDim.new(0, 8)}, close)
+create("UICorner", { CornerRadius = UDim.new(0, 8) }, close)
 
 local Status = create("TextLabel", {
     Name = "Status",
@@ -838,7 +827,7 @@ local nav = create("Frame", {
     BackgroundColor3 = Color3.fromRGB(24, 34, 52),
     BorderSizePixel = 0,
 }, main)
-create("UICorner", {CornerRadius = UDim.new(0, 8)}, nav)
+create("UICorner", { CornerRadius = UDim.new(0, 8) }, nav)
 create("UIPadding", {
     PaddingTop = UDim.new(0, 6),
     PaddingBottom = UDim.new(0, 6),
@@ -861,7 +850,7 @@ local content = create("ScrollingFrame", {
     CanvasSize = UDim2.new(0, 0, 0, 0),
     AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, main)
-create("UICorner", {CornerRadius = UDim.new(0, 8)}, content)
+create("UICorner", { CornerRadius = UDim.new(0, 8) }, content)
 create("UIPadding", {
     PaddingTop = UDim.new(0, 8),
     PaddingBottom = UDim.new(0, 8),
@@ -921,7 +910,7 @@ local function statsLabel(name, text, height)
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top,
     }, content)
-    create("UICorner", {CornerRadius = UDim.new(0, 7)}, label)
+    create("UICorner", { CornerRadius = UDim.new(0, 7) }, label)
     create("UIPadding", {
         PaddingTop = UDim.new(0, 8),
         PaddingBottom = UDim.new(0, 8),
@@ -968,9 +957,9 @@ local function toggle(name, default, callback)
         TextSize = 12,
         Font = Enum.Font.GothamMedium,
     }, content)
-    create("UICorner", {CornerRadius = UDim.new(0, 7)}, btn)
+    create("UICorner", { CornerRadius = UDim.new(0, 7) }, btn)
 
-    HubToggleControls[name] = {button = btn, value = default == true, callback = callback}
+    HubToggleControls[name] = { button = btn, value = default == true, callback = callback }
     btn.MouseButton1Click:Connect(function()
         local control = HubToggleControls[name]
         SetHubToggle(name, not control.value, false)
@@ -995,7 +984,7 @@ local function input(name, default, callback)
         ClearTextOnFocus = false,
         TextXAlignment = Enum.TextXAlignment.Left,
     }, content)
-    create("UICorner", {CornerRadius = UDim.new(0, 7)}, box)
+    create("UICorner", { CornerRadius = UDim.new(0, 7) }, box)
     box.FocusLost:Connect(function()
         local value = box.Text
         HubConfig[name] = value
@@ -1021,7 +1010,7 @@ local function action(name, callback)
         TextSize = 12,
         Font = Enum.Font.GothamBold,
     }, content)
-    create("UICorner", {CornerRadius = UDim.new(0, 7)}, btn)
+    create("UICorner", { CornerRadius = UDim.new(0, 7) }, btn)
     btn.MouseButton1Click:Connect(function()
         if callback then
             callback()
@@ -1061,11 +1050,17 @@ end
 -- Detectors are observational: they do not invent combat or server remotes.
 --==================================================
 local V5Flags = {
-    Vicious = false, Windy = false, Mondo = false,
-    KingBeetle = false, TunnelBear = false, CoconutCrab = false,
-    BossNotifications = true, WindyNotifications = true, MondoNotifications = true,
+    Vicious = false,
+    Windy = false,
+    Mondo = false,
+    KingBeetle = false,
+    TunnelBear = false,
+    CoconutCrab = false,
+    BossNotifications = true,
+    WindyNotifications = true,
+    MondoNotifications = true,
 }
-local V5Seen = setmetatable({}, {__mode = "k"})
+local V5Seen = setmetatable({}, { __mode = "k" })
 local V5LastNotice = {}
 local V5MonitorRunning = false
 
@@ -1112,26 +1107,27 @@ local function V5StartMonitor()
         while V5MonitorRunning do
             local allObjects = Workspace:GetDescendants()
             if V5Flags.Vicious then
-                local thorn = V5FindEntityFromList(allObjects, {"waitingthorn", "viciousbee"})
+                local thorn = V5FindEntityFromList(allObjects, { "waitingthorn", "viciousbee" })
                 V5ReportOnce("Vicious", thorn, "MCK | Vicious Bee", "Phát hiện dấu hiệu Vicious Bee", true)
             end
             if V5Flags.Windy then
-                local windy = V5FindEntityFromList(allObjects, {"windybee"})
+                local windy = V5FindEntityFromList(allObjects, { "windybee" })
                 V5ReportOnce("Windy", windy, "MCK | Windy Bee", "Phát hiện Windy Bee", V5Flags.WindyNotifications)
             end
             if V5Flags.Mondo then
-                local mondo = V5FindEntityFromList(allObjects, {"mondochick"})
+                local mondo = V5FindEntityFromList(allObjects, { "mondochick" })
                 V5ReportOnce("Mondo", mondo, "MCK | Mondo Chick", "Phát hiện Mondo Chick", V5Flags.MondoNotifications)
             end
             local bossChecks = {
-                {"KingBeetle", {"kingbeetle"}, "King Beetle"},
-                {"TunnelBear", {"tunnelbear"}, "Tunnel Bear"},
-                {"CoconutCrab", {"coconutcrab"}, "Coconut Crab"},
+                { "KingBeetle",  { "kingbeetle" },  "King Beetle" },
+                { "TunnelBear",  { "tunnelbear" },  "Tunnel Bear" },
+                { "CoconutCrab", { "coconutcrab" }, "Coconut Crab" },
             }
             for _, spec in ipairs(bossChecks) do
                 if V5Flags[spec[1]] then
                     local entity = V5FindEntityFromList(allObjects, spec[2])
-                    V5ReportOnce(spec[1], entity, "MCK | Boss Hunter", "Phát hiện " .. spec[3], V5Flags.BossNotifications)
+                    V5ReportOnce(spec[1], entity, "MCK | Boss Hunter", "Phát hiện " .. spec[3], V5Flags
+                        .BossNotifications)
                 end
             end
             task.wait(2)
@@ -1153,7 +1149,7 @@ end
 -- module are restored; newly-created instances are captured on the next pass.
 local V5VisualState = nil
 local V5CaptureAndReduce, V5RestoreVisuals
-local V5VisualFlags = {AntiLag = false, Graphics = false, Effects = false}
+local V5VisualFlags = { AntiLag = false, Graphics = false, Effects = false }
 local function V5ApplyVisualFlags()
     if V5VisualFlags.AntiLag or V5VisualFlags.Graphics or V5VisualFlags.Effects then
         V5CaptureAndReduce()
@@ -1163,35 +1159,44 @@ local function V5ApplyVisualFlags()
 end
 V5CaptureAndReduce = function()
     if V5VisualState then return end
-    local state = {Lighting = {}, Objects = setmetatable({}, {__mode = "k"})}
+    local state = { Lighting = {}, Objects = setmetatable({}, { __mode = "k" }) }
     local lighting = game:GetService("Lighting")
-    for _, prop in ipairs({"GlobalShadows", "FogEnd", "Brightness", "EnvironmentDiffuseScale", "EnvironmentSpecularScale"}) do
+    for _, prop in ipairs({ "GlobalShadows", "FogEnd", "Brightness", "EnvironmentDiffuseScale", "EnvironmentSpecularScale" }) do
         pcall(function() state.Lighting[prop] = lighting[prop] end)
     end
     local terrain = Workspace:FindFirstChildOfClass("Terrain")
     if terrain then
         state.Terrain = {}
-        for _, prop in ipairs({"Decoration", "WaterWaveSize", "WaterWaveSpeed", "WaterReflectance", "WaterTransparency"}) do
+        for _, prop in ipairs({ "Decoration", "WaterWaveSize", "WaterWaveSpeed", "WaterReflectance", "WaterTransparency" }) do
             pcall(function() state.Terrain[prop] = terrain[prop] end)
         end
-        pcall(function() terrain.Decoration = false; terrain.WaterWaveSize = 0; terrain.WaterWaveSpeed = 0; terrain.WaterReflectance = 0 end)
+        pcall(function()
+            terrain.Decoration = false; terrain.WaterWaveSize = 0; terrain.WaterWaveSpeed = 0; terrain.WaterReflectance = 0
+        end)
     end
-    pcall(function() lighting.GlobalShadows = false; lighting.EnvironmentDiffuseScale = 0; lighting.EnvironmentSpecularScale = 0 end)
+    pcall(function()
+        lighting.GlobalShadows = false; lighting.EnvironmentDiffuseScale = 0; lighting.EnvironmentSpecularScale = 0
+    end)
     local function reduceObject(obj)
         local saved = {}
         local props = nil
         if obj:IsA("BasePart") then
-            props = {"Material", "CastShadow", "Reflectance"}
+            props = { "Material", "CastShadow", "Reflectance" }
         elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
-            props = {"Enabled"}
+            props = { "Enabled" }
         elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-            props = {"Enabled", "Shadows", "Brightness"}
+            props = { "Enabled", "Shadows", "Brightness" }
         end
         if props then
             for _, prop in ipairs(props) do pcall(function() saved[prop] = obj[prop] end) end
             state.Objects[obj] = saved
-            if obj:IsA("BasePart") then pcall(function() obj.Material = Enum.Material.SmoothPlastic; obj.CastShadow = false; obj.Reflectance = 0 end)
-            else pcall(function() obj.Enabled = false end) end
+            if obj:IsA("BasePart") then
+                pcall(function()
+                    obj.Material = Enum.Material.SmoothPlastic; obj.CastShadow = false; obj.Reflectance = 0
+                end)
+            else
+                pcall(function() obj.Enabled = false end)
+            end
         end
     end
     for _, obj in ipairs(Workspace:GetDescendants()) do reduceObject(obj) end
@@ -1241,7 +1246,8 @@ pages["Vicious Bee"] = function()
         if not level or level < 1 or level > 25 then SetStatus("Minimum Bee Level must be 1-25") end
     end)
     toggle("Alt Account Sync", false, function(enabled)
-        SetStatus(enabled and "Alt Sync selected | shared cross-client transport is not configured" or "Alt Sync disabled")
+        SetStatus(enabled and "Alt Sync selected | shared cross-client transport is not configured" or
+            "Alt Sync disabled")
     end)
     input("Account Group", "Main")
     action("START VICIOUS DETECTOR", function()
@@ -1296,7 +1302,7 @@ pages["Sprout Hop"] = function()
         TextSize = 12,
         Font = Enum.Font.GothamBold,
     }, allButtons)
-    create("UICorner", {CornerRadius = UDim.new(0, 7)}, selectAllButton)
+    create("UICorner", { CornerRadius = UDim.new(0, 7) }, selectAllButton)
     local clearAllButton = create("TextButton", {
         Name = "ClearAllSprouts",
         Size = UDim2.new(0.5, -4, 1, 0),
@@ -1307,7 +1313,7 @@ pages["Sprout Hop"] = function()
         TextSize = 12,
         Font = Enum.Font.GothamBold,
     }, allButtons)
-    create("UICorner", {CornerRadius = UDim.new(0, 7)}, clearAllButton)
+    create("UICorner", { CornerRadius = UDim.new(0, 7) }, clearAllButton)
 
     for index, sproutType in ipairs(sproutTypeNames) do
         local button = create("TextButton", {
@@ -1319,7 +1325,7 @@ pages["Sprout Hop"] = function()
             TextSize = 12,
             Font = Enum.Font.GothamMedium,
         }, content)
-        create("UICorner", {CornerRadius = UDim.new(0, 6)}, button)
+        create("UICorner", { CornerRadius = UDim.new(0, 6) }, button)
         sproutTypeButtons[sproutType] = button
         refreshSproutTypeButton(sproutType)
         button.MouseButton1Click:Connect(function()
@@ -1358,7 +1364,9 @@ pages["Windy & Mondo"] = function()
     section("WINDY BEE")
     toggle("Windy Bee Detector", false, function(enabled) V5SetFlag("Windy", enabled) end)
     toggle("Windy Server Hop", false, function(enabled)
-        SetStatus(enabled and "Windy hop preference saved | automatic hopping requires confirmed detection/teleport rules" or "Windy server hop disabled")
+        SetStatus(enabled and
+            "Windy hop preference saved | automatic hopping requires confirmed detection/teleport rules" or
+            "Windy server hop disabled")
     end)
     section("MONDO CHICK")
     toggle("Mondo Detector", false, function(enabled) V5SetFlag("Mondo", enabled) end)
@@ -1449,7 +1457,7 @@ local function TweenToAutoPlanterField(fieldName)
     local tween = TweenService:Create(
         root,
         TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-        {CFrame = CFrame.new(destination)}
+        { CFrame = CFrame.new(destination) }
     )
     AutoPlanterTween = tween
     tween:Play()
@@ -1465,7 +1473,7 @@ end
 local function RequestAutoPlanterUse(planterName)
     local events = game:GetService("ReplicatedStorage"):WaitForChild("Events")
     local remote = events:WaitForChild("PlayerActivesCommand")
-    remote:FireServer({Name = planterName})
+    remote:FireServer({ Name = planterName })
 end
 
 local function StopAutoPlanters(reason)
@@ -1494,8 +1502,14 @@ local function StartAutoPlanters()
     for _, name in ipairs(AutoPlanterFields) do
         if SelectedAutoPlanterFields[name] then table.insert(fields, name) end
     end
-    if #planters == 0 then SetStatus("Select at least one Planter") return end
-    if #fields == 0 then SetStatus("Select at least one field") return end
+    if #planters == 0 then
+        SetStatus("Select at least one Planter")
+        return
+    end
+    if #fields == 0 then
+        SetStatus("Select at least one field")
+        return
+    end
 
     AutoPlanterRunning = true
     SetStatus("Auto Planters started | Tween 120")
@@ -1548,48 +1562,73 @@ pages["Auto Planters"] = function()
 
     section("SELECT PLANTERS")
     local planterActions = create("Frame", {
-        Name = "AutoPlanterSelectActions", Size = UDim2.new(1, -4, 0, 30),
+        Name = "AutoPlanterSelectActions",
+        Size = UDim2.new(1, -4, 0, 30),
         BackgroundTransparency = 1,
     }, content)
     local planterAll = create("TextButton", {
-        Name = "SelectAllPlanters", Size = UDim2.new(0.49, 0, 1, 0), Position = UDim2.new(0, 0, 0, 0),
-        BackgroundColor3 = Color3.fromRGB(25, 125, 145), TextColor3 = Color3.new(1,1,1),
-        Text = "SELECT ALL", TextSize = 11, Font = Enum.Font.GothamBold,
+        Name = "SelectAllPlanters",
+        Size = UDim2.new(0.49, 0, 1, 0),
+        Position = UDim2.new(0, 0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(25, 125, 145),
+        TextColor3 = Color3.new(1, 1, 1),
+        Text = "SELECT ALL",
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
     }, planterActions)
     local planterClear = create("TextButton", {
-        Name = "ClearAllPlanters", Size = UDim2.new(0.49, 0, 1, 0), Position = UDim2.new(0.51, 0, 0, 0),
-        BackgroundColor3 = Color3.fromRGB(75, 82, 98), TextColor3 = Color3.new(1,1,1),
-        Text = "CLEAR ALL", TextSize = 11, Font = Enum.Font.GothamBold,
+        Name = "ClearAllPlanters",
+        Size = UDim2.new(0.49, 0, 1, 0),
+        Position = UDim2.new(0.51, 0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(75, 82, 98),
+        TextColor3 = Color3.new(1, 1, 1),
+        Text = "CLEAR ALL",
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
     }, planterActions)
-    create("UICorner", {CornerRadius = UDim.new(0, 5)}, planterAll)
-    create("UICorner", {CornerRadius = UDim.new(0, 5)}, planterClear)
+    create("UICorner", { CornerRadius = UDim.new(0, 5) }, planterAll)
+    create("UICorner", { CornerRadius = UDim.new(0, 5) }, planterClear)
 
     local planterList = create("ScrollingFrame", {
-        Name = "AutoPlanterChoices", Size = UDim2.new(1, -4, 0, 145),
-        BackgroundColor3 = Color3.fromRGB(30, 42, 62), BorderSizePixel = 0,
-        ScrollBarThickness = 4, CanvasSize = UDim2.new(0, 0, 0, 0),
+        Name = "AutoPlanterChoices",
+        Size = UDim2.new(1, -4, 0, 145),
+        BackgroundColor3 = Color3.fromRGB(30, 42, 62),
+        BorderSizePixel = 0,
+        ScrollBarThickness = 4,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
     }, content)
-    create("UICorner", {CornerRadius = UDim.new(0, 7)}, planterList)
-    create("UIPadding", {PaddingTop = UDim.new(0,4), PaddingBottom = UDim.new(0,4), PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4)}, planterList)
-    create("UIListLayout", {Padding = UDim.new(0,3), SortOrder = Enum.SortOrder.LayoutOrder}, planterList)
+    create("UICorner", { CornerRadius = UDim.new(0, 7) }, planterList)
+    create("UIPadding",
+        {
+            PaddingTop = UDim.new(0, 4),
+            PaddingBottom = UDim.new(0, 4),
+            PaddingLeft = UDim.new(0, 4),
+            PaddingRight = UDim
+                .new(0, 4)
+        }, planterList)
+    create("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, planterList)
 
     local planterButtons = {}
     local function refreshPlanterChoices()
         for name, button in pairs(planterButtons) do
             local selected = SelectedAutoPlanters[name] == true
             button.Text = (selected and "[X]  " or "[ ]  ") .. name
-            button.BackgroundColor3 = selected and Color3.fromRGB(25,125,145) or Color3.fromRGB(36,48,68)
+            button.BackgroundColor3 = selected and Color3.fromRGB(25, 125, 145) or Color3.fromRGB(36, 48, 68)
         end
     end
     for index, name in ipairs(AutoPlanterNames) do
         local button = create("TextButton", {
-            Name = "PlanterChoice_" .. tostring(index), LayoutOrder = index,
-            Size = UDim2.new(1,-2,0,27), BackgroundColor3 = Color3.fromRGB(36,48,68),
-            TextColor3 = Color3.new(1,1,1), TextSize = 11, Font = Enum.Font.GothamMedium,
+            Name = "PlanterChoice_" .. tostring(index),
+            LayoutOrder = index,
+            Size = UDim2.new(1, -2, 0, 27),
+            BackgroundColor3 = Color3.fromRGB(36, 48, 68),
+            TextColor3 = Color3.new(1, 1, 1),
+            TextSize = 11,
+            Font = Enum.Font.GothamMedium,
             Text = "[ ]  " .. name,
         }, planterList)
-        create("UICorner", {CornerRadius = UDim.new(0,5)}, button)
+        create("UICorner", { CornerRadius = UDim.new(0, 5) }, button)
         planterButtons[name] = button
         button.MouseButton1Click:Connect(function()
             SelectedAutoPlanters[name] = not SelectedAutoPlanters[name] or nil
@@ -1614,48 +1653,73 @@ pages["Auto Planters"] = function()
 
     section("SELECT FIELDS")
     local fieldActions = create("Frame", {
-        Name = "AutoPlanterFieldSelectActions", Size = UDim2.new(1,-4,0,30),
+        Name = "AutoPlanterFieldSelectActions",
+        Size = UDim2.new(1, -4, 0, 30),
         BackgroundTransparency = 1,
     }, content)
     local fieldAll = create("TextButton", {
-        Name = "SelectAllFields", Size = UDim2.new(0.49,0,1,0), Position = UDim2.new(0,0,0,0),
-        BackgroundColor3 = Color3.fromRGB(25,125,145), TextColor3 = Color3.new(1,1,1),
-        Text = "SELECT ALL", TextSize = 11, Font = Enum.Font.GothamBold,
+        Name = "SelectAllFields",
+        Size = UDim2.new(0.49, 0, 1, 0),
+        Position = UDim2.new(0, 0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(25, 125, 145),
+        TextColor3 = Color3.new(1, 1, 1),
+        Text = "SELECT ALL",
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
     }, fieldActions)
     local fieldClear = create("TextButton", {
-        Name = "ClearAllFields", Size = UDim2.new(0.49,0,1,0), Position = UDim2.new(0.51,0,0,0),
-        BackgroundColor3 = Color3.fromRGB(75,82,98), TextColor3 = Color3.new(1,1,1),
-        Text = "CLEAR ALL", TextSize = 11, Font = Enum.Font.GothamBold,
+        Name = "ClearAllFields",
+        Size = UDim2.new(0.49, 0, 1, 0),
+        Position = UDim2.new(0.51, 0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(75, 82, 98),
+        TextColor3 = Color3.new(1, 1, 1),
+        Text = "CLEAR ALL",
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
     }, fieldActions)
-    create("UICorner", {CornerRadius = UDim.new(0,5)}, fieldAll)
-    create("UICorner", {CornerRadius = UDim.new(0,5)}, fieldClear)
+    create("UICorner", { CornerRadius = UDim.new(0, 5) }, fieldAll)
+    create("UICorner", { CornerRadius = UDim.new(0, 5) }, fieldClear)
 
     local fieldList = create("ScrollingFrame", {
-        Name = "AutoPlanterFieldChoices", Size = UDim2.new(1,-4,0,150),
-        BackgroundColor3 = Color3.fromRGB(30,42,62), BorderSizePixel = 0,
-        ScrollBarThickness = 4, CanvasSize = UDim2.new(0,0,0,0),
+        Name = "AutoPlanterFieldChoices",
+        Size = UDim2.new(1, -4, 0, 150),
+        BackgroundColor3 = Color3.fromRGB(30, 42, 62),
+        BorderSizePixel = 0,
+        ScrollBarThickness = 4,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
     }, content)
-    create("UICorner", {CornerRadius = UDim.new(0,7)}, fieldList)
-    create("UIPadding", {PaddingTop = UDim.new(0,4), PaddingBottom = UDim.new(0,4), PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4)}, fieldList)
-    create("UIListLayout", {Padding = UDim.new(0,3), SortOrder = Enum.SortOrder.LayoutOrder}, fieldList)
+    create("UICorner", { CornerRadius = UDim.new(0, 7) }, fieldList)
+    create("UIPadding",
+        {
+            PaddingTop = UDim.new(0, 4),
+            PaddingBottom = UDim.new(0, 4),
+            PaddingLeft = UDim.new(0, 4),
+            PaddingRight = UDim
+                .new(0, 4)
+        }, fieldList)
+    create("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, fieldList)
 
     local fieldButtons = {}
     local function refreshFieldChoices()
         for name, button in pairs(fieldButtons) do
             local selected = SelectedAutoPlanterFields[name] == true
             button.Text = (selected and "[X]  " or "[ ]  ") .. name
-            button.BackgroundColor3 = selected and Color3.fromRGB(25,125,145) or Color3.fromRGB(36,48,68)
+            button.BackgroundColor3 = selected and Color3.fromRGB(25, 125, 145) or Color3.fromRGB(36, 48, 68)
         end
     end
     for index, name in ipairs(AutoPlanterFields) do
         local button = create("TextButton", {
-            Name = "FieldChoice_" .. tostring(index), LayoutOrder = index,
-            Size = UDim2.new(1,-2,0,27), BackgroundColor3 = Color3.fromRGB(36,48,68),
-            TextColor3 = Color3.new(1,1,1), TextSize = 11, Font = Enum.Font.GothamMedium,
+            Name = "FieldChoice_" .. tostring(index),
+            LayoutOrder = index,
+            Size = UDim2.new(1, -2, 0, 27),
+            BackgroundColor3 = Color3.fromRGB(36, 48, 68),
+            TextColor3 = Color3.new(1, 1, 1),
+            TextSize = 11,
+            Font = Enum.Font.GothamMedium,
             Text = "[X]  " .. name,
         }, fieldList)
-        create("UICorner", {CornerRadius = UDim.new(0,5)}, button)
+        create("UICorner", { CornerRadius = UDim.new(0, 5) }, button)
         fieldButtons[name] = button
         button.MouseButton1Click:Connect(function()
             SelectedAutoPlanterFields[name] = not SelectedAutoPlanterFields[name] or nil
@@ -1730,19 +1794,21 @@ pages["Statistics"] = function()
     toggle("Discord Reporting", Config.WebhookAutoStart == true, function(enabled)
         Config.WebhookAutoStart = enabled
     end)
-    input("Report Interval (minutes)", tostring(math.max(1, math.floor((tonumber(Config.WebhookSendInterval) or 600) / 60))), function(value)
-        local minutes = tonumber(value)
-        if not minutes or minutes < 1 or minutes > 1440 then
-            SetStatus("Report interval must be 1-1440 minutes")
-            return
-        end
-        Config.WebhookSendInterval = math.floor(minutes * 60)
-        SetStatus("Webhook interval set to " .. tostring(minutes) .. " minute(s)")
-    end)
-    input("Discord Webhook", (Config.WebhookURL ~= "YOUR_DISCORD_WEBHOOK_URL" and Config.WebhookURL or ""), function(value)
-        MCKWebhook.SetWebhookURL(value)
-        SetStatus(value == "" and "Webhook URL cleared" or "Webhook URL configured")
-    end)
+    input("Report Interval (minutes)",
+        tostring(math.max(1, math.floor((tonumber(Config.WebhookSendInterval) or 600) / 60))), function(value)
+            local minutes = tonumber(value)
+            if not minutes or minutes < 1 or minutes > 1440 then
+                SetStatus("Report interval must be 1-1440 minutes")
+                return
+            end
+            Config.WebhookSendInterval = math.floor(minutes * 60)
+            SetStatus("Webhook interval set to " .. tostring(minutes) .. " minute(s)")
+        end)
+    input("Discord Webhook", (Config.WebhookURL ~= "YOUR_DISCORD_WEBHOOK_URL" and Config.WebhookURL or ""),
+        function(value)
+            MCKWebhook.SetWebhookURL(value)
+            SetStatus(value == "" and "Webhook URL cleared" or "Webhook URL configured")
+        end)
     action("Send Test Report", function()
         local ok = SendWebhookReport()
         SetStatus(ok and "Webhook report sent" or "Webhook report failed - check URL and HTTP API")
@@ -1780,7 +1846,7 @@ for index, name in ipairs(pageOrder) do
         TextSize = 12,
         Font = Enum.Font.GothamMedium,
     }, nav)
-    create("UICorner", {CornerRadius = UDim.new(0, 7)}, btn)
+    create("UICorner", { CornerRadius = UDim.new(0, 7) }, btn)
     btn.MouseButton1Click:Connect(function()
         showPage(name)
     end)
@@ -2001,16 +2067,16 @@ end
 -- Unknown types are rejected; only the ten configured Sprout variants are farmed.
 --==================================================
 local SproutTypeAliases = {
-    ["Common Sprout"] = {"Common Sprout", "Common", "CommonSprout"},
-    ["Rare Sprout"] = {"Rare Sprout", "Rare", "RareSprout"},
-    ["Epic Sprout"] = {"Epic Sprout", "Epic", "EpicSprout"},
-    ["Legendary Sprout"] = {"Legendary Sprout", "Legendary", "LegendarySprout"},
-    ["Supreme Sprout"] = {"Supreme Sprout", "Supreme", "SupremeSprout"},
-    ["Moon Sprout"] = {"Moon Sprout", "Moon", "MoonSprout"},
-    ["Gummy Sprout"] = {"Gummy Sprout", "Gummy", "GummySprout"},
-    ["Sticker Sprout"] = {"Sticker Sprout", "Sticker", "StickerSprout"},
-    ["Festive Sprout"] = {"Festive Sprout", "Festive", "FestiveSprout"},
-    ["Debug Sprout"] = {"Debug Sprout", "Debug", "DebugSprout"},
+    ["Common Sprout"] = { "Common Sprout", "Common", "CommonSprout" },
+    ["Rare Sprout"] = { "Rare Sprout", "Rare", "RareSprout" },
+    ["Epic Sprout"] = { "Epic Sprout", "Epic", "EpicSprout" },
+    ["Legendary Sprout"] = { "Legendary Sprout", "Legendary", "LegendarySprout" },
+    ["Supreme Sprout"] = { "Supreme Sprout", "Supreme", "SupremeSprout" },
+    ["Moon Sprout"] = { "Moon Sprout", "Moon", "MoonSprout" },
+    ["Gummy Sprout"] = { "Gummy Sprout", "Gummy", "GummySprout" },
+    ["Sticker Sprout"] = { "Sticker Sprout", "Sticker", "StickerSprout" },
+    ["Festive Sprout"] = { "Festive Sprout", "Festive", "FestiveSprout" },
+    ["Debug Sprout"] = { "Debug Sprout", "Debug", "DebugSprout" },
 }
 
 local SproutTypeOrder = {
@@ -2043,7 +2109,7 @@ local function NormalizeSproutText(value)
     local compactText = text:gsub("%s+", "")
 
     for _, canonicalName in ipairs(SproutTypeOrder) do
-        local aliases = SproutTypeAliases[canonicalName] or {canonicalName}
+        local aliases = SproutTypeAliases[canonicalName] or { canonicalName }
         for _, alias in ipairs(aliases) do
             local normalizedAlias = string.lower(alias)
             normalizedAlias = normalizedAlias:gsub("[^%w]+", " ")
@@ -2068,18 +2134,18 @@ end
 -- a type through its name, attributes, StringValue, or TextLabel.
 --==================================================
 local SproutColorProfiles = {
-    ["Common Sprout"] = Color3.fromRGB(118, 198, 94),     -- #76C65E, light green
-    ["Rare Sprout"] = Color3.fromRGB(192, 192, 192),      -- #C0C0C0, silver
-    ["Epic Sprout"] = Color3.fromRGB(255, 215, 0),       -- #FFD700, gold
-    ["Legendary Sprout"] = Color3.fromRGB(0, 206, 209),  -- #00CED1, teal/cyan
-    ["Supreme Sprout"] = Color3.fromRGB(57, 255, 20),    -- #39FF14, neon green
-    ["Moon Sprout"] = Color3.fromRGB(77, 166, 255),      -- #4DA6FF, blue
-    ["Gummy Sprout"] = Color3.fromRGB(255, 133, 213),    -- #FF85D5, pink
-    ["Festive Sprout"] = Color3.fromRGB(220, 40, 40),     -- #DC2828, red
-    ["Debug Sprout"] = Color3.fromRGB(25, 25, 25),       -- #191919, near black
+    ["Common Sprout"] = Color3.fromRGB(118, 198, 94),   -- #76C65E, light green
+    ["Rare Sprout"] = Color3.fromRGB(192, 192, 192),    -- #C0C0C0, silver
+    ["Epic Sprout"] = Color3.fromRGB(255, 215, 0),      -- #FFD700, gold
+    ["Legendary Sprout"] = Color3.fromRGB(0, 206, 209), -- #00CED1, teal/cyan
+    ["Supreme Sprout"] = Color3.fromRGB(57, 255, 20),   -- #39FF14, neon green
+    ["Moon Sprout"] = Color3.fromRGB(77, 166, 255),     -- #4DA6FF, blue
+    ["Gummy Sprout"] = Color3.fromRGB(255, 133, 213),   -- #FF85D5, pink
+    ["Festive Sprout"] = Color3.fromRGB(220, 40, 40),   -- #DC2828, red
+    ["Debug Sprout"] = Color3.fromRGB(25, 25, 25),      -- #191919, near black
 }
 
-local StickerHueHistory = setmetatable({}, {__mode = "k"})
+local StickerHueHistory = setmetatable({}, { __mode = "k" })
 
 local function AddSproutColorSample(samples, value)
     if typeof(value) == "Color3" then
@@ -2702,7 +2768,7 @@ local function TweenTo(targetObject, targetCFrame, heightOffset, speedOverride)
     local tween = TweenService:Create(
         root,
         TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-        {CFrame = destination}
+        { CFrame = destination }
     )
 
     ActiveTween = tween
@@ -3030,7 +3096,8 @@ local function SendAutoClick()
     if not VirtualInputManager then
         if not AutoClickWarningShown then
             AutoClickWarningShown = true
-            warn("[SproutHunter] VirtualInputManager is unavailable; AutoClick is disabled rather than falling back to VirtualUser.")
+            warn(
+                "[SproutHunter] VirtualInputManager is unavailable; AutoClick is disabled rather than falling back to VirtualUser.")
             SetStatus("AutoClick input unavailable")
         end
         return false
@@ -3071,7 +3138,6 @@ task.spawn(function()
             and IsAtActiveField
             and ActiveField
             and IsValidTarget(ActiveField) then
-
             local root = GetRoot()
             if root and IsPositionInsideField(root.Position, ActiveField) then
                 local clickStarted = os.clock()
@@ -3283,7 +3349,7 @@ local function CollectInstanceColors(samples, instance)
     end
 
     -- Some game objects expose their token tint as a Color3 attribute.
-    for _, attributeName in ipairs({"Color", "Color3", "TokenColor", "TintColor", "ItemColor"}) do
+    for _, attributeName in ipairs({ "Color", "Color3", "TokenColor", "TintColor", "ItemColor" }) do
         local attributeValue = instance:GetAttribute(attributeName)
         AddCollectibleColorSample(samples, attributeValue)
     end
@@ -3327,7 +3393,8 @@ local function GetCollectibleMetadata(object)
     local cached = CollectibleMetadataCache[object]
     local ttl = math.max(0.2, tonumber(Config.CollectibleMetadataCacheTTL) or 1.0)
     if cached and (now - cached.at) < ttl then
-        return cached.isHoney, cached.priorityName, cached.isSproutDropColor, cached.isExcludedAquaToken, cached.isAbilityTokenColor
+        return cached.isHoney, cached.priorityName, cached.isSproutDropColor, cached.isExcludedAquaToken,
+            cached.isAbilityTokenColor
     end
 
     local function isHoneyLabel(value)
@@ -3351,7 +3418,7 @@ local function GetCollectibleMetadata(object)
             Config.SproutDropTokenColor or Color3.fromRGB(110, 244, 240),
             math.max(0, tonumber(Config.CollectibleColorTolerance) or 0.10)
         ) or HasAnyCollectibleColor(
-            {object.Color},
+            { object.Color },
             Config.AbilityTokenColors,
             Config.AbilityTokenColorTolerance
         )
@@ -3400,7 +3467,7 @@ local function GetCollectibleMetadata(object)
     local directBasePartAbilityToken = false
     if object:IsA("BasePart") then
         directBasePartAbilityToken = HasAnyCollectibleColor(
-            {object.Color},
+            { object.Color },
             Config.AbilityTokenColors,
             Config.AbilityTokenColorTolerance
         )
@@ -3450,10 +3517,10 @@ local function GetCollectibleMetadata(object)
     else
         for _, descendant in ipairs(descendants) do
             if descendant:IsA("BasePart") and IsColorNear(
-                descendant.Color,
-                honeyColor,
-                math.max(0, tonumber(Config.CollectibleColorTolerance) or 0.10)
-            ) then
+                    descendant.Color,
+                    honeyColor,
+                    math.max(0, tonumber(Config.CollectibleColorTolerance) or 0.10)
+                ) then
                 isHoneyColor = true
                 break
             end
@@ -3559,8 +3626,8 @@ local function FindNearbyCollectible(sproutPosition, aquaOnly)
             and not IsExcludedCollectible(cachedToken) then
             local cachedCFrame = GetObjectCFrame(cachedToken)
             if cachedCFrame and IsTokenEligibleForSprout(
-                cachedCFrame.Position, sproutPosition, field
-            ) then
+                    cachedCFrame.Position, sproutPosition, field
+                ) then
                 return cachedToken, cachedCFrame, TokenScanCachePriorityName
             end
         elseif not cachedToken then
@@ -3579,9 +3646,16 @@ local function FindNearbyCollectible(sproutPosition, aquaOnly)
     local bestDistance = math.huge
 
     local stats = {
-        c = 0, honey = 0, noPosition = 0,
-        outsideField = 0, outsideRadius = 0, outsideHeight = 0,
-        eligible = 0, aqua = 0, ability = 0, namedPriority = 0,
+        c = 0,
+        honey = 0,
+        noPosition = 0,
+        outsideField = 0,
+        outsideRadius = 0,
+        outsideHeight = 0,
+        eligible = 0,
+        aqua = 0,
+        ability = 0,
+        namedPriority = 0,
         skippedOtherColor = 0,
     }
 
@@ -3609,7 +3683,6 @@ local function FindNearbyCollectible(sproutPosition, aquaOnly)
                     stats.skippedOtherColor = stats.skippedOtherColor + 1
                 elseif not AttemptedTokens[object]
                     and (not TokenRetryAfter[object] or now >= TokenRetryAfter[object]) then
-
                     local tokenCFrame = GetObjectCFrame(object)
                     if not tokenCFrame then
                         stats.noPosition = stats.noPosition + 1
@@ -3749,7 +3822,6 @@ local function FarmNearSprout(sprout, sproutCFrame, allowMissingSprout)
             and workerGeneration == TokenPickupWorkerGeneration
             and not IsTeleporting
             and not IsRespawningForFullBag do
-
             local field = TokenPickupWorkerField
             if not field or not IsValidTarget(field) or ActiveField ~= field then
                 break
@@ -4041,8 +4113,8 @@ SetAutomationEnabled = function(enabled)
         PostSproutSweepDeadline = nil
         ActiveField = nil
         AttemptedTokens = {}
-        TokenRetryAfter = setmetatable({}, {__mode = "k"})
-        TokenAttemptCounts = setmetatable({}, {__mode = "k"})
+        TokenRetryAfter = setmetatable({}, { __mode = "k" })
+        TokenAttemptCounts = setmetatable({}, { __mode = "k" })
         TokenSweepHopRequested = false
         IsServerHopSearching = false
         TokenPickupWorkerGeneration = TokenPickupWorkerGeneration + 1
@@ -4181,7 +4253,6 @@ task.spawn(function()
             and now <= PostSproutSweepDeadline
 
         if shouldSweepPreviousSprout then
-
             ActiveField = savedField
             local root = GetRoot()
             if root and IsPositionInsideField(root.Position, savedField) then
@@ -4197,7 +4268,6 @@ task.spawn(function()
             else
                 SetStatus("Returning to last Sprout field to collect drops")
             end
-
         elseif sprout and targetCFrame and sproutType then
             -- The previous Sprout's sweep window has ended; switch to the new target.
             if previousSproutWasPopped then
@@ -4223,8 +4293,8 @@ task.spawn(function()
                 CurrentSprout = sprout
                 CurrentSproutType = sproutType
                 AttemptedTokens = {}
-                TokenRetryAfter = setmetatable({}, {__mode = "k"})
-                TokenAttemptCounts = setmetatable({}, {__mode = "k"})
+                TokenRetryAfter = setmetatable({}, { __mode = "k" })
+                TokenAttemptCounts = setmetatable({}, { __mode = "k" })
                 TokenScanCacheValid = false
                 TokenScanCacheToken = nil
                 TokenScanCachePriorityName = nil
@@ -4271,7 +4341,6 @@ task.spawn(function()
                     FarmNearSprout(sprout, refreshedCFrame, false)
                 end
             end
-
         else
             -- No previous Sprout remains to sweep. For an empty server, keep
             -- the original shorter HopAfter behavior.
