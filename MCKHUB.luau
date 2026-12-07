@@ -1,7 +1,7 @@
---==================================================
 -- MCK BSS HUB
---===================================================
+
 -- Services
+
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
@@ -12,9 +12,9 @@ local UserInputService = game:GetService("UserInputService")
 local Player = Players.LocalPlayer
 local PlaceId = game.PlaceId
 local CurrentJobId = game.JobId
---==================================================
+
 -- BSS HUB
---==================================================
+
 local PlayerGui = Player:WaitForChild("PlayerGui")
 for _, oldName in ipairs({ "MCK", "BSS_HUB", "Cx mck tìm sprout", "BSS_SproutHunter" }) do
     local oldGui = PlayerGui:FindFirstChild(oldName)
