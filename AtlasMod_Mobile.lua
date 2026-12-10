@@ -72,6 +72,29 @@ local VirtualUser = getService("VirtualUser")
 local RunService = getService("RunService")
 local Lighting = getService("Lighting")
 
+-- Parse compact number suffixes used by the Progression numeric inputs.
+local function parseProgressionNumber(input)
+	if type(input) == "number" then
+		return input == input and input >= 0 and input < math.huge and math.floor(input) or nil
+	end
+	if type(input) ~= "string" then return nil end
+	local value = input:lower():gsub("[%s,]", "")
+	local numberPart, suffix = value:match("^(%d*%.?%d+)(%a*)$")
+	if not numberPart then return nil end
+	local number = tonumber(numberPart)
+	if not number or number < 0 or number ~= number or number == math.huge then return nil end
+	local multipliers = {
+		[""]=1, k=1e3, m=1e6, b=1e9, t=1e12,
+		qa=1e15, qd=1e15, qi=1e18, qt=1e18,
+		sx=1e21, si=1e21, sp=1e24, oc=1e27, no=1e30, dc=1e33,
+	}
+	local multiplier = multipliers[suffix]
+	if not multiplier then return nil end
+	local result = number * multiplier
+	if result ~= result or result == math.huge then return nil end
+	return math.floor(result)
+end
+
 while not localPlayer.PlayerGui:FindFirstChild("LoadingScreenGui") or localPlayer.PlayerGui.LoadingScreenGui.LoadingMessage.Visible do
 	RunService.Heartbeat:Wait()
 end
@@ -1839,6 +1862,7 @@ do
 		["Auto Buy Beequips"] = "Tự động mua Beequip",
 		["Auto Buy Robo Pass"] = "Tự động mua Robo Pass",
 		["Auto Buy Royal Jelly"] = "Tự động mua Royal Jelly",
+		["Allowed letters: K, M, B, T, Qa/Qd, Qi/Qt, Sx/Si, Sp, Oc, No, Dc."] = "Chữ cái hợp lệ: K, M, B, T, Qa/Qd, Qi/Qt, Sx/Si, Sp, Oc, No, Dc.",
 		["Auto Buy Treats Needed For Level Goals"] = "Tự mua Treat đủ cho mục tiêu cấp",
 		["Auto Buy Upgrades"] = "Tự động mua nâng cấp",
 		["Auto Candles"] = "Tự động nhận Candles",
@@ -4269,15 +4293,39 @@ do
 			folderApi.AddButton = function(text, callback, width)
 				table.insert(fieldClones, { text, clone, clone4 })
 				local clone5 = uiParts.button:Clone()
-
-				if width then
-					clone5.Size = UDim2.new(0, width, 0, 20)
-				end
+				local isProgressionTab = tabName == "Progression"
 
 				clone5.Text = ui.Tr(text)
-				table.insert(i18nRefreshers, function()
-					clone5.Text = ui.Tr(text)
-				end)
+				if isProgressionTab then
+					clone5.TextSize = clone5.TextSize + 1
+					clone5.TextWrapped = true
+					clone5.TextTruncate = Enum.TextTruncate.None
+					local textService = getService("TextService")
+					local function resizeProgressionButton()
+						local caption = clone5.Text or ""
+						local availableWidth = box.AbsoluteSize.X - 18
+						if availableWidth < 80 then availableWidth = math.max(80, (width or 300)) end
+						local maxTextWidth = math.max(40, availableWidth - 16)
+						local singleLine = textService:GetTextSize(caption, clone5.TextSize, clone5.Font, Vector2.new(10000, 100))
+						local wrapped = textService:GetTextSize(caption, clone5.TextSize, clone5.Font, Vector2.new(maxTextWidth, 1000))
+						local buttonWidth = math.min(math.ceil(singleLine.X) + 16, availableWidth)
+						local buttonHeight = math.max(22, math.ceil(wrapped.Y) + 6)
+						clone5.Size = UDim2.new(0, buttonWidth, 0, buttonHeight)
+					end
+					resizeProgressionButton()
+					box:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeProgressionButton)
+					table.insert(i18nRefreshers, function()
+						clone5.Text = ui.Tr(text)
+						resizeProgressionButton()
+					end)
+				else
+					if width then
+						clone5.Size = UDim2.new(0, width, 0, 20)
+					end
+					table.insert(i18nRefreshers, function()
+						clone5.Text = ui.Tr(text)
+					end)
+				end
 				clone5.Parent = box
 
 				clone5.MouseButton1Click:Connect(function()
@@ -6785,9 +6833,6 @@ do
 	controls.qol.SetVisible(false)
 	controls.rbcboosts.SetVisible(false)
 	controls.dev.SetVisible(false)
-	-- [FIX MOBILE] Dam bao tab Progression luon duoc gan lai vao danh sach tab.
-	-- Tab va toan bo chuc nang Progression da duoc tao o phia tren.
-	controls.progression.SetVisible(true)
 
 	currentField = nil
 	position = nil
@@ -54589,56 +54634,56 @@ local qolIcons = {
 		return best, waiting and not best or false
 	end
 
--- [ĐOẠN 272] combat:UpdatePanels: Cập nhật các bảng thông tin giao diện.
-	function combat:UpdatePanels()
-		if not _G.atlas or not _G.atlas.Parent then return end
-		if not self.upgradePanel or not self.upgradePanel.Parent then
--- [ĐOẠN 273] panel: Hàm phụ trợ xử lý logic cho thành phần này.
-			local function panel(name, position, anchor, size)
-				local box=Instance.new("TextLabel")
-				box.Name=name; box.Position=position; box.AnchorPoint=anchor; box.Size=size
-				box.BackgroundColor3=Color3.fromRGB(24,28,35); box.BackgroundTransparency=0.12
-				box.TextColor3=Color3.new(1,1,1); box.Font=Enum.Font.Code; box.TextSize=14
-				box.TextXAlignment=Enum.TextXAlignment.Left; box.TextYAlignment=Enum.TextYAlignment.Top
-				box.TextWrapped=true; box.ZIndex=100; box.Parent=_G.atlas
-				local padding=Instance.new("UIPadding"); padding.PaddingLeft=UDim.new(0,10); padding.PaddingTop=UDim.new(0,8); padding.Parent=box
-				return box
-			end
-			local scroll=Instance.new("ScrollingFrame")
-			scroll.Name="AtlasUpgradeOverlay"; scroll.AnchorPoint=Vector2.new(1,0); scroll.Position=UDim2.new(1,-12,0,40)
-			scroll.Size=UDim2.new(0,245,0,220); scroll.BackgroundTransparency=1; scroll.ZIndex=100
-			scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y; scroll.CanvasSize=UDim2.new(); scroll.ScrollBarThickness=4; scroll.Parent=_G.atlas
-			self.upgradePanel=panel("Current RBC Upgrades",UDim2.new(),Vector2.new(),UDim2.new(1,-6,0,40))
-			self.upgradePanel.AutomaticSize=Enum.AutomaticSize.Y; self.upgradePanel.Parent=scroll
-			self.movementPanel=panel("Current Movement",UDim2.new(1,-12,1,-12),Vector2.new(1,1),UDim2.new(0,285,0,82))
-			if not self.i18nHooked then
-				self.i18nHooked=true
-				ui.OnLanguageChange(function()
-					if self.upgradePanel and self.upgradePanel.Parent then pcall(function() self:UpdatePanels() end) end
-				end)
-			end
-		end
-		local screen=localPlayer.PlayerGui:FindFirstChild("ScreenGui")
-		local prompt=screen and screen:FindFirstChild("RoboBearPrompt")
-		local frame=prompt and prompt:FindFirstChild("MainFrame")
-		local log=frame and frame:FindFirstChild("UpgradeLog")
-		local lines={ui.Tr("CURRENT RBC UPGRADES")}
-		if log then
-			for _, child in ipairs(log:GetChildren()) do
-				local title=child.Name=="UGEntry" and child:FindFirstChild("TitleLbl")
-				if title and title.Text~="" then table.insert(lines,title.Text) end
-			end
-		end
-		if #lines==1 then table.insert(lines,ui.Tr("No upgrades in the local log")) end
-		self.upgradePanel.Text=table.concat(lines,"\n")
-		local character=localPlayer.Character
-		local humanoid=character and character:FindFirstChildOfClass("Humanoid")
-		local root=character and character:FindFirstChild("HumanoidRootPart")
-		local label=self.intentTime and os.clock()-self.intentTime<3 and ui.Tr(self.intent) or ui.Tr("Travelling / farming")
-		if not root or not humanoid or humanoid.Health<=0 then label=ui.Tr("Waiting for character")
-		elseif self:Flat(humanoid.WalkToPoint-root.Position).Magnitude<1 then label=ui.Tr("At destination: ")..ui.Tr(self.intent or "idle") end
-		self.movementPanel.Text=ui.Tr("MOVING TO: ")..label.."\n"..ui.Tr("Bear morph: ")..ui.Tr(buffs and buffs.Bear and "active" or "inactive")
-	end
+-- -- [ĐOẠN 272] combat:UpdatePanels: Cập nhật các bảng thông tin giao diện.
+-- 	function combat:UpdatePanels()
+-- 		if not _G.atlas or not _G.atlas.Parent then return end
+-- 		if not self.upgradePanel or not self.upgradePanel.Parent then
+-- -- [ĐOẠN 273] panel: Hàm phụ trợ xử lý logic cho thành phần này.
+-- 			local function panel(name, position, anchor, size)
+-- 				local box=Instance.new("TextLabel")
+-- 				box.Name=name; box.Position=position; box.AnchorPoint=anchor; box.Size=size
+-- 				box.BackgroundColor3=Color3.fromRGB(24,28,35); box.BackgroundTransparency=0.12
+-- 				box.TextColor3=Color3.new(1,1,1); box.Font=Enum.Font.Code; box.TextSize=14
+-- 				box.TextXAlignment=Enum.TextXAlignment.Left; box.TextYAlignment=Enum.TextYAlignment.Top
+-- 				box.TextWrapped=true; box.ZIndex=100; box.Parent=_G.atlas
+-- 				local padding=Instance.new("UIPadding"); padding.PaddingLeft=UDim.new(0,10); padding.PaddingTop=UDim.new(0,8); padding.Parent=box
+-- 				return box
+-- 			end
+-- 			local scroll=Instance.new("ScrollingFrame")
+-- 			scroll.Name="AtlasUpgradeOverlay"; scroll.AnchorPoint=Vector2.new(1,0); scroll.Position=UDim2.new(1,-12,0,40)
+-- 			scroll.Size=UDim2.new(0,245,0,220); scroll.BackgroundTransparency=1; scroll.ZIndex=100
+-- 			scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y; scroll.CanvasSize=UDim2.new(); scroll.ScrollBarThickness=4; scroll.Parent=_G.atlas
+-- 			self.upgradePanel=panel("Current RBC Upgrades",UDim2.new(),Vector2.new(),UDim2.new(1,-6,0,40))
+-- 			self.upgradePanel.AutomaticSize=Enum.AutomaticSize.Y; self.upgradePanel.Parent=scroll
+-- 			self.movementPanel=panel("Current Movement",UDim2.new(1,-12,1,-12),Vector2.new(1,1),UDim2.new(0,285,0,82))
+-- 			if not self.i18nHooked then
+-- 				self.i18nHooked=true
+-- 				ui.OnLanguageChange(function()
+-- 					if self.upgradePanel and self.upgradePanel.Parent then pcall(function() self:UpdatePanels() end) end
+-- 				end)
+-- 			end
+-- 		end
+-- 		local screen=localPlayer.PlayerGui:FindFirstChild("ScreenGui")
+-- 		local prompt=screen and screen:FindFirstChild("RoboBearPrompt")
+-- 		local frame=prompt and prompt:FindFirstChild("MainFrame")
+-- 		local log=frame and frame:FindFirstChild("UpgradeLog")
+-- 		local lines={ui.Tr("CURRENT RBC UPGRADES")}
+-- 		if log then
+-- 			for _, child in ipairs(log:GetChildren()) do
+-- 				local title=child.Name=="UGEntry" and child:FindFirstChild("TitleLbl")
+-- 				if title and title.Text~="" then table.insert(lines,title.Text) end
+-- 			end
+-- 		end
+-- 		if #lines==1 then table.insert(lines,ui.Tr("No upgrades in the local log")) end
+-- 		self.upgradePanel.Text=table.concat(lines,"\n")
+-- 		local character=localPlayer.Character
+-- 		local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+-- 		local root=character and character:FindFirstChild("HumanoidRootPart")
+-- 		local label=self.intentTime and os.clock()-self.intentTime<3 and ui.Tr(self.intent) or ui.Tr("Travelling / farming")
+-- 		if not root or not humanoid or humanoid.Health<=0 then label=ui.Tr("Waiting for character")
+-- 		elseif self:Flat(humanoid.WalkToPoint-root.Position).Magnitude<1 then label=ui.Tr("At destination: ")..ui.Tr(self.intent or "idle") end
+-- 		self.movementPanel.Text=ui.Tr("MOVING TO: ")..label.."\n"..ui.Tr("Bear morph: ")..ui.Tr(buffs and buffs.Bear and "active" or "inactive")
+-- 	end
 
 -- [ĐOẠN 274] combat:ApplyTheme: Áp dụng giao diện màu sắc cho bảng.
 	function combat:ApplyTheme()
@@ -55434,7 +55479,9 @@ local qolIcons = {
 		if cfg and (not combat.themeUpdated or os.clock() - combat.themeUpdated > (cfg.rbc.rainbowui and 0.1 or 1)) then
 			combat.themeUpdated = os.clock()
 			combat:ApplyTheme()
-			combat:UpdatePanels()
+			if type(combat.UpdatePanels) == "function" then
+				combat:UpdatePanels()
+			end
 		end
 		if not cfg or not cfg.rbc.enabled or not gameGui.RBChallenge.Visible or gameGui.RBChallenge.Position.X.Scale > 0.9 then
 			if combat.highlight then combat.highlight:Destroy(); combat.highlight=nil end
@@ -74666,13 +74713,26 @@ do
   if cfg.progression.selectedcell and cfg.progression.selectedcell~="" then cfg.progression.celllevels[cfg.progression.selectedcell]=cfg.progression.prioritylevel;saveConfig() end
  end)
  levels.AddButton("Clear Higher Level Overrides",function() cfg.progression.prioritylevels={};cfg.progression.celllevels={};saveConfig() end)
- levels.AddSlider("Treat Budget Per Execution",nil,0,1000000,"progression","treatbudget",{Left=true})
- levels.AddSlider("Treat Reserve",nil,0,1000000,"progression","treatreserve",{Left=true})
+ levels.AddTextBox("Treat Budget Per Execution",function(value)
+  local amount=parseProgressionNumber(value)
+  if amount then cfg.progression.treatbudget=amount;saveConfig();ui.Notify("Progression","Treat budget set to "..tostring(amount))
+  else ui.Notify("Progression","Invalid number or suffix") end
+ end,tostring(cfg.progression.treatbudget),true,{Size=150})
+ levels.AddTextBox("Treat Reserve",function(value)
+  local amount=parseProgressionNumber(value)
+  if amount then cfg.progression.treatreserve=amount;saveConfig();ui.Notify("Progression","Treat reserve set to "..tostring(amount))
+  else ui.Notify("Progression","Invalid number or suffix") end
+ end,tostring(cfg.progression.treatreserve),true,{Size=150})
  local buying=tab.AddFolder("Treat and Royal Jelly Purchases",true)
  buying.AddSwitch("Auto Buy Treats Needed For Level Goals",nil,"progression","buytreats",{Tooltip="Buys the treat shortfall for your level goals, within the remaining treat budget. Subtracts inventory, retains your reserve, and learns bond per treat from feeding before a bulk purchase."})
  buying.AddLabel("Treat buying follows your level goals and treat budget.")
  buying.AddSwitch("Auto Buy Royal Jelly",nil,"progression","buyjelly",{Tooltip="Buys a batch when your Royal Jelly stock reaches the configured reserve or below."})
- buying.AddSlider("Royal Jelly Amount To Buy",nil,1,1000000,"progression","buyjellyamount",{Left=true})
+ buying.AddTextBox("Royal Jelly Amount To Buy",function(value)
+  local amount=parseProgressionNumber(value)
+  if amount and amount>=1 then cfg.progression.buyjellyamount=amount;saveConfig();ui.Notify("Progression","Royal Jelly amount set to "..tostring(amount))
+  else ui.Notify("Progression","Enter a valid amount of at least 1") end
+ end,tostring(cfg.progression.buyjellyamount),true,{Size=150})
+ buying.AddLabel("Allowed letters: K, M, B, T, Qa/Qd, Qi/Qt, Sx/Si, Sp, Oc, No, Dc.")
  buying.AddSwitch("Buy Maximum Affordable Royal Jelly",nil,"progression","buyjellymax",{Tooltip="Overrides the quantity and spends as much available honey as the game allows on Royal Jelly. Auto-refills only when stock reaches your reserve."})
  buying.AddButton("Buy Royal Jelly Now",function() p.jellyPurchaseQueued=true;p:Status("Royal Jelly purchase queued") end)
  buying.AddButton("Cancel Queued Royal Jelly Purchase",function() p.jellyPurchaseQueued=false end)
