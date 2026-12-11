@@ -69150,7 +69150,8 @@ do
   local remaining=math.min(c.treatbudget-self.spentTreats,(eggs.Treat or 0)-c.treatreserve)
   local required=self:BondForLevel((cell.bee.Lvl or 1)+1,questData.bond)
   if not required or remaining<1 then self:Status("Treat limit reached");return false end
-  local amount=math.min(10000,remaining,math.max(1,math.ceil((required-(cell.bee.Bond or 0))/(self.treatBond or 10))))
+  -- Tinh du so Treat can cho cap tiep theo, chi gioi han boi Treat Budget va Treat Reserve.
+  local amount=math.min(remaining,math.max(1,math.ceil((required-(cell.bee.Bond or 0))/(self.treatBond or 10))))
   if c.buytreats and not self.treatBond and not self.treatProbed then amount=1;self.treatProbed=true end
   return self:CellAction(cell,"Treat",math.floor(amount))
  end
