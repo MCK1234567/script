@@ -13,7 +13,6 @@ do
 	local watched = {}
 	local roots = {}
 
--- [ĐOẠN 001] updateTitle: Cập nhật tiêu đề giao diện và giữ tiêu đề không bị thay đổi.
 	local function updateTitle(label)
 		if not (label:IsA("TextLabel") or label:IsA("TextButton")) then return end
 		local text = string.lower(label.Text)
@@ -27,7 +26,6 @@ do
 		end))
 	end
 
--- [ĐOẠN 002] watchRoot: Theo dõi cây giao diện để phát hiện và cập nhật tiêu đề.
 	local function watchRoot(root)
 		if typeof(root) ~= "Instance" or roots[root] then return end
 		roots[root] = true
@@ -56,7 +54,6 @@ while not game:IsLoaded() do
 	task.wait()
 end
 
--- [ĐOẠN 003] getService: Lấy dịch vụ Roblox và chuẩn hóa tham chiếu dịch vụ.
 local function getService(serviceName)
 	return cloneref and cloneref(game:GetService(serviceName)) or game:GetService(serviceName)
 end
@@ -71,29 +68,6 @@ local HttpService = getService("HttpService")
 local VirtualUser = getService("VirtualUser")
 local RunService = getService("RunService")
 local Lighting = getService("Lighting")
-
--- Parse compact number suffixes used by the Progression numeric inputs.
-local function parseProgressionNumber(input)
-	if type(input) == "number" then
-		return input == input and input >= 0 and input < math.huge and math.floor(input) or nil
-	end
-	if type(input) ~= "string" then return nil end
-	local value = input:lower():gsub("[%s,]", "")
-	local numberPart, suffix = value:match("^(%d*%.?%d+)(%a*)$")
-	if not numberPart then return nil end
-	local number = tonumber(numberPart)
-	if not number or number < 0 or number ~= number or number == math.huge then return nil end
-	local multipliers = {
-		[""]=1, k=1e3, m=1e6, b=1e9, t=1e12,
-		qa=1e15, qd=1e15, qi=1e18, qt=1e18,
-		sx=1e21, si=1e21, sp=1e24, oc=1e27, no=1e30, dc=1e33,
-	}
-	local multiplier = multipliers[suffix]
-	if not multiplier then return nil end
-	local result = number * multiplier
-	if result ~= result or result == math.huge then return nil end
-	return math.floor(result)
-end
 
 while not localPlayer.PlayerGui:FindFirstChild("LoadingScreenGui") or localPlayer.PlayerGui.LoadingScreenGui.LoadingMessage.Visible do
 	RunService.Heartbeat:Wait()
@@ -172,7 +146,6 @@ local userIdFlags = {
 	[8549774025] = false,
 }
 
--- [ĐOẠN 004] getUrl: Tạo hoặc lấy đường dẫn URL cho tài nguyên.
 local function getUrl(fileName, v5)
 	if fileName == "script.lua" then
 	end
@@ -212,7 +185,7 @@ local cfg = {
   giftedselection={},ungiftedselection={},priorityselection={},viciousmin=1,viciousmax=12,stopviciousafterbuy=true,
   buytreats=false,buyjelly=false,buyjellyamount=100,buyjellymax=false,
   targetbuild="Custom",autoplaybook=false,
-  pbpurchase=true,pbquests=true,pbcombat=true,pbtoys=true,pbhive=true,
+  pbpurchase=true,pbquests=true,pbcombat=true,pbtoys=true,pbhive=true,pbplanters=true,pbfarming=true,
  },
 	vars = {
 		antislide = true,
@@ -329,6 +302,12 @@ local cfg = {
 		rileybee = false,
 		honeybee = false,
 		polarbear = false,
+		roborepair = false,
+		roborepairmaterials = true,
+		roborepairbuyrj = true,
+		roborepairblenderspeed = false,
+		roborepairtickets = false,
+		roborepaircraft = "Blue Extract",
 	},
 	antilag = {
 		tokens = false,
@@ -434,6 +413,9 @@ local cfg = {
 		mondopreptime = 20,
 		killvicious = false,
 		giftedvicious = false,
+		vicioushop = false,
+		vicioushopwait = "15",
+		vicioushopmaxplayers = "Any",
 		viciousmax = 12,
 		viciousmin = 1,
 		killwindy = false,
@@ -510,6 +492,8 @@ local cfg = {
 		autorejoin2 = false,
 		anonymous = false,
 		mobiletoggle = false,
+		consoleposx = -1,
+		consoleposy = -1,
 		console = false,
 		custompatterns = false,
 		farmmultiplefields = false,
@@ -711,6 +695,8 @@ local cfg = {
 		closecogmowers = true,
 		combatdistance = 12,
 		improveddodging = true,
+		showmovementpanel = false,
+		showupgradepanel = false,
 		closeroundsonly = false,
 		trailhue = 190,
 		uihue = 215,
@@ -804,6 +790,9 @@ local cfg = {
 		plantnight = false,
 		amount = false,
 		left = 0,
+		hop = false,
+		hopwait = "15",
+		hopmaxplayers = "Any",
 	},
 	stickbug = {
 		enabled = false,
@@ -885,12 +874,10 @@ local state = {
 	language = "en",
 }
 
--- [ĐOẠN 005] getRootPart: Lấy HumanoidRootPart của nhân vật hiện tại.
 local function getRootPart()
 	return localPlayer.Character:WaitForChild("HumanoidRootPart")
 end
 
--- [ĐOẠN 006] getHumanoid: Lấy đối tượng Humanoid của nhân vật.
 local function getHumanoid()
 	return localPlayer.Character:WaitForChild("Humanoid")
 end
@@ -1235,7 +1222,6 @@ local locations = {
 	Ace = Vector3.new(-487, 70, 1),
 }
 
--- [ĐOẠN 007] httprequest: Gửi yêu cầu HTTP tới máy chủ/dịch vụ bên ngoài.
 httprequest = function(requestOptions, v25)
 	local ok, result = pcall(http_request, requestOptions)
 
@@ -1252,7 +1238,6 @@ httprequest = function(requestOptions, v25)
 	end
 end
 
--- [ĐOẠN 008] stopMovement: Dừng các lệnh di chuyển đang hoạt động.
 stopMovement = function()
 	local humanoid = getHumanoid()
 
@@ -1287,15 +1272,15 @@ end
 local threads = { list = {} }
 local connections = { list = {} }
 
--- [ĐOẠN 009] gameApi.SetupSecureCall: Thiết lập cơ chế gọi API an toàn.
 gameApi.SetupSecureCall = function()
 	if not secureCall then
 		secureCall = newcclosure(function(n, ...)
 			local Z, p
 			local q
 			threadCount += 1
+			local myThreadId = threadCount
 
-			threads.list[threadCount] = task.spawn(function(...)
+			threads.list[myThreadId] = task.spawn(function(...)
 				setthreadidentity(5)
 
 				Z, p = pcall(function(...)
@@ -1309,6 +1294,8 @@ gameApi.SetupSecureCall = function()
 				task.wait()
 			end
 
+			threads.list[myThreadId] = nil
+
 			if not Z then
 				error(p)
 			end
@@ -1318,7 +1305,6 @@ gameApi.SetupSecureCall = function()
 	end
 end
 
--- [ĐOẠN 010] gameApi.Setup: Khởi tạo API và các thành phần phụ thuộc.
 gameApi.Setup = function(api)
 	api.Events = ReplicatedStorage.Events
 	api.Badges = require(ReplicatedStorage.Badges)
@@ -1360,22 +1346,18 @@ gameApi.Setup = function(api)
 	end
 end
 
--- [ĐOẠN 011] gameApi.Cache: Đọc hoặc truy cập dữ liệu bộ nhớ đệm.
 gameApi.Cache = function(api, ...)
 	return secureCall(api.ClientStatCache.Get, nil, ...)
 end
 
--- [ĐOẠN 012] gameApi.CacheUpdate: Cập nhật dữ liệu trong bộ nhớ đệm.
 gameApi.CacheUpdate = function(api, ...)
 	return secureCall(api.ClientStatCache.Update, nil, ...)
 end
 
--- [ĐOẠN 013] gameApi.CacheSet: Ghi giá trị vào bộ nhớ đệm.
 gameApi.CacheSet = function(api, ...)
 	return secureCall(api.ClientStatCache.Set, nil, ...)
 end
 
--- [ĐOẠN 014] gameApi.Event: Đăng ký hoặc xử lý sự kiện của API trò chơi.
 gameApi.Event = function(api, eventName, ...)
  if state.dev then state.dev:Record("Action",eventName) end
 	local remote = api.Events[eventName]
@@ -1385,7 +1367,6 @@ gameApi.Event = function(api, eventName, ...)
 	return remote:FireServer(...)
 end
 
--- [ĐOẠN 015] gameApi.CanBuy: Kiểm tra điều kiện và chi phí để mua vật phẩm.
 gameApi.CanBuy = function(api, item, costs, v29)
 	if not costs then
 		costs = secureCall(api.ItemPackages.GetCost, v29, item)
@@ -1416,7 +1397,6 @@ end
 
 local mergeTable
 
--- [ĐOẠN 016] mergeTable: Gộp các trường của hai bảng dữ liệu.
 mergeTable = function(target, source)
 	if type(source)~="table" then return target end
 	for key,value in pairs(source) do
@@ -1429,13 +1409,11 @@ mergeTable = function(target, source)
 end
 
 local configStore={ready=false,lastError=-math.huge}
--- [ĐOẠN 017] configStore:Clone: Tạo bản sao dữ liệu cấu hình.
 function configStore:Clone(value)
 	if type(value)~="table" then return value end
 	local result={};for key,item in pairs(value) do result[key]=self:Clone(item) end
 	return result
 end
--- [ĐOẠN 018] configStore:Read: Đọc giá trị cấu hình theo đường dẫn.
 function configStore:Read(path)
 	for _,candidate in ipairs({path,path..".bak"}) do
 		local ok,result=pcall(function() return HttpService:JSONDecode(readfile(candidate)) end)
@@ -1451,7 +1429,6 @@ function configStore:Read(path)
 	if memory and memory.path==path then return self:Clone(memory.value) end
 	return nil
 end
--- [ĐOẠN 019] configStore:Write: Ghi giá trị cấu hình theo đường dẫn.
 function configStore:Write(path,value)
 	local encoded=HttpService:JSONEncode(value)
 	_G.AtlasByBlubConfig={path=path,value=self:Clone(value)}
@@ -1464,7 +1441,6 @@ function configStore:Write(path,value)
 	self.lastEncoded=encoded
 	return true
 end
--- [ĐOẠN 020] configStore:OverlayCustom: Gộp cấu hình tùy chỉnh vào cấu hình đích.
 function configStore:OverlayCustom(target)
 	for group,keys in pairs(self.customKeys) do
 		if type(target[group])~="table" then target[group]={} end
@@ -1474,14 +1450,12 @@ function configStore:OverlayCustom(target)
 	end
 	return target
 end
--- [ĐOẠN 021] configStore:Export: Xuất cấu hình thành dữ liệu có thể lưu/chia sẻ.
 function configStore:Export(value)
 	local result=self:OverlayCustom(self:Clone(value))
 	result.webhook=type(result.webhook)=="table" and result.webhook or {}
 	for _,key in ipairs({"url","graphurl","key","disconnectid"}) do result.webhook[key]=nil end
 	return result
 end
--- [ĐOẠN 022] configStore:Import: Nhập dữ liệu cấu hình/tiến trình.
 function configStore:Import(value)
 	assert(type(value)=="table","Config must be a JSON object")
 	for key,item in pairs(value) do
@@ -1499,13 +1473,12 @@ configStore.customKeys={
  toys={"routebuilder"},
  dev={"showpanel"},
  vars={"antislide","playerdensity"},
- progression={"amuletprogression","amuletant","amuletmoon","amuletstar","ssa","prefercolor","color","keepblue","giftedcounts","ungiftedcounts","giftedtype","ungiftedtype","giftedcount","ungiftedcount","jellybudget","jellyreserve","selectedcell","targettype","targetstatus","autolevel","level","catchup","levelcolor","prioritytypes","prioritylevels","celllevels","prioritytype","prioritylevel","treatbudget","treatreserve","cloud","cloudbudget","beans","beanbudget","vicious","giftedselection","ungiftedselection","priorityselection","viciousmin","viciousmax","stopviciousafterbuy","buytreats","buyjelly","buyjellyamount","buyjellymax","targetbuild","autoplaybook","pbpurchase","pbquests","pbcombat","pbtoys","pbhive"},
+ progression={"amuletprogression","amuletant","amuletmoon","amuletstar","ssa","prefercolor","color","keepblue","giftedcounts","ungiftedcounts","giftedtype","ungiftedtype","giftedcount","ungiftedcount","jellybudget","jellyreserve","selectedcell","targettype","targetstatus","autolevel","level","catchup","levelcolor","prioritytypes","prioritylevels","celllevels","prioritytype","prioritylevel","treatbudget","treatreserve","cloud","cloudbudget","beans","beanbudget","vicious","giftedselection","ungiftedselection","priorityselection","viciousmin","viciousmax","stopviciousafterbuy","buytreats","buyjelly","buyjellyamount","buyjellymax","targetbuild","autoplaybook","pbpurchase","pbquests","pbcombat","pbtoys","pbhive","pbplanters","pbfarming"},
 	autofarm={"betterlineups","gooundersmiley","lineupbuffs"},
 	planters={"optimize"},
-	rbc={"autoglitter","avoidcrowds","betterrefreshflames","closecogmowers","closecogturrets","closeenemies","closeroundsonly","cloudminround","cloudreserve","cloudstalldelay","cloudvial","cloudvialmode","cloudvialrounds","combatdistance","enemyclearance","glitterfields","glitterhivecolor","glitterrounds","glitterstall","glittertrigger","goodcogupgrades","improveddodging","lowhealthretreat","outlinebrightness","outlinehue","outlineneon","outlinethickness","petalmargin","qolpuffalerts","qolpuffhighlight","qolrares","rainbowspeed","rainbowui","retreathealth","shorthops","smartlinks","linkthreshold","dodgetoxin","mechroundpriority","prioritybees","questpreferences","roundquests","smileydetour","starsawcogmowers","starsawcogturrets","stingerreserve","trackstarsaws","trailhue","uibrightness","uihue","uioutline","viewhitboxes","viewmovementtrail"},
+	rbc={"autoglitter","avoidcrowds","betterrefreshflames","closecogmowers","closecogturrets","closeenemies","closeroundsonly","cloudminround","cloudreserve","cloudstalldelay","cloudvial","cloudvialmode","cloudvialrounds","combatdistance","enemyclearance","glitterfields","glitterhivecolor","glitterrounds","glitterstall","glittertrigger","goodcogupgrades","improveddodging","showmovementpanel","showupgradepanel","lowhealthretreat","outlinebrightness","outlinehue","outlineneon","outlinethickness","petalmargin","qolpuffalerts","qolpuffhighlight","qolrares","rainbowspeed","rainbowui","retreathealth","shorthops","smartlinks","linkthreshold","dodgetoxin","mechroundpriority","prioritybees","questpreferences","roundquests","smileydetour","starsawcogmowers","starsawcogturrets","stingerreserve","trackstarsaws","trailhue","uibrightness","uihue","uioutline","viewhitboxes","viewmovementtrail"},
 	webhook={"rbcgraph"},
 }
--- [ĐOẠN 023] saveConfig: Lưu cấu hình hiện tại xuống bộ nhớ.
 local function saveConfig(cacheOnly)
 	if not cfg or not state then return false end
 	if not cacheOnly and (not configStore.ready or not state.config) then return false end
@@ -1523,10 +1496,8 @@ local function saveConfig(cacheOnly)
 	end
 	return ok
 end
--- [ĐOẠN 024] _G.AtlasByBlubFlush: Hàm phụ trợ xử lý logic cho thành phần này.
 _G.AtlasByBlubFlush=function() return saveConfig() end
 
--- [ĐOẠN 025] waitForLanding: Chờ nhân vật tiếp đất trước khi tiếp tục.
 local function waitForLanding()
 	local now = os.clock()
 
@@ -1562,7 +1533,6 @@ local function waitForLanding()
 	end
 end
 
--- [ĐOẠN 026] disableJumpRequests: Ngăn các yêu cầu nhảy không mong muốn.
 local function disableJumpRequests()
 	local disabledConnections = {}
 
@@ -1580,7 +1550,6 @@ local function disableJumpRequests()
 	end
 end
 
--- [ĐOẠN 027] distanceTo: Tính khoảng cách từ nhân vật tới mục tiêu.
 local function distanceTo(target, flat)
 	local position = getRootPart().Position
 	local vector = flat
@@ -1593,7 +1562,6 @@ local function distanceTo(target, flat)
 	return (position - (vector or target)).magnitude
 end
 
--- [ĐOẠN 028] findMatch: Tìm phần tử phù hợp trong danh sách.
 local function findMatch(list, text, byKey)
 	if not byKey then
 		for _, item in ipairs(list) do
@@ -1612,7 +1580,6 @@ local function findMatch(list, text, byKey)
 	end
 end
 
--- [ĐOẠN 029] formatNumber: Định dạng số để hiển thị dễ đọc.
 local function formatNumber(number)
 	local rounded = math.round(number)
 	if rounded == 0 then
@@ -1636,14 +1603,12 @@ local function formatNumber(number)
 	return negative and "-" .. formatted or formatted
 end
 
--- [ĐOẠN 030] formatTime: Chuyển số giây thành chuỗi thời gian.
 local function formatTime(seconds)
 	return string.format("%02i:%02i:%02i", math.floor(seconds / 60 / 60), math.floor(seconds / 60 % 60), math.floor(seconds % 60))
 end
 
 local deepCopy
 
--- [ĐOẠN 031] deepCopy: Sao chép sâu bảng dữ liệu.
 deepCopy = function(source)
 	local copy = {}
 
@@ -1658,7 +1623,6 @@ deepCopy = function(source)
 	return copy
 end
 
--- [ĐOẠN 032] isPlanterItemConflict: Kiểm tra vật phẩm có xung đột với chậu/cánh đồng hay không.
 local function isPlanterItemConflict(planterName, fieldName, itemName)
 	if (itemName ~= "Gumdrops" or not (planterName == "The Planter Of Plenty" or planterName == "Candy Planter" or fieldName == "Stump Field")) and (itemName ~= "Blueberry" or not (fieldName == "Blue Flower Field" or fieldName == "Bamboo Field" or fieldName == "Stump Field" or fieldName == "Pine Tree Forest")) and (itemName ~= "Strawberry" or not (fieldName == "Mushroom Field" or fieldName == "Strawberry Field" or fieldName == "Rose Field" or fieldName == "Pepper Patch")) and (itemName ~= "Pineapple" or fieldName ~= "Pineapple Patch") and (itemName ~= "SunflowerSeed" or not (planterName == "Tacky Planter" or fieldName == "Sunflower Field")) and (itemName ~= "Honeysuckle" or not (planterName == "Blue Clay Planter" or fieldName == "Sunflower Field" or fieldName == "Blue Flower Field" or fieldName == "Rose Field")) and (itemName ~= "Stinger" or (planterName ~= "Heat-Treated Planter" or fieldName ~= "Cactus Field") and not (fieldName == "Cactus Field" or fieldName == "Rose Field")) and (itemName ~= "Whirligig" or fieldName ~= "Pine Tree Forest") and (itemName ~= "Micro-Converter" or not (planterName == "The Planter Of Plenty" or not (planterName ~= "Blue Clay Planter" or fieldName ~= "Spider Field"))) and (itemName ~= "JellyBeans" or not (planterName == "The Planter Of Plenty" or planterName == "Petal Planter" or planterName == "Candy Planter")) and (itemName ~= "BlueExtract" or planterName ~= "Hydroponic Planter") and (itemName ~= "RedExtract" or not (planterName == "Heat-Treated Planter" or planterName == "Red Clay Planter")) and (itemName ~= "Glue" or planterName ~= "Candy Planter" or fieldName ~= "Stump Field") and (itemName ~= "Oil" or not (planterName == "Hydroponic Planter" or fieldName == "Sunflower Field")) and (itemName ~= "Enzymes" or not (planterName == "Heat-Treated Planter" or fieldName == "Pineapple Patch")) and (itemName ~= "Neonberry" or not (planterName == "The Planter Of Plenty" or planterName == "Pesticide Planter")) then
 		return
@@ -1668,7 +1632,6 @@ end
 
 local serializeTable
 
--- [ĐOẠN 033] serializeTable: Chuyển bảng dữ liệu thành dạng có thể lưu trữ.
 serializeTable = function(value, depth)
 	local currentDepth = depth or 0
 	local indent = string.rep("\t", currentDepth + 1)
@@ -1685,7 +1648,6 @@ serializeTable = function(value, depth)
 	return table.concat(lines, "\n")
 end
 
--- [ĐOẠN 034] threads.Add: Thêm mục hoặc đăng ký thành phần vào danh sách quản lý.
 threads.Add = function(manager, threadId, callback)
 	local thread = task.spawn(callback)
 
@@ -1694,19 +1656,18 @@ threads.Add = function(manager, threadId, callback)
 	end
 end
 
--- [ĐOẠN 035] threads.Get: Lấy dữ liệu hoặc đối tượng theo khóa.
 threads.Get = function(manager, threadId)
 	return manager.list[threadId]
 end
 
--- [ĐOẠN 036] threads.Cancel: Hủy tác vụ hoặc kết nối đã đăng ký.
 threads.Cancel = function(manager, threadId)
  local thread = manager.list[threadId]
  local worker=state and state.hiveProgression
  if thread and worker and worker.worker==thread then
   if worker.treasureActive then worker:FinishTreasureRoute() end
   if worker.tween then worker.tween:Cancel();worker.tween=nil;state.fasttween=nil end
-  worker.busy=false;worker.worker=nil
+  worker.busy=false;worker.worker=nil;worker.hiveWork=false
+  if worker.ResetRollSettings then worker:ResetRollSettings() end
   if threadId=="Hidden Item Route" then worker.hiddenRouteStarting=false;worker.cancelTreasures=true end
  end
 
@@ -1722,24 +1683,20 @@ threads.Cancel = function(manager, threadId)
 	end
 end
 
--- [ĐOẠN 037] threads.CancelAll: Hủy toàn bộ tác vụ hoặc kết nối đang quản lý.
 threads.CancelAll = function(manager)
 	for key in pairs(manager.list) do
         manager:Cancel(key)
 	end
 end
 
--- [ĐOẠN 038] connections.Add: Thêm mục hoặc đăng ký thành phần vào danh sách quản lý.
 connections.Add = function(manager, connectionId, connection)
 	manager.list[connectionId] = connection
 end
 
--- [ĐOẠN 039] connections.Get: Lấy dữ liệu hoặc đối tượng theo khóa.
 connections.Get = function(manager, connectionId)
 	return manager.list[connectionId]
 end
 
--- [ĐOẠN 040] connections.Cancel: Hủy tác vụ hoặc kết nối đã đăng ký.
 connections.Cancel = function(manager, connectionId)
 	local connection = manager.list[connectionId]
 
@@ -1752,7 +1709,6 @@ connections.Cancel = function(manager, connectionId)
 	end
 end
 
--- [ĐOẠN 041] connections.CancelAll: Hủy toàn bộ tác vụ hoặc kết nối đang quản lý.
 connections.CancelAll = function(manager)
 	for k, connection in pairs(connections.list) do
 		pcall(function()
@@ -1862,7 +1818,6 @@ do
 		["Auto Buy Beequips"] = "Tự động mua Beequip",
 		["Auto Buy Robo Pass"] = "Tự động mua Robo Pass",
 		["Auto Buy Royal Jelly"] = "Tự động mua Royal Jelly",
-		["Allowed letters: K, M, B, T, Qa/Qd, Qi/Qt, Sx/Si, Sp, Oc, No, Dc."] = "Chữ cái hợp lệ: K, M, B, T, Qa/Qd, Qi/Qt, Sx/Si, Sp, Oc, No, Dc.",
 		["Auto Buy Treats Needed For Level Goals"] = "Tự mua Treat đủ cho mục tiêu cấp",
 		["Auto Buy Upgrades"] = "Tự động mua nâng cấp",
 		["Auto Candles"] = "Tự động nhận Candles",
@@ -2356,6 +2311,7 @@ do
 		["Import Pattern"] = "Nhập mẫu (Pattern)",
 		["Import Route"] = "Nhập lộ trình",
 		["Improved Dodging"] = "Né tránh cải tiến",
+		["Show Movement Panel"] = "Hiện bảng di chuyển",
 		["Includes normal and golden cogmowers."] = "Bao gồm cả Cogmower thường và vàng.",
 		["Inspire"] = "Inspire",
 		["Instant Convert"] = "Đổi mật tức thì",
@@ -2846,6 +2802,8 @@ do
 		["inactive"] = "chưa bật",
 		["n/a"] = "không có",
 		["none"] = "không có",
+		["Auto Blue Farming & Convert"] = "Tự động Farm & Convert Blue",
+		["Auto Blue Planters"] = "Tự động Planter Blue",
 		["Auto Combat Gates"] = "Tự động Cổng Combat",
 		["Auto Hive, Star Treat & SSA"] = "Tự động Tổ ong, Star Treat & SSA",
 		["Auto Playbook"] = "Tự động Playbook",
@@ -2884,7 +2842,6 @@ do
 		["waiting"] = "đang chờ",
 	}
 
--- [ĐOẠN 042] tr: Dịch chuỗi theo ngôn ngữ đang chọn.
 	local function tr(text)
 		if type(text) ~= "string" then return text end
 		if not state or state.language ~= "vi" then return text end
@@ -3079,24 +3036,20 @@ local i18nRefreshers = {}
 local i18nCallbacks = {}
 local tabRawNames = {}
 
--- [ĐOẠN 043] ui.Tr: Dịch chuỗi theo ngôn ngữ đang chọn.
 ui.Tr = function(text)
 	return i18n.tr(text)
 end
 
--- [ĐOẠN 044] ui.TrFmt: Hàm phụ trợ xử lý logic cho thành phần này.
 ui.TrFmt = function(template, ...)
 	return string.format(i18n.tr(template), ...)
 end
 
--- [ĐOẠN 045] ui.OnLanguageChange: Đăng ký callback khi ngôn ngữ thay đổi.
 ui.OnLanguageChange = function(fn)
 	if type(fn) == "function" then
 		table.insert(i18nCallbacks, fn)
 	end
 end
 
--- [ĐOẠN 046] ui.SetLanguage: Đổi ngôn ngữ giao diện.
 ui.SetLanguage = function(lang)
 	state.language = (lang == "vi") and "vi" or "en"
 	for _, entry in ipairs(i18nRefreshers) do
@@ -3231,17 +3184,38 @@ do
 				else
 					local O = Z[2]
 					local l = n.Position - Z[1]
-					P.Position = UDim2.new(O.X.Scale, O.X.Offset + l.X, O.Y.Scale, O.Y.Offset + l.Y)
+					local newOffsetX = O.X.Offset + l.X
+					local newOffsetY = O.Y.Offset + l.Y
+					if P.Parent == ScreenGui then
+						local screenSize = ScreenGui.AbsoluteSize
+						local absX = O.X.Scale * screenSize.X + newOffsetX
+						local absY = O.Y.Scale * screenSize.Y + newOffsetY
+						newOffsetX = math.clamp(absX, 0, math.max(0, screenSize.X - P.AbsoluteSize.X)) - O.X.Scale * screenSize.X
+						newOffsetY = math.clamp(absY, 0, math.max(0, screenSize.Y - 25)) - O.Y.Scale * screenSize.Y
+					end
+					P.Position = UDim2.new(O.X.Scale, newOffsetX, O.Y.Scale, newOffsetY)
 				end
 			end
 		end
 	end))
 
-	connections:Add("stopdrag", UserInputService.InputEnded:Connect(function(n)
-		if n.UserInputType == Enum.UserInputType.MouseButton1 or n.UserInputType == Enum.UserInputType.Touch then
-			dragState = nil
+connections:Add("stopdrag", UserInputService.InputEnded:Connect(function(n)
+	if n.UserInputType == Enum.UserInputType.MouseButton1 or n.UserInputType == Enum.UserInputType.Touch then
+		if dragState then
+			for P, Z in pairs(dragState) do
+				if type(Z) == "table" and Z[3] and (n.Position - Z[1]).Magnitude < 6 then
+					Z[3](n.Position)
+				end
+				if type(Z) == "table" and P.Name == "Console" then
+					cfg.misc.consoleposx = P.Position.X.Offset
+					cfg.misc.consoleposy = P.Position.Y.Offset
+					saveConfig()
+				end
+			end
 		end
-	end))
+		dragState = nil
+	end
+end))
 
 	local title = "T-Roblox Group"
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
@@ -3669,7 +3643,13 @@ do
 		Frame8.BackgroundTransparency = 0.05
 		Frame8.BorderSizePixel = 0
 		Frame8.ClipsDescendants = true
-		Frame8.Position = UDim2.new(0, isDesktop and 775 or 475, 0, 100)
+		local consoleX = cfg.misc.consoleposx
+		local consoleY = cfg.misc.consoleposy
+		if type(consoleX) ~= "number" or consoleX < 0 then consoleX = isDesktop and 775 or 475 end
+		if type(consoleY) ~= "number" or consoleY < 0 then consoleY = 100 end
+		consoleX = math.clamp(consoleX, 0, math.max(0, ScreenGui.AbsoluteSize.X - vector24.X))
+		consoleY = math.clamp(consoleY, 0, math.max(0, ScreenGui.AbsoluteSize.Y - 30))
+		Frame8.Position = UDim2.new(0, consoleX, 0, consoleY)
 		Frame8.Size = UDim2.new(0, vector24.X, 0, vector24.Y)
 		Frame8.Visible = false
 		Frame8.Parent = ScreenGui
@@ -3717,30 +3697,57 @@ do
 		end)
 		clone.Parent = Frame8
 
-		clone.InputBegan:Connect(function(n)
+		local consoleExpanded = true
+
+		local function toggleConsole()
+			consoleExpanded = not consoleExpanded
+			local ok, err = pcall(function()
+				clone.Frame.Visible = consoleExpanded
+				Frame8.ClipsDescendants = true
+				Frame8.Size = consoleExpanded and UDim2.new(0, vector24.X, 0, vector24.Y) or UDim2.new(0, vector24.X, 0, 25)
+				indicator.Rotation = consoleExpanded and 90 or 180
+			end)
+			if logger and logger.log then logger.log("Console", consoleExpanded and "expanded" or "collapsed", ok and "" or tostring(err)) end
+		end
+
+		local function pressOnIndicator(n)
+			local p = indicator.AbsolutePosition
+			local s = indicator.AbsoluteSize
+			local function inside(pos)
+				return pos.X >= p.X - 4 and pos.X <= p.X + s.X + 4 and pos.Y >= p.Y - 4 and pos.Y <= p.Y + s.Y + 4
+			end
+			return inside(n.Position) or inside(n.Position - Vector3.new(0, 36, 0))
+		end
+
+		local function startDragConsole(n)
 			if n.UserInputType == Enum.UserInputType.MouseButton1 or n.UserInputType == Enum.UserInputType.Touch then
 				if not dragState then
 					dragState = {}
 				end
 
-				dragState[Frame8] = { n.Position, Frame8.Position }
+				local onInd = pressOnIndicator(n)
+				local collapsedAtPress = not consoleExpanded
+				local pressPos = n.Position
+				dragState[Frame8] = { pressPos, Frame8.Position, function(releasePos)
+					if (releasePos - pressPos).Magnitude >= 8 then return end
+					if onInd then
+						toggleConsole()
+					elseif collapsedAtPress and not consoleExpanded then
+						toggleConsole()
+					end
+				end }
 			end
-		end)
+		end
 
-		indicator.MouseButton1Click:Connect(function()
-			visible = not visible
-			clone.Frame.Visible = visible
-			TweenService:Create(Frame8, TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = visible and UDim2.new(0, vector24.X, 0, vector24.Y) or UDim2.new(0, vector24.X, 0, 25) }):Play()
-			TweenService:Create(indicator, TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Rotation = visible and 90 or 180 }):Play()
-		end)
+		indicator.InputBegan:Connect(startDragConsole)
+		clone.InputBegan:Connect(startDragConsole)
+		clone.Title.InputBegan:Connect(startDragConsole)
 
--- [ĐOẠN 047] logger.toggle: Bật/tắt trạng thái hoặc hiển thị thành phần.
 		logger.toggle = function(visible2)
 			logger.visible = visible2
 			Frame8.Visible = visible2
 		end
 
--- [ĐOẠN 048] logger.size: Lấy kích thước hiện tại của thành phần.
 		logger.size = function()
 			return Frame8.AbsoluteSize, Frame8.AbsolutePosition
 		end
@@ -3750,7 +3757,6 @@ do
 		local consoleLines = {}
 		local consoleLabels = {}
 
--- [ĐOẠN 049] logger.print: Ghi thông tin ra bảng log.
 		logger.print = function(level, textColor3, ...)
 			local args = { ... }
 			local message
@@ -3862,27 +3868,22 @@ do
 		end
 	end
 
--- [ĐOẠN 050] logger.log: Ghi thông báo vào hệ thống nhật ký.
 	logger.log = function(...)
 		logger.print("Info", Color3.fromRGB(255, 255, 255), ...)
 	end
 
--- [ĐOẠN 051] logger.debug: Ghi thông tin phục vụ gỡ lỗi.
 	logger.debug = function(...)
 		logger.print("Debug", Color3.fromRGB(255, 255, 255), ...)
 	end
 
--- [ĐOẠN 052] logger.warn: Ghi cảnh báo vào nhật ký.
 	logger.warn = function(...)
 		logger.print("Warn", Color3.fromRGB(255, 230, 30), ...)
 	end
 
--- [ĐOẠN 053] logger.error: Ghi lỗi vào nhật ký.
 	logger.error = function(...)
 		logger.print("Error", Color3.fromRGB(255, 0, 0), ...)
 	end
 
--- [ĐOẠN 054] logger.table: In hoặc ghi nội dung bảng dữ liệu vào log.
 	logger.table = function(...)
 		logger.print("Table", Color3.fromRGB(255, 255, 255), ...)
 	end
@@ -3903,7 +3904,7 @@ do
 		local ImageLabel4 = Instance.new("ImageLabel")
 		ImageLabel4.Name = "Image"
 		ImageLabel4.BackgroundTransparency = 1
-		ImageLabel4.Image = "rbxassetid://74093906388803"
+		ImageLabel4.Image = "rbxassetid://120901539385431"
 		ImageLabel4.Position = UDim2.new(0, 8, 0, 8)
 		ImageLabel4.Size = UDim2.new(0, 28, 0, 28)
 		ImageLabel4.Parent = ImageButton2
@@ -3938,22 +3939,51 @@ do
 		clone.Title.Text = "T-Roblox Group"
 		clone.Parent = ImageLabel
 
-		clone.InputBegan:Connect(function(n)
+		local windowExpanded = true
+
+		local function toggleWindow()
+			windowExpanded = not windowExpanded
+			local ok, err = pcall(function()
+				clone.Frame.Visible = windowExpanded
+				ImageLabel.ClipsDescendants = true
+				ImageLabel.Size = windowExpanded and UDim2.new(0, vector22.X, 0, vector22.Y) or UDim2.new(0, vector22.X, 0, 25)
+				indicator.Rotation = windowExpanded and 90 or 180
+			end)
+			if logger and logger.log then logger.log("Window", windowExpanded and "expanded" or "collapsed", ok and "" or tostring(err)) end
+		end
+
+		local function pressOnIndicator(n)
+			local p = indicator.AbsolutePosition
+			local s = indicator.AbsoluteSize
+			local function inside(pos)
+				return pos.X >= p.X - 4 and pos.X <= p.X + s.X + 4 and pos.Y >= p.Y - 4 and pos.Y <= p.Y + s.Y + 4
+			end
+			return inside(n.Position) or inside(n.Position - Vector3.new(0, 36, 0))
+		end
+
+		local function startDragWindow(n)
 			if n.UserInputType == Enum.UserInputType.MouseButton1 or n.UserInputType == Enum.UserInputType.Touch then
 				if not dragState then
 					dragState = {}
 				end
 
-				dragState[ImageLabel] = { n.Position, ImageLabel.Position }
+				local onInd = pressOnIndicator(n)
+				local collapsedAtPress = not windowExpanded
+				local pressPos = n.Position
+				dragState[ImageLabel] = { pressPos, ImageLabel.Position, function(releasePos)
+					if (releasePos - pressPos).Magnitude >= 8 then return end
+					if onInd then
+						toggleWindow()
+					elseif collapsedAtPress and not windowExpanded then
+						toggleWindow()
+					end
+				end }
 			end
-		end)
+		end
 
-		indicator.MouseButton1Click:Connect(function()
-			visible = not visible
-			clone.Frame.Visible = visible
-			TweenService:Create(ImageLabel, TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = visible and UDim2.new(0, vector22.X, 0, vector22.Y) or UDim2.new(0, vector22.X, 0, 25) }):Play()
-			TweenService:Create(indicator, TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Rotation = visible and 90 or 180 }):Play()
-		end)
+		indicator.InputBegan:Connect(startDragWindow)
+		clone.InputBegan:Connect(startDragWindow)
+		clone.Title.InputBegan:Connect(startDragWindow)
 	end
 
 	local Frame8 = Instance.new("Frame")
@@ -4090,7 +4120,6 @@ do
 		end
 	end)
 
--- [ĐOẠN 055] ui.AddTab: Tạo tab mới trong giao diện.
 	ui.AddTab = function(tabName, image, twoColumn, v71)
 		local clone = uiParts.tabbutton:Clone()
 		clone.Text = "        " .. ui.Tr(tabName)
@@ -4127,12 +4156,10 @@ do
 		local clone3 = uiParts.tab:Clone()
 		clone3.Parent = ScrollingFrame2
 
--- [ĐOẠN 056] tabApi.IsVisible: Kiểm tra thành phần có đang hiển thị hay không.
 		tabApi.IsVisible = function()
 			return tabVisible
 		end
 
--- [ĐOẠN 057] tabApi.SetVisible: Thiết lập trạng thái hiển thị của thành phần.
 		tabApi.SetVisible = function(visible2)
 			tabVisible = visible2 and true or false
 			hiddenTabs[clone] = not tabVisible or nil
@@ -4195,12 +4222,19 @@ do
 			end
 		end)
 
-		-- Chon tab bang code, dung chung logic voi thao tac bam tab.
-		tabApi.Select = function()
-			if not tabVisible then return false end
+		clone.MouseButton1Click:Connect(function()
+			if not tabVisible then
+				return
+			end
 			if activeTabButton ~= clone then
-				if activeTabFrame then activeTabFrame.Parent = nil end
-				if activeTabFrame2 then activeTabFrame2.Parent = nil end
+				if activeTabFrame then
+					activeTabFrame.Parent = nil
+				end
+
+				if activeTabFrame2 then
+					activeTabFrame2.Parent = nil
+				end
+
 				if activeTabButton then
 					TweenService:Create(activeTabButton, TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { BackgroundTransparency = 0.96 }):Play()
 				end
@@ -4209,16 +4243,12 @@ do
 				activeTabButton = clone
 				activeTabFrame = ScrollingFrame2
 				activeTabFrame2 = nil
+
 				if isDesktop and twoColumn then
 					activeTabFrame2 = ScrollingFrame3
 					ScrollingFrame3.Parent = ImageLabel
 				end
 			end
-			return true
-		end
-
-		clone.MouseButton1Click:Connect(function()
-			tabApi.Select()
 		end)
 
 		if v71 then
@@ -4228,7 +4258,6 @@ do
 			activeTabFrame = ScrollingFrame2
 		end
 
--- [ĐOẠN 058] tabApi.AddFolder: Tạo nhóm/mục chứa các điều khiển trong tab.
 		tabApi.AddFolder = function(folderName, useRightColumn)
 			local folderApi = {}
 			local v76 = false
@@ -4258,7 +4287,6 @@ do
 			clone4.LayoutOrder = folderOrder
 			clone4.Parent = folderParent
 
--- [ĐOẠN 059] folderApi.AddHorizontalAlignment: Thiết lập căn chỉnh ngang cho giao diện.
 			folderApi.AddHorizontalAlignment = function(n)
 				local H = uiParts.ha:Clone()
 
@@ -4269,7 +4297,6 @@ do
 				H.Parent = box
 			end
 
--- [ĐOẠN 060] folderApi.AddLabel: Thêm nhãn văn bản vào giao diện.
 			folderApi.AddLabel = function(n)
 				local L = uiParts.label:Clone()
 				local lastRendered = ui.Tr(n)
@@ -4286,43 +4313,18 @@ do
 				return L
 			end
 
--- [ĐOẠN 061] folderApi.AddButton: Tạo nút và gắn callback khi nhấn.
 			folderApi.AddButton = function(text, callback, width)
 				table.insert(fieldClones, { text, clone, clone4 })
 				local clone5 = uiParts.button:Clone()
-				local isProgressionTab = tabName == "Progression"
+
+				if width then
+					clone5.Size = UDim2.new(0, width, 0, 20)
+				end
 
 				clone5.Text = ui.Tr(text)
-				if isProgressionTab then
-					clone5.TextSize = clone5.TextSize + 1
-					clone5.TextWrapped = true
-					clone5.TextTruncate = Enum.TextTruncate.None
-					local textService = getService("TextService")
-					local function resizeProgressionButton()
-						local caption = clone5.Text or ""
-						local availableWidth = box.AbsoluteSize.X - 18
-						if availableWidth < 80 then availableWidth = math.max(80, (width or 300)) end
-						local maxTextWidth = math.max(40, availableWidth - 16)
-						local singleLine = textService:GetTextSize(caption, clone5.TextSize, clone5.Font, Vector2.new(10000, 100))
-						local wrapped = textService:GetTextSize(caption, clone5.TextSize, clone5.Font, Vector2.new(maxTextWidth, 1000))
-						local buttonWidth = math.min(math.ceil(singleLine.X) + 16, availableWidth)
-						local buttonHeight = math.max(22, math.ceil(wrapped.Y) + 6)
-						clone5.Size = UDim2.new(0, buttonWidth, 0, buttonHeight)
-					end
-					resizeProgressionButton()
-					box:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeProgressionButton)
-					table.insert(i18nRefreshers, function()
-						clone5.Text = ui.Tr(text)
-						resizeProgressionButton()
-					end)
-				else
-					if width then
-						clone5.Size = UDim2.new(0, width, 0, 20)
-					end
-					table.insert(i18nRefreshers, function()
-						clone5.Text = ui.Tr(text)
-					end)
-				end
+				table.insert(i18nRefreshers, function()
+					clone5.Text = ui.Tr(text)
+				end)
 				clone5.Parent = box
 
 				clone5.MouseButton1Click:Connect(function()
@@ -4349,7 +4351,6 @@ do
 				end)
 			end
 
--- [ĐOẠN 062] folderApi.AddSwitch: Tạo công tắc bật/tắt và liên kết cấu hình.
 			folderApi.AddSwitch = function(text, callback, configSource, configKey, options)
 				local switchApi = {}
 				local rawTitle = text
@@ -4447,7 +4448,10 @@ do
 					end
 				end)
 
--- [ĐOẠN 063] switchApi.Set: Cập nhật giá trị của điều khiển.
+				switchApi.Get = function()
+					return isOn
+				end
+
 				switchApi.Set = function(newState)
 					isOn = newState
 					switch.Text = isOn and utf8.char(10003) or ""
@@ -4462,7 +4466,6 @@ do
 					end
 				end
 
--- [ĐOẠN 064] switchApi.SetTitle: Thay đổi tiêu đề của điều khiển.
 				switchApi.SetTitle = function(text2)
 					rawTitle = text2
 					title2.Text = ui.Tr(rawTitle)
@@ -4471,12 +4474,10 @@ do
 					title2.Text = ui.Tr(rawTitle)
 				end)
 
--- [ĐOẠN 065] switchApi.IsVisible: Kiểm tra thành phần có đang hiển thị hay không.
 				switchApi.IsVisible = function()
 					return clone5.Visible
 				end
 
--- [ĐOẠN 066] switchApi.SetVisible: Thiết lập trạng thái hiển thị của thành phần.
 				switchApi.SetVisible = function(visible2)
 					clone5.Visible = visible2
 				end
@@ -4485,7 +4486,6 @@ do
 				return switchApi
 			end
 
--- [ĐOẠN 067] folderApi.AddTextBox: Tạo ô nhập văn bản.
 			folderApi.AddTextBox = function(placeholderText, callback, text, skipInitialCallback, options)
 				local textBoxApi = {}
 				local clone5 = uiParts.textbox:Clone()
@@ -4526,7 +4526,6 @@ do
 					end
 				end
 
--- [ĐOẠN 068] textBoxApi.Set: Cập nhật giá trị của điều khiển.
 				textBoxApi.Set = function(text2)
 					if text2 then
 						textBox.Text = text2
@@ -4538,7 +4537,6 @@ do
 				return textBoxApi
 			end
 
--- [ĐOẠN 069] folderApi.AddDropdown: Tạo danh sách lựa chọn thả xuống.
 			folderApi.AddDropdown = function(dropdownTitle, items, itemsAreKeyed, callback, configSource, configKey, options)
 				local isOpen = false
 				local selected = {}
@@ -4575,7 +4573,6 @@ do
 					end
 				end
 
--- [ĐOẠN 070] dropdownApi.Set: Cập nhật giá trị của điều khiển.
 				dropdownApi.Set = function(newValue)
 					if newValue then
 						if not multiple or not itemsAreKeyed then
@@ -4643,7 +4640,6 @@ do
 					end
 				end
 
--- [ĐOẠN 071] dropdownApi.Add: Thêm mục hoặc đăng ký thành phần vào danh sách quản lý.
 				dropdownApi.Add = function(itemName, isSelected)
 					local indentPrefix = "   "
 					local selectedIndent = " "
@@ -4777,7 +4773,6 @@ do
 					end
 				end
 
--- [ĐOẠN 072] dropdownApi.Remove: Xóa mục khỏi danh sách.
 				dropdownApi.Remove = function(itemName)
 					for _, child in ipairs(objects:GetChildren()) do
 						if child.ClassName == "TextButton" and buttonKeys[child] == itemName then
@@ -4789,7 +4784,6 @@ do
 					end
 				end
 
--- [ĐOẠN 073] dropdownApi.SetTitle: Thay đổi tiêu đề của điều khiển.
 				dropdownApi.SetTitle = function(newTitle)
 					rawTitle = newTitle
 					dropdownTitle = newTitle
@@ -4800,7 +4794,6 @@ do
 					end
 				end
 
--- [ĐOẠN 074] dropdownApi.SetValue: Thiết lập giá trị đang được chọn.
 				dropdownApi.SetValue = function(newValue)
 					currentSingleValue = newValue
 					textButton2.Text = "   " .. ui.Tr(rawTitle) .. ": " .. ui.Tr(tostring(newValue))
@@ -4821,17 +4814,14 @@ do
 					end
 				end)
 
--- [ĐOẠN 075] dropdownApi.IsVisible: Kiểm tra thành phần có đang hiển thị hay không.
 				dropdownApi.IsVisible = function()
 					return clone5.Visible
 				end
 
--- [ĐOẠN 076] dropdownApi.SetVisible: Thiết lập trạng thái hiển thị của thành phần.
 				dropdownApi.SetVisible = function(visible2)
 					clone5.Visible = visible2
 				end
 
--- [ĐOẠN 077] dropdownApi.Toggle: Bật/tắt trạng thái hoặc hiển thị thành phần.
 				dropdownApi.Toggle = function(open)
 					if #objects:GetChildren() - 2 > 0 then
 						isOpen = open
@@ -5037,7 +5027,6 @@ do
 				return dropdownApi
 			end
 
--- [ĐOẠN 078] folderApi.AddSlider: Tạo thanh trượt điều chỉnh giá trị.
 			folderApi.AddSlider = function(sliderTitle, callback, minValue, maxValue, configSource, configKey, options)
 				table.insert(fieldClones, { sliderTitle, clone, clone4 })
 				local sliderApi = {}
@@ -5059,7 +5048,6 @@ do
 					title2.Position = UDim2.new(0, 0, 0.5, -10)
 				end
 
--- [ĐOẠN 079] v90: Hàm nội bộ đã bị đặt tên rút gọn; xử lý logic phụ trợ của khu vực này.
 				local function v90(v91)
 					local v92 = math.clamp(v91.Position.X - clone5.AbsolutePosition.X, 0, clone5.AbsoluteSize.X)
 					local v93 = minValue + v92 / clone5.AbsoluteSize.X * (maxValue - minValue)
@@ -5084,7 +5072,6 @@ do
 					dragState[v90] = "slider"
 				end)
 
--- [ĐOẠN 080] sliderApi.Set: Cập nhật giá trị của điều khiển.
 				sliderApi.Set = function(newValue)
 					local maxWidth = isDesktop and twoColumn and ImageLabel.AbsoluteSize.X * 0.5 - 47 - 5 - 10 - 15
 					maxWidth = maxWidth or ImageLabel.AbsoluteSize.X - 95 - 5 - 10 - 15
@@ -5102,12 +5089,10 @@ do
 					end
 				end
 
--- [ĐOẠN 081] sliderApi.SetVisible: Thiết lập trạng thái hiển thị của thành phần.
 				sliderApi.SetVisible = function(visible2)
 					clone5.Visible = visible2
 				end
 
--- [ĐOẠN 082] sliderApi.SetTitle: Thay đổi tiêu đề của điều khiển.
 				sliderApi.SetTitle = function(newTitle)
 					rawTitle = newTitle
 					title2.Text = left and "   " .. ui.Tr(rawTitle) or ui.Tr(rawTitle)
@@ -5127,7 +5112,6 @@ do
 				return sliderApi
 			end
 
--- [ĐOẠN 083] folderApi.AddModal: Tạo cửa sổ hộp thoại.
 			folderApi.AddModal = function(n, y, o, Z, p)
 				table.insert(fieldClones, { n, clone, clone4 })
 				local P = uiParts.button:Clone()
@@ -5143,7 +5127,6 @@ do
 				end)
 			end
 
--- [ĐOẠN 084] folderApi.AddAmuletModal: Tạo hộp thoại cấu hình amulet.
 			folderApi.AddAmuletModal = function(n, y, o)
 				table.insert(fieldClones, { n, clone, clone4 })
 				local H = uiParts.button:Clone()
@@ -5159,7 +5142,6 @@ do
 				end)
 			end
 
--- [ĐOẠN 085] folderApi.AddBeeModal: Tạo hộp thoại cấu hình ong.
 			folderApi.AddBeeModal = function(text, configKey, v81)
 				local TextButton3 = Instance.new("TextButton")
 				TextButton3.Name = "Button"
@@ -5354,7 +5336,6 @@ do
 				table.insert(fieldClones, { text, clone, clone4 })
 			end
 
--- [ĐOẠN 086] folderApi.Toggle: Bật/tắt trạng thái hoặc hiển thị thành phần.
 			folderApi.Toggle = function(visible2, v80)
 				if not (not v80 or isDesktop) then
 					return
@@ -5385,7 +5366,6 @@ do
 				TweenService:Create(textButton.Indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Rotation = visible2 and 90 or 180 }):Play()
 			end
 
--- [ĐOẠN 087] folderApi.Refresh: Làm mới dữ liệu hoặc giao diện.
 			folderApi.Refresh = function()
 				if v79 then
 					for k in pairs(dropdowns) do
@@ -5415,12 +5395,10 @@ do
 				end
 			end
 
--- [ĐOẠN 088] folderApi.IsVisible: Kiểm tra thành phần có đang hiển thị hay không.
 			folderApi.IsVisible = function()
 				return clone4.Visible and clone4.Parent ~= nil
 			end
 
--- [ĐOẠN 089] folderApi.SetVisible: Thiết lập trạng thái hiển thị của thành phần.
 			folderApi.SetVisible = function(visible2)
 				local isVisible = visible2 and true or false
 				hiddenFolders[clone4] = not isVisible or nil
@@ -5446,7 +5424,6 @@ do
 		return tabApi
 	end
 
--- [ĐOẠN 090] ui.Modal: Hiển thị hộp thoại nhập/chọn dữ liệu.
 	ui.Modal = function(text, entryNames, entryInfo)
 		local Modal = ScreenGui:FindFirstChild("Modal")
 
@@ -5518,7 +5495,6 @@ do
 			bqbuyconf = cfg.rbc.upgrades
 		end
 
--- [ĐOẠN 091] addEntry: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function addEntry(itemName, itemConfig)
 			local clone2 = uiParts.switch:Clone()
 			clone2.Name = "Frame"
@@ -5612,7 +5588,6 @@ do
 				local sliderMin = itemInfo[2]
 				local sliderMax = itemInfo[3]
 
--- [ĐOẠN 092] v79: Hàm nội bộ đã bị đặt tên rút gọn; xử lý logic phụ trợ của khu vực này.
 				local function v79(v80)
 					local v81 = math.clamp(v80.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
 					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v81, 0, 20) }):Play()
@@ -5663,7 +5638,6 @@ do
 				title2.TextXAlignment = Enum.TextXAlignment.Left
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
--- [ĐOẠN 093] v77: Hàm nội bộ đã bị đặt tên rút gọn; xử lý logic phụ trợ của khu vực này.
 				local function v77(v78)
 					local v79 = math.clamp(v78.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
 					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v79, 0, 20) }):Play()
@@ -5729,7 +5703,6 @@ do
 				title2.TextXAlignment = Enum.TextXAlignment.Left
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
--- [ĐOẠN 094] v78: Hàm nội bộ đã bị đặt tên rút gọn; xử lý logic phụ trợ của khu vực này.
 				local function v78(v79)
 					local v80 = math.clamp(v79.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
 					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v80, 0, 20) }):Play()
@@ -5797,7 +5770,6 @@ do
 				title2.TextXAlignment = Enum.TextXAlignment.Left
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
--- [ĐOẠN 095] v77: Hàm nội bộ đã bị đặt tên rút gọn; xử lý logic phụ trợ của khu vực này.
 				local function v77(v78)
 					local v79 = math.clamp(v78.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
 					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v79, 0, 20) }):Play()
@@ -5843,7 +5815,6 @@ do
 					local isOpen = false
 					local selected = {}
 
--- [ĐOẠN 096] addOption: Hàm phụ trợ xử lý logic cho thành phần này.
 					local function addOption(optionName, isSelected)
 						local TextButton3 = Instance.new("TextButton")
 						TextButton3.Name = "DropdownButton"
@@ -5944,7 +5915,6 @@ do
 				local isOpen = false
 				local selected = {}
 
--- [ĐOẠN 097] addOption: Hàm phụ trợ xử lý logic cho thành phần này.
 				local function addOption(optionName, isSelected)
 					local TextButton3 = Instance.new("TextButton")
 					TextButton3.Name = "DropdownButton"
@@ -6039,7 +6009,6 @@ do
 					title2.TextXAlignment = Enum.TextXAlignment.Left
 					title2.Position = UDim2.new(0, 0, 0.5, -10)
 
--- [ĐOẠN 098] v77: Hàm nội bộ đã bị đặt tên rút gọn; xử lý logic phụ trợ của khu vực này.
 					local function v77(v78)
 						local v79 = math.clamp(v78.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
 						TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v79, 0, 20) }):Play()
@@ -6271,7 +6240,6 @@ do
 				title2.TextXAlignment = Enum.TextXAlignment.Left
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
--- [ĐOẠN 099] v78: Hàm nội bộ đã bị đặt tên rút gọn; xử lý logic phụ trợ của khu vực này.
 				local function v78(v79)
 					local v80 = math.clamp(v79.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
 					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v80, 0, 20) }):Play()
@@ -6311,7 +6279,6 @@ do
 				local isOpen = false
 				local selected = {}
 
--- [ĐOẠN 100] addOption: Hàm phụ trợ xử lý logic cho thành phần này.
 				local function addOption(optionName, isSelected)
 					local TextButton3 = Instance.new("TextButton")
 					TextButton3.Name = "DropdownButton"
@@ -6401,7 +6368,6 @@ do
 		clone2.Parent = box
 	end
 
--- [ĐOẠN 101] ui.AmuletModal: Hàm phụ trợ xử lý logic cho thành phần này.
 	ui.AmuletModal = function(text, amuletKey, v70)
 		local Modal = ScreenGui:FindFirstChild("Modal")
 
@@ -6446,7 +6412,6 @@ do
 		local amuletData = state.amulets[v70 and text or selectedTier .. " " .. text]
 		local statRows = {}
 
--- [ĐOẠN 102] getStatSuffix: Lấy dữ liệu hoặc đối tượng cần sử dụng.
 		local function getStatSuffix(statText, v78)
 			if string.find(statText, "+Passive:") then
 				return "+Passive:"
@@ -6462,7 +6427,6 @@ do
 			return v78 == "Mul" and "x" or "+"
 		end
 
--- [ĐOẠN 103] addStatRow: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function addStatRow(parent, v78, statConfig, text2, minValue, maxValue, stepSize, hasRequired, v84)
 			local statEntry = statConfig[text2]
 			local isPassive = string.find(text2, "Passive") ~= nil
@@ -6546,7 +6510,6 @@ do
 				title2.TextXAlignment = Enum.TextXAlignment.Left
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
--- [ĐOẠN 104] v91: Hàm nội bộ đã bị đặt tên rút gọn; xử lý logic phụ trợ của khu vực này.
 				local function v91(v92)
 					local v93 = math.clamp(v92.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
 					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v93, 0, 20) }):Play()
@@ -6585,7 +6548,6 @@ do
 			end
 		end
 
--- [ĐOẠN 105] buildPoolRows: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function buildPoolRows()
 			for i, pool in ipairs(amuletData) do
 				local Frame12 = Instance.new("Frame")
@@ -6673,7 +6635,6 @@ do
 			local indicator = textButton.Indicator
 			local isOpen = false
 
--- [ĐOẠN 106] toggleDropdown: Hàm phụ trợ xử lý logic cho thành phần này.
 			local function toggleDropdown()
 				isOpen = not isOpen
 				local dropdownHeight = 0
@@ -6694,7 +6655,6 @@ do
 				box2.Size = UDim2.new(1, 0, 1, isOpen and -25 or -20)
 			end
 
--- [ĐOẠN 107] addOption: Hàm phụ trợ xử lý logic cho thành phần này.
 			local function addOption(optionName)
 				local TextButton3 = Instance.new("TextButton")
 				TextButton3.Name = "DropdownButton"
@@ -6752,7 +6712,6 @@ do
 		buildPoolRows()
 	end
 
--- [ĐOẠN 108] ui.Notify: Hiển thị thông báo cho người chơi.
 	ui.Notify = function(text, text2)
 		if ScreenGui:FindFirstChild("Tooltip") then
 			ScreenGui.Tooltip:Destroy()
@@ -6831,13 +6790,15 @@ do
 	controls.rbcboosts.SetVisible(false)
 	controls.dev.SetVisible(false)
 
+	-- [FIX MOBILE] Keep the Progression tab visible after the menu is initialized.
+	controls.progression.SetVisible(true)
+
 	currentField = nil
 	position = nil
 	currentFieldName = nil
 	vector = nil
 	availableFields = {}
 
--- [ĐOẠN 109] setField: Thiết lập cánh đồng đang được chọn.
 	setField = function(fieldName)
 		if currentFieldName ~= fieldName then
 			currentField = workspace.FlowerZones[fieldName]
@@ -6896,7 +6857,6 @@ do
 		end
 	end
 
--- [ĐOẠN 110] getFieldAt: Xác định cánh đồng tại vị trí được truyền vào.
 	getFieldAt = function(point)
 		local raycastParams = RaycastParams.new()
 		raycastParams.FilterDescendantsInstances = { workspace.FlowerZones }
@@ -6908,7 +6868,6 @@ do
 		return hit.Instance
 	end
 
--- [ĐOẠN 111] isPathClear: Kiểm tra đường di chuyển có bị chặn hay không.
 	isPathClear = function(target, avoid, v71, v72, v73)
 		local position2 = getRootPart().Position
 		local offset = target - position2
@@ -6962,7 +6921,6 @@ do
 		end
 	end
 
--- [ĐOẠN 112] randomFieldPosition: Chọn vị trí ngẫu nhiên trong cánh đồng.
 	randomFieldPosition = function(constraints, widen, v71)
 		local x = vector.X
 		local z = vector.Z
@@ -7071,7 +7029,6 @@ do
 		return vector5
 	end
 
--- [ĐOẠN 113] updateAvailableFields: Cập nhật danh sách cánh đồng có thể sử dụng.
 	updateAvailableFields = function(forceUpdate)
 		local autoquest = cfg.autoquest
 		local bees = state.bees
@@ -7268,7 +7225,6 @@ do
 	}
 
 	if workspace:FindFirstChild("Collectibles") then
--- [ĐOẠN 114] v69: Hàm nội bộ đã bị đặt tên rút gọn; xử lý logic phụ trợ của khu vực này.
 		local function v69(target)
 			local distance = distanceTo(target)
 			local tween = TweenService:Create(getRootPart(), TweenInfo.new(distance / 200, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), { CFrame = CFrame.new(target) })
@@ -7647,7 +7603,7 @@ do
 			tracked.totems[n] = true
 		elseif L == "PollenHealthBar" and cfg.stickbug.enabled then
 			tracked.stickbugtext[n] = true
-		elseif (L == "Gust" or L == "TornadoInstance") and cfg.combat.killwindy then
+		elseif (L == "Gust" or L == "TornadoInstance") and cfg.combat.killwindy and not (state.roboRepair and state.roboRepair.forceWindy) then
 			tracked.avoid[n] = 22
 		elseif L == "PetalPart" and (cfg.autofarm.farmblooms or cfg.autofarm.farmpetals or cfg.autoquest.blooms) then
 			tracked.petals[n] = true
@@ -7703,7 +7659,6 @@ do
 		end
 	end))
 
--- [ĐOẠN 115] watchBalloons: Bật/tắt theo dõi bóng bay.
 	watchBalloons = function(enable)
 		if not enable or connections:Get("balloons") then
 			if not enable and not cfg.autofarm.farmballoons2 and not cfg.face.balloons and not cfg.face.gballoons then
@@ -7730,7 +7685,6 @@ do
 		end
 	end
 
--- [ĐOẠN 116] watchClouds: Bật/tắt theo dõi đám mây.
 	watchClouds = function(enable)
 		if not enable or connections:Get("clouds") then
 			if not enable and not cfg.combat.killwindy and not cfg.autofarm.farmclouds then
@@ -7752,7 +7706,6 @@ do
 		end
 	end
 
--- [ĐOẠN 117] watchDupedTokens: Theo dõi token nhân bản.
 	watchDupedTokens = function(enable)
 		if not enable or connections:Get("dupedtokens") then
 			if not enable and not cfg.autoquest.dupedtokens and not cfg.autofarm.farmdupedtokens and not cfg.autofarm.betterlineups and not cfg.autofarm.gooundersmiley then
@@ -7787,7 +7740,6 @@ do
 		end
 	end
 
--- [ĐOẠN 118] watchStations: Theo dõi các trạm/vật thể tương tác.
 	watchStations = function(enable)
 		if not enable or connections:Get("stations") then
 			if not enable and not cfg.autofarm.farmprecise and not cfg.autofarm.farmprecisemark and not cfg.convert.standInPrecise then
@@ -7844,7 +7796,6 @@ do
 		end
 	end
 
--- [ĐOẠN 119] watchAlerts: Theo dõi cảnh báo trong trò chơi.
 	watchAlerts = function(enable)
 		if not (not enable or connections:Get("alert")) then
 			connections:Add("alert", localPlayer.PlayerGui.ScreenGui.Alerts.ChildAdded:Connect(function(child)
@@ -7855,7 +7806,7 @@ do
 					if not cfg.beesmas.gummybeacon or not string.find(text, "Sights set on") then
 						local now, now2, text2, ticketAmount, stats, secondDiceField, time, firstDiceField
 
-						if not cfg.autoquest.dupedtokens or not string.find(text, "Science Bear") then
+						if not (cfg.autoquest.dupedtokens or (state.roboRepair and state.roboRepair.dupedNeeded)) or not string.find(text, "Science Bear") then
 							if string.find(text, "The dice boosted") then
 								firstDiceField = findMatch(availableFields, text, true)
 
@@ -7999,7 +7950,6 @@ do
 		end
 	end
 
--- [ĐOẠN 120] watchFlames: Theo dõi hiệu ứng lửa.
 	watchFlames = function(enable)
 		if not enable or connections:Get("flames") then
 			if not enable and not cfg.face.fires and not cfg.autofarm.farmfires and not cfg.autofarm.autoscorchingstar and not cfg.rbc.betterrefreshflames then
@@ -8017,7 +7967,6 @@ do
 		end
 	end
 
--- [ĐOẠN 121] watchFlowers: Theo dõi hoa trên cánh đồng.
 	watchFlowers = function(enable)
 		if not enable or connections:Get("flowers") then
 			if not enable and not cfg.autofarm.farmleaves and not cfg.autoquest.ants then
@@ -8048,7 +7997,6 @@ do
 		end
 	end
 
--- [ĐOẠN 122] watchBlooms: Theo dõi vùng hoa nở/bloom.
 	watchBlooms = function(enable)
 		if not enable or connections:Get("blooms") then
 			if not enable and not cfg.autofarm.farmblooms and not cfg.face.blooms then
@@ -8067,17 +8015,16 @@ do
 		end
 	end
 
--- [ĐOẠN 123] watchNpcBees: Theo dõi ong NPC.
 	watchNpcBees = function(enable)
 		if not enable or connections:Get("npcbees") then
-			if not enable and not cfg.combat.killwindy and not cfg.autofarm.farmfireflies then
+			if not enable and not cfg.combat.killwindy and not cfg.autofarm.farmfireflies and not (state.roboRepair and (state.roboRepair.forceWindy or state.roboRepair.fireflyNeeded)) then
 				connections:Cancel("npcbees")
 				connections:Cancel("npcbees2")
 			end
 		else
 			connections:Add("npcbees", workspace.NPCBees.ChildAdded:Connect(function(child)
-				if child.Name ~= "Windy" or not cfg.combat.killwindy then
-					if not (child.Name ~= "Firefly" or not cfg.autofarm.farmfireflies) then
+				if child.Name ~= "Windy" or not (cfg.combat.killwindy or (state.roboRepair and state.roboRepair.forceWindy)) then
+					if not (child.Name ~= "Firefly" or not (cfg.autofarm.farmfireflies or (state.roboRepair and state.roboRepair.fireflyNeeded))) then
 						tracked.fireflies[child] = true
 					end
 				else
@@ -8086,8 +8033,8 @@ do
 			end))
 
 			connections:Add("npcbees2", workspace.NPCBees.ChildRemoved:Connect(function(child)
-				if child.Name ~= "Windy" or not cfg.combat.killwindy then
-					if not (child.Name ~= "Firefly" or not cfg.autofarm.farmfireflies) then
+				if child.Name ~= "Windy" or not (cfg.combat.killwindy or (state.roboRepair and state.roboRepair.forceWindy)) then
+					if not (child.Name ~= "Firefly" or not (cfg.autofarm.farmfireflies or (state.roboRepair and state.roboRepair.fireflyNeeded))) then
 						tracked.fireflies[child] = nil
 					end
 				else
@@ -8096,8 +8043,8 @@ do
 			end))
 
 			for _, child in ipairs(workspace.NPCBees:GetChildren()) do
-				if child.Name ~= "Windy" or not cfg.combat.killwindy then
-					if not (child.Name ~= "Firefly" or not cfg.autofarm.farmfireflies) then
+				if child.Name ~= "Windy" or not (cfg.combat.killwindy or (state.roboRepair and state.roboRepair.forceWindy)) then
+					if not (child.Name ~= "Firefly" or not (cfg.autofarm.farmfireflies or (state.roboRepair and state.roboRepair.fireflyNeeded))) then
 						tracked.fireflies[child] = true
 					end
 				else
@@ -8107,7 +8054,6 @@ do
 		end
 	end
 
--- [ĐOẠN 124] watchRbcMobs: Theo dõi quái trong Robo Bear Challenge.
 	watchRbcMobs = function(enable)
 		if not enable or connections:Get("rbcmobs") then
 			if not enable and not cfg.rbc.enabled and not cfg.beesmas.roboparty then
@@ -8153,7 +8099,6 @@ do
 		end
 	end
 
--- [ĐOẠN 125] findMeteor: Tìm thiên thạch trong khu vực trò chơi.
 	findMeteor = function(anyField)
 		local bestMeteor = nil
 
@@ -8177,14 +8122,12 @@ do
 		return bestMeteor.v, bestMeteor.field
 	end
 
--- [ĐOẠN 126] input.prepareInput: Chuẩn bị hệ thống giả lập thao tác đầu vào.
 	input.prepareInput = function()
 		VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, localPlayer, 1)
 		VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, localPlayer, 1)
 		RunService.Heartbeat:Wait()
 	end
 
--- [ĐOẠN 127] input.pressKey: Giả lập nhấn hoặc giữ phím.
 	input.pressKey = function(key, hold)
 		VirtualInputManager:SendKeyEvent(true, key, false, localPlayer)
 
@@ -8198,13 +8141,11 @@ do
 	end
 end
 
--- [ĐOẠN 128] input.getButtonPosition: Lấy tọa độ nút giao diện.
 input.getButtonPosition = function(button)
 	local absolutePos = button.AbsolutePosition + (localPlayer.PlayerGui.ScreenGui.AbsolutePosition - ScreenGui.AbsolutePosition) + button.AbsoluteSize / 2
 	return absolutePos.X, absolutePos.Y
 end
 
--- [ĐOẠN 129] input.pressButton: Giả lập nhấn nút giao diện.
 input.pressButton = function(owner, button, v63, v64, useActivated)
 	if not useActivated then
 		secureCall(firesignal, button.MouseButton1Click)
@@ -8215,7 +8156,6 @@ input.pressButton = function(owner, button, v63, v64, useActivated)
 	RunService.Heartbeat:Wait()
 end
 
--- [ĐOẠN 130] input.pressActivateButton: Thực hiện thao tác kích hoạt nút.
 input.pressActivateButton = function(owner, shouldPress, throwIfBlocked)
 	waitForLanding()
 	local activateButton = gameGui.ActivateButton
@@ -8240,7 +8180,6 @@ input.pressActivateButton = function(owner, shouldPress, throwIfBlocked)
 	return true
 end
 
--- [ĐOẠN 131] input.open: Mở menu hoặc giao diện tương tác.
 input.open = function(owner, menu, menuName, apiName, apiArg)
 	for i = 1, 2 do
 		if not menu.Visible then
@@ -8266,7 +8205,6 @@ input.open = function(owner, menu, menuName, apiName, apiArg)
 	end
 end
 
--- [ĐOẠN 132] input.questionBox: Hiển thị hộp thoại câu hỏi và chờ lựa chọn.
 input.questionBox = function(owner, answerYes, timeout)
 	local questionBox = localPlayer.PlayerGui.ScreenGui.QuestionBox
 	local now = os.clock()
@@ -8288,7 +8226,6 @@ input.questionBox = function(owner, answerYes, timeout)
 	return true
 end
 
--- [ĐOẠN 133] input.handleShiftLock: Điều khiển trạng thái Shift Lock.
 input.handleShiftLock = function(owner)
 	if UserInputService.MouseIcon ~= "rbxasset://textures/MouseLockedCursor.png" then
 		owner.prepareInput()
@@ -8301,7 +8238,6 @@ input.handleShiftLock = function(owner)
 	end
 end
 
--- [ĐOẠN 134] input.closeEggMenu: Đóng giao diện ấp trứng.
 input.closeEggMenu = function(owner)
 	local menus = localPlayer.PlayerGui.ScreenGui.Menus
 	local content = menus.Children.Eggs.Content
@@ -8316,7 +8252,6 @@ input.closeEggMenu = function(owner)
 	end
 end
 
--- [ĐOẠN 135] inventory.GetName: Lấy tên vật phẩm từ mã/khóa trứng.
 inventory.GetName = function(owner, eggKey)
 	if not owner.names then
 		local eggTypes = secureCall(gameApi.EggTypes)
@@ -8330,7 +8265,6 @@ inventory.GetName = function(owner, eggKey)
 	return owner.names[eggKey]
 end
 
--- [ĐOẠN 136] inventory.Fetch: Lấy hoặc làm mới dữ liệu kho đồ.
 inventory.Fetch = function(owner)
 	local Eggs = gameApi:Cache("Eggs")
 	local owned = {}
@@ -8351,7 +8285,6 @@ end
 do
 	local rates = { gained = {}, used = {}, rbcGained = {}, rbcUsed = {}, rbcSeconds = 0 }
 	inventory.hourly = rates
--- [ĐOẠN 137] rates:Observe: Ghi nhận trạng thái hiện tại để thống kê.
 	function rates:Observe(snapshot, now)
 		if type(snapshot) ~= "table" then return false end
 		local copy = {}
@@ -8378,7 +8311,6 @@ do
 		self.previous = copy
 		return true
 	end
--- [ĐOẠN 138] rates:Sample: Lấy mẫu dữ liệu phục vụ thống kê.
 	function rates:Sample()
 		local ok, snapshot = pcall(function()
 			if not inventory or not gameApi or type(gameApi:Cache("Eggs")) ~= "table" then return nil end
@@ -8391,7 +8323,6 @@ do
 		self.rbcActive,self.rbcObserved=active,now
 		return self:Observe(snapshot, now)
 	end
--- [ĐOẠN 139] rates:Kind: Phân loại loại dữ liệu/sự kiện.
 	function rates:Kind(name)
 		local key = string.lower(name):gsub("[%s_%-]", "")
 		if key == "ticket" or key == "tickets" then return "ticket" end
@@ -8403,7 +8334,6 @@ do
 		end
 		return "material"
 	end
--- [ĐOẠN 140] rates:Report: Tạo báo cáo thống kê.
 	function rates:Report(now)
 		local seconds = self.started and math.max(0, now-self.started) or 0
 		local factor = seconds >= 1 and 3600/seconds or 0
@@ -8425,11 +8355,9 @@ do
 		table.sort(report.materials,function(a,b) return a.name<b.name end)
 		return report
 	end
--- [ĐOẠN 141] rates:AddToWebhook: Thêm dữ liệu vào nội dung gửi webhook.
 	function rates:AddToWebhook(fields, extraEmbeds)
 		self:Sample()
 		local report=self:Report(os.clock())
--- [ĐOẠN 142] number: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function number(n) return string.format("%.2f",n) end
 		table.insert(fields,{name="Materials Used / Hour",value=number(report.used),inline=true})
 		table.insert(fields,{name="Materials Gained / Hour",value=number(report.gained),inline=true})
@@ -8444,7 +8372,6 @@ do
 			"Simultaneous gains/spends between samples may be netted. Materials exclude tickets, drives and equipment.",
 			"Material | gained/h | used/h"}
 		local size=#table.concat(chunk,"\n")
--- [ĐOẠN 143] flush: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function flush()
 			table.insert(extraEmbeds,{title="Hourly Material Breakdown",description=table.concat(chunk,"\n")})
 			chunk={}; size=0
@@ -8472,7 +8399,6 @@ do
 	local rates=inventory.hourly
 	rates.rares={}
 	for _,name in ipairs({"Gingerbread Bear","Tropical Drink","Marshmallow Bee","Super Smoothie","Purple Potion","Loaded Dice","Blue Extract","Red Extract","Star Treat","Atomic Treat","Magic Bean","Enzymes","Glitter","Glue","Oil","Stinger","Cloud Vial","Soft Wax","Hard Wax","Caustic Wax","Swirled Wax","Turpentine","Super-Acid","Star Jelly","Gold Egg","Diamond Egg","Mythic Egg","Gifted Gold Egg","Gifted Diamond Egg","Gifted Mythic Egg","Star Egg","Glitched Drive","Red Drive","Blue Drive","White Drive"}) do rates.rares[name]=true end
--- [ĐOẠN 144] rates:RareRows: Hàm phụ trợ xử lý logic cho thành phần này.
 	function rates:RareRows()
 		local rows={}
 		local factor=(self.rbcSeconds or 0)>=1 and 3600/self.rbcSeconds or 0
@@ -8485,20 +8411,16 @@ do
 		return rows
 	end
 	-- Local PNG renderer: paired horizontal bars, no external rendering service.
--- [ĐOẠN 145] rates:RenderRareGraph: Vẽ biểu đồ thống kê vật phẩm hiếm.
 	function rates:RenderRareGraph(rows, first, last)
 		local width,height=900,100+math.max(1,last-first+1)*32
 		local pixels=buffer.create(width*height*3)
--- [ĐOẠN 146] pixel: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function pixel(x,y,color)
 			if x<0 or y<0 or x>=width or y>=height then return end
 			local p=(math.floor(y)*width+math.floor(x))*3
 			buffer.writeu8(pixels,p,color[1]);buffer.writeu8(pixels,p+1,color[2]);buffer.writeu8(pixels,p+2,color[3])
 		end
--- [ĐOẠN 147] rect: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function rect(x,y,w,h,c) for py=y,y+h-1 do for px=x,x+w-1 do pixel(px,py,c) end end end
 		local font={A="0E11111F111111",B="1E11111E11111E",C="0E11101010110E",D="1E11111111111E",E="1F10101E10101F",F="1F10101E101010",G="0E11101711110F",H="1111111F111111",I="0E04040404040E",J="0702020212120C",K="11121418141211",L="1010101010101F",M="111B1515111111",N="11191513111111",O="0E11111111110E",P="1E11111E101010",Q="0E11111115120D",R="1E11111E141211",S="0F10100E01011E",T="1F040404040404",U="1111111111110E",V="11111111110A04",W="11111115151B11",X="11110A040A1111",Y="11110A04040404",Z="1F01020408101F",["0"]="0E11131519110E",["1"]="040C040404040E",["2"]="0E11010204081F",["3"]="1E01010601011E",["4"]="02060A121F0202",["5"]="1F10101E01011E",["6"]="0E10101E11110E",["7"]="1F010204080808",["8"]="0E11110E11110E",["9"]="0E11110F01010E",["."]="00000000000C0C",["-"]="0000001F000000",["/"]="01010204081010"}
--- [ĐOẠN 148] text: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function text(label,x,y,c,scale)
 			for i=1,#label do
 				local glyph=font[string.upper(label:sub(i,i))]
@@ -8524,7 +8446,6 @@ do
 		if #rows==0 then text("NO RARE CHANGES OBSERVED IN RBC YET",20,65,ink,2) end
 		local scan={};for y=0,height-1 do table.insert(scan,"\0"..buffer.readstring(pixels,y*width*3,width*3)) end
 		local raw=table.concat(scan)
--- [ĐOẠN 149] be: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function be(n) return string.char(bit32.band(bit32.rshift(n,24),255),bit32.band(bit32.rshift(n,16),255),bit32.band(bit32.rshift(n,8),255),bit32.band(n,255)) end
 		local a,b=1,0;for i=1,#raw do a=(a+raw:byte(i))%65521;b=(b+a)%65521 end
 		local blocks={string.char(120,1)}
@@ -8532,7 +8453,6 @@ do
 		table.insert(blocks,be(b*65536+a))
 		local crcTable={}
 		for n=0,255 do local c=n;for _=1,8 do c=bit32.bxor(bit32.rshift(c,1),bit32.band(c,1)==1 and 0xEDB88320 or 0) end;crcTable[n]=c end
--- [ĐOẠN 150] chunk: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function chunk(kind,data)
 			local v=kind..data;local crc=0xFFFFFFFF
 			for i=1,#v do crc=bit32.bxor(bit32.rshift(crc,8),crcTable[bit32.band(bit32.bxor(crc,v:byte(i)),255)]) end
@@ -8540,7 +8460,6 @@ do
 		end
 		return "\137PNG\13\10\26\10"..chunk("IHDR",be(width)..be(height)..string.char(8,2,0,0,0))..chunk("IDAT",table.concat(blocks))..chunk("IEND","")
 	end
--- [ĐOẠN 151] rates:SendRareGraph: Gửi biểu đồ vật phẩm hiếm.
 	function rates:SendRareGraph()
 		if not cfg.webhook.rbcgraph or not cfg.webhook.enabled or cfg.webhook.url=="" then return end
 		local rows=self:RareRows()
@@ -8554,7 +8473,6 @@ do
 	end
 end
 
--- [ĐOẠN 152] inventory.Has: Kiểm tra kho đồ có đủ vật phẩm yêu cầu.
 inventory.Has = function(owner, required, v63, v64)
 	for k, requirement in pairs(required) do
 		local timeKey = requirement == "lessthan10" and k .. "lessthan10" or k
@@ -8600,7 +8518,6 @@ inventory.Has = function(owner, required, v63, v64)
 	return hasAll
 end
 
--- [ĐOẠN 153] inventory.Get: Lấy dữ liệu hoặc đối tượng theo khóa.
 inventory.Get = function(owner, itemName, v63)
 	if owner.time[itemName] then
 		local lastChecked = owner.time[itemName]
@@ -8622,7 +8539,6 @@ inventory.Get = function(owner, itemName, v63)
 	return itemCount
 end
 
--- [ĐOẠN 154] inventory.Use: Sử dụng vật phẩm trong trò chơi.
 inventory.Use = function(owner, itemName)
 	if owner.time[itemName] then
 		local lastChecked = owner.time[itemName]
@@ -8645,12 +8561,10 @@ inventory.Use = function(owner, itemName)
 	return true
 end
 
--- [ĐOẠN 155] getTimer: Lấy thời điểm hoặc bộ đếm của tác vụ.
 local function getTimer(name)
 	return cache[string.gsub(string.gsub(name, " ", ""), "'", "")]
 end
 
--- [ĐOẠN 156] setTimer: Thiết lập bộ đếm/thời gian cho tác vụ.
 local function setTimer(name, value)
 	cache[string.gsub(string.gsub(name, " ", ""), "'", "")] = value
 	saveConfig(true)
@@ -8658,7 +8572,6 @@ end
 
 local mobCooldown
 
--- [ĐOẠN 157] mobCooldown: Hàm phụ trợ xử lý logic cho thành phần này.
 mobCooldown = function(spawner, asText)
 	if not getTimer(spawner.Name) then
 		local respawnDelay = 20
@@ -8717,7 +8630,6 @@ end
 local buffs
 planterInfo.optimizer = {}
 
--- [ĐOẠN 158] planterInfo.optimizer.nectarForField: Ước tính lượng nectar nhận được tại cánh đồng.
 function planterInfo.optimizer.nectarForField(field)
 	for _, key in ipairs({ "comforting", "motivating", "satisfying", "refreshing", "invigorating" }) do
 		if table.find(planterInfo[key], field) then
@@ -8726,14 +8638,12 @@ function planterInfo.optimizer.nectarForField(field)
 	end
 end
 
--- [ĐOẠN 159] planterInfo.optimizer.hoursLeft: Ước tính thời gian còn lại của hiệu ứng nectar.
 function planterInfo.optimizer.hoursLeft(key, nectarBuffs)
 	local label = string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
 	local bar = nectarBuffs and nectarBuffs[label]
 	return bar and math.clamp(bar.Size.Y.Scale * 24, 0, 24) or 0
 end
 
--- [ĐOẠN 160] planterInfo.optimizer.estimate: Ước tính thời gian hoặc hiệu quả của chậu.
 function planterInfo.optimizer.estimate(name, field, key)
 	local info = planterInfo.planters[name]
 	local hours = planterInfo[name]
@@ -8743,7 +8653,6 @@ function planterInfo.optimizer.estimate(name, field, key)
 	return hours * nectarBonus, hours / growthBonus
 end
 
--- [ĐOẠN 161] planterInfo.optimizer.shouldHarvest: Quyết định có nên thu hoạch chậu hay không.
 function planterInfo.optimizer.shouldHarvest(planter, nectar, nectarBuffs)
 	local growth = math.clamp(planter.percent.Value, 0, 1)
 	if growth >= 1 then return true end
@@ -8755,6 +8664,8 @@ function planterInfo.optimizer.shouldHarvest(planter, nectar, nectarBuffs)
 	if not key or not nectar[key] then return false end
 	local yieldHours, growHours = planterInfo.optimizer.estimate(planter.name, planter.field, key)
 	if not yieldHours or growth <= 0 then return false end
+	-- Respect the configured minimum harvest time (e.g. 2h) even in optimize mode.
+	if nectar.harvestaftertime and growth * growHours < (tonumber(nectar.timetoharvest) or 0) then return false end
 	local remaining = planterInfo.optimizer.hoursLeft(key, nectarBuffs)
 	local gain = yieldHours * growth
 	-- Fill the remaining nectar capacity, or bridge an imminent expiration.
@@ -8763,7 +8674,6 @@ function planterInfo.optimizer.shouldHarvest(planter, nectar, nectarBuffs)
 		or (remaining <= 0.25 and (1 - growth) * growHours > remaining))
 end
 
--- [ĐOẠN 162] planterInfo.optimizer.choose: Chọn phương án/vật phẩm phù hợp nhất.
 function planterInfo.optimizer.choose(nectar, nectarBuffs, active, owned, fields, excluded)
 	local usedNames, usedFields, pending = {}, {}, {}
 	for _, planter in ipairs(active) do
@@ -8807,7 +8717,6 @@ function planterInfo.optimizer.choose(nectar, nectarBuffs, active, owned, fields
 	return best
 end
 
--- [ĐOẠN 163] planterInfo.optimizer.harvestDelay: Tính thời gian chờ trước khi thu hoạch chậu.
 function planterInfo.optimizer.harvestDelay(planter, nectar, nectarBuffs, forceFull)
 	local growth = math.clamp(planter.percent.Value, 0, 1)
 	local key = planterInfo.optimizer.nectarForField(planter.field)
@@ -8815,6 +8724,10 @@ function planterInfo.optimizer.harvestDelay(planter, nectar, nectarBuffs, forceF
 	if not growHours then return nil end
 	local full = (1 - growth) * growHours
 	if full <= 0 then return 0 end
+	local minDelay = 0
+	if nectar.harvestaftertime and not forceFull then
+		minDelay = math.min(full, math.max(0, (tonumber(nectar.timetoharvest) or 0) - growth * growHours))
+	end
 	if forceFull or not key or not nectar[key] or planter.name == "Ticket Planter"
 		or planter.name == "Sticker Planter" or planter.name == "Festive Planter" then return full * 3600 end
 	local remaining = planterInfo.optimizer.hoursLeft(key, nectarBuffs)
@@ -8833,14 +8746,13 @@ function planterInfo.optimizer.harvestDelay(planter, nectar, nectarBuffs, forceF
 			if futureGrowth >= 1 - 1e-9 or (futureGain >= 0.25 - 1e-9
 				and (futureGain >= 24 - futureRemaining - 1e-9
 					or (futureRemaining <= 0.25 + 1e-9 and full - delay > futureRemaining))) then
-				return math.max(0, delay * 3600)
+				return math.max(minDelay, delay) * 3600
 			end
 		end
 	end
-	return full * 3600
+	return math.max(minDelay, full) * 3600
 end
 
--- [ĐOẠN 164] planterTimeLeft: Tính thời gian còn lại trước khi chậu trưởng thành.
 local function planterTimeLeft(planter, withName, v67)
 	if not planter then
 		return
@@ -8968,7 +8880,6 @@ local cannonLinks = nil
 local jumpLinks = nil
 local handlers = {}
 
--- [ĐOẠN 165] findPath: Tìm đường đi tới mục tiêu.
 local function findPath(from, to, useCannon, nodes, links)
 	local nodePositions = nodes or pathNodes
 	local nodeLinks = links or pathLinks
@@ -9097,7 +9008,6 @@ local function findPath(from, to, useCannon, nodes, links)
 	return pathPoints
 end
 
--- [ĐOẠN 166] walkTo: Đi bộ tới vị trí hoặc mục tiêu.
 local function walkTo(target, timeout, range)
 	if getHumanoid().Health == 0 then
 		error("return", 0)
@@ -9155,7 +9065,6 @@ end
 
 local useToyAt
 
--- [ĐOẠN 167] useToyAt: Thiết lập giá trị hoặc trạng thái.
 useToyAt = function(toyName, expectedPrompt, retried)
 	local toy = workspace.Toys[toyName]
 
@@ -9176,7 +9085,6 @@ useToyAt = function(toyName, expectedPrompt, retried)
 	end
 end
 
--- [ĐOẠN 168] setCannonPaths: Thiết lập các tuyến đường sử dụng đại bác.
 local function setCannonPaths(enable)
 	if not enable or state.cannon then
 		if not enable and state.cannon then
@@ -9199,7 +9107,6 @@ local function setCannonPaths(enable)
 	end
 end
 
--- [ĐOẠN 169] setJumpPaths: Thiết lập các tuyến đường nhảy.
 local function setJumpPaths(enable)
 	if not enable or state.jump then
 		if not enable and state.jump then
@@ -9230,7 +9137,6 @@ local getAggroMobs, findPlanter, planterRewards, useItems, doAntChallenge, windS
 local convertHoney, nightMemoryMatch
 
 do
--- [ĐOẠN 170] tweenTo: Hàm phụ trợ xử lý logic cho thành phần này.
 	tweenTo = function(position2, gentle, skipCaveCheck)
 		if getHumanoid().Health == 0 then
 			error("return", 0)
@@ -9303,7 +9209,6 @@ do
 		end
 	end
 
--- [ĐOẠN 171] travelTo: Điều hướng nhân vật tới địa điểm đích.
 	local function travelTo(to, stepLabel)
 		if getHumanoid().Health == 0 then
 			error("return", 0)
@@ -9401,7 +9306,6 @@ do
 		end
 	end
 
--- [ĐOẠN 172] goTo: Hàm phụ trợ xử lý logic cho thành phần này.
 	goTo = function(target, label, gentleTween)
  if state.dev then state.dev:Record("Travel",label or tostring(target)) end
  if state.rbcCombat then state.rbcCombat.farmingTick=nil end
@@ -9432,7 +9336,6 @@ do
 		end
 	end
 
--- [ĐOẠN 173] goToField: Hàm phụ trợ xử lý logic cho thành phần này.
 	goToField = function()
 		if getFieldAt(getRootPart().Position) ~= currentField then
 			if not state.fasttween then
@@ -9592,7 +9495,6 @@ do
 		waitForLanding()
 	end
 
--- [ĐOẠN 174] handlers.DiamondGlider: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.DiamondGlider = function(waypoint)
 		task.wait(0.3)
 		input.prepareInput()
@@ -9608,7 +9510,6 @@ do
 		waitForLanding()
 	end
 
--- [ĐOẠN 175] handlers.Diamond1: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.Diamond1 = function()
 		input.prepareInput()
 		input.pressKey(Enum.KeyCode.LeftShift)
@@ -9629,7 +9530,6 @@ do
 		waitForLanding()
 	end
 
--- [ĐOẠN 176] handlers.Diamond2: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.Diamond2 = function()
 		input.prepareInput()
 		input.pressKey(Enum.KeyCode.LeftShift)
@@ -9650,7 +9550,6 @@ do
 		waitForLanding()
 	end
 
--- [ĐOẠN 177] handlers.Diamond3: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.Diamond3 = function()
 		input.prepareInput()
 		input.pressKey(Enum.KeyCode.LeftShift)
@@ -9671,7 +9570,6 @@ do
 		waitForLanding()
 	end
 
--- [ĐOẠN 178] handlers.Diamond4: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.Diamond4 = function()
 		walkTo(Vector3.new(-340, 132, -378), true, 5)
 		input.prepareInput()
@@ -9693,7 +9591,6 @@ do
 		waitForLanding()
 	end
 
--- [ĐOẠN 179] handlers.Diamond5: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.Diamond5 = function()
 		input.prepareInput()
 		input.pressKey(Enum.KeyCode.LeftShift)
@@ -9714,7 +9611,6 @@ do
 		waitForLanding()
 	end
 
--- [ĐOẠN 180] handlers.Diamond6: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.Diamond6 = function()
 		input.prepareInput()
 		input.pressKey(Enum.KeyCode.LeftShift)
@@ -9735,13 +9631,11 @@ do
 		waitForLanding()
 	end
 
--- [ĐOẠN 181] handlers.Drop: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.Drop = function()
 		task.wait(0.5)
 		waitForLanding()
 	end
 
--- [ĐOẠN 182] handlers.Wait: Chờ điều kiện hoặc trạng thái cần thiết.
 	handlers.Wait = function(waypoint)
 		task.wait(0.2)
 		getHumanoid():MoveTo(waypoint)
@@ -9776,7 +9670,6 @@ do
 		walkTo(target, true, 10)
 	end
 
--- [ĐOẠN 183] handlers.MultiJump: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.MultiJump = function(target)
 		local now = os.clock()
 
@@ -9798,7 +9691,6 @@ do
 		end
 	end
 
--- [ĐOẠN 184] handlers.CoconutJump: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.CoconutJump = function(target)
 		local now = os.clock()
 
@@ -9843,7 +9735,6 @@ do
 		end
 	end
 
--- [ĐOẠN 185] handlers.KingBeetle: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.KingBeetle = function()
 		if not workspace.Decorations.Misc:FindFirstChild("Blue Flower 5") then
 			walkTo(Vector3.new(219, 2, 125), true, 0)
@@ -9859,7 +9750,6 @@ do
 		end
 	end
 
--- [ĐOẠN 186] handlers.Night: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.Night = function(waypoint)
 		task.wait(0.25)
 		disableJumpRequests()
@@ -9867,27 +9757,22 @@ do
 		task.wait(1)
 	end
 
--- [ĐOẠN 187] handlers.BluePortal: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.BluePortal = function()
 		useToyAt("Blue Portal", "Enter the Portal")
 	end
 
--- [ĐOẠN 188] handlers.RedPortal: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.RedPortal = function()
 		useToyAt("Red Portal", "Enter the Portal")
 	end
 
--- [ĐOẠN 189] handlers.BlueCannon: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.BlueCannon = function()
 		useToyAt("Blue Cannon", "Fire the Blue Cannon")
 	end
 
--- [ĐOẠN 190] handlers.YellowCannon: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.YellowCannon = function()
 		useToyAt("Yellow Cannon", "Fire the Yellow Cannon")
 	end
 
--- [ĐOẠN 191] handlers.Slingshot: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers.Slingshot = function()
 		useToyAt("Slingshot", "Use the Slingshot")
 	end
@@ -42341,7 +42226,6 @@ do
 		[3658] = Vector3.new(158, 65, 327),
 	}
 
--- [ĐOẠN 192] handlers["20BeeGate"]: Hàm phụ trợ xử lý logic cho thành phần này.
 	handlers["20BeeGate"] = function(waypoint)
 		useToyAt("Red Cannon", "Fire the Red Cannon")
 		task.wait(0.6)
@@ -42789,7 +42673,6 @@ do
 		end
 	end
 
--- [ĐOẠN 193] getBoostedFields: Lấy danh sách cánh đồng đang có tăng cường.
 	local function getBoostedFields()
 		local boostedList = {}
 
@@ -42852,7 +42735,6 @@ do
 		return topField, wanted
 	end
 
--- [ĐOẠN 194] pickBoostedField: Chọn mục tiêu/phương án phù hợp.
 	pickBoostedField = function(v119, v120)
 		if not v119 then
 			if not v120 then
@@ -43997,7 +43879,6 @@ do
 			["http://www.roblox.com/asset/?id=5877939956"] = "dupedsmiley",
 		},
 		list = {},
--- [ĐOẠN 195] LocalFX: Hàm phụ trợ xử lý logic cho thành phần này.
 		LocalFX = function(owner, effectName, effectData)
             if effectName=="MechsquitoShot" and state.rbcCombat then state.rbcCombat:TrackToxin(effectData) end
 			if effectName == "StarSaw" and (cfg.rbc.trackstarsaws or cfg.rbc.viewhitboxes) then
@@ -44192,7 +44073,6 @@ do
 				end
 			end
 		end,
--- [ĐOẠN 196] ClientCall: Hàm phụ trợ xử lý logic cho thành phần này.
 		ClientCall = function(callName, callArg)
 			if callName == "CompleteQuest" or callName == "CompleteQuestFromPool" then
 				setthreadidentity(8)
@@ -44212,7 +44092,6 @@ do
 				discord.Send(string.gsub(string.gsub(displayName, npc .. ": ", ""), "Bear 2", "Bear"), (npc == "Polar Bear" and "Polar Power: " .. string.gsub(buffs.PolarBear.Text, "x", "") .. " <:PolarPower:1290695100439072798>" or "Total " .. string.gsub(npc, "Bear 2", "Bear") .. " Quests: " .. v122) .. "\nTimestamp: <t:" .. os.time() .. ":R>")
 			end
 		end,
--- [ĐOẠN 197] StationSpawn: Hàm phụ trợ xử lý logic cho thành phần này.
 		StationSpawn = function(stationData)
 			tracked.marks[stationData.Id] = { Position = stationData.Model.Base.Position, Size = Vector2.new(stationData.Radius, 0) }
 			local now = os.clock()
@@ -44225,7 +44104,6 @@ do
 				tracked.precisemark[stationData.Id] = true
 			end
 		end,
--- [ĐOẠN 198] TokenSpawn: Hàm phụ trợ xử lý logic cho thành phần này.
 		TokenSpawn = function(tokenData)
 			if not cfg.detected.fastraretween or not (not state.stop and not state.fasttween and not state.stopfasttween and not (not state.rares[string.match(tokenData.Icon, "%d+")] and (not state.rares.Sticker or not tokenData.Rainbow))) then
 				if tokenData.Icon ~= "rbxassetid://1629547638" then
@@ -44264,7 +44142,6 @@ do
 				end)
 			end
 		end,
--- [ĐOẠN 199] DupedTokenSpawn: Hàm phụ trợ xử lý logic cho thành phần này.
 		DupedTokenSpawn = function(owner, tokenData)
 			local tokenEntry = { Name = true, ID = tokenData.ID, Position = tokenData.Pos, Icon = tokenData.Icon, Start = os.clock(), ExpiresAt = os.clock() + math.max(0, tokenData.EndTime - workspace.ServerTime.Value) }
 			local listName = owner.dupedmap[tokenData.Icon] or "dupedtokens"
@@ -44277,13 +44154,11 @@ do
 				end
 			end)
 		end,
--- [ĐOẠN 200] DupedTokenDestroy: Hàm phụ trợ xử lý logic cho thành phần này.
 		DupedTokenDestroy = function(tokenId)
 			tracked.dupedbear[tokenId] = nil
 			tracked.dupedsmiley[tokenId] = nil
 			tracked.dupedtokens[tokenId] = nil
 		end,
--- [ĐOẠN 201] DupedTokenCharge: Hàm phụ trợ xử lý logic cho thành phần này.
 		DupedTokenCharge = function(tokenId)
 			local tokenEntry = tracked.dupedbear[tokenId] or tracked.dupedsmiley[tokenId] or tracked.dupedtokens[tokenId]
 
@@ -44291,7 +44166,6 @@ do
 				tokenEntry.ChargeStart = os.clock()
 			end
 		end,
--- [ĐOẠN 202] DupedTokenUncharge: Hàm phụ trợ xử lý logic cho thành phần này.
 		DupedTokenUncharge = function(tokenId)
 			local tokenEntry = tracked.dupedbear[tokenId] or tracked.dupedsmiley[tokenId] or tracked.dupedtokens[tokenId]
 
@@ -44303,7 +44177,6 @@ do
 
 	memoryMatch = {
 		blacklist = {},
--- [ĐOẠN 203] Get: Lấy dữ liệu hoặc đối tượng theo khóa.
 		Get = function(tiles, matchedFlags, imageId, targetCount, requireFlipped)
 			local firstMatch = nil
 			local secondMatch = nil
@@ -44344,7 +44217,6 @@ do
 
 			return matchCount, firstMatch, secondMatch
 		end,
--- [ĐOẠN 204] Do: Hàm phụ trợ xử lý logic cho thành phần này.
 		Do = function(matcher, gameFrame, slotFrame, tileList)
 			local countLabel = gameFrame.ChancesFrame.CountLabel
 			local attempts = 0
@@ -44483,7 +44355,6 @@ do
 	}
 
 	do
--- [ĐOẠN 205] amuletStatKind: Nhận diện loại chỉ số trên amulet.
 		local function amuletStatKind(statText)
 			if string.find(statText, "+Passive:") then
 				return "+Passive:"
@@ -44503,7 +44374,6 @@ do
 			return "+"
 		end
 
--- [ĐOẠN 206] amuletMatches: Kiểm tra amulet có khớp tiêu chí cấu hình.
 		local function amuletMatches(modConfig, amuletTitle)
 			local popupLines = {}
 
@@ -44617,7 +44487,6 @@ do
 			return true
 		end
 
--- [ĐOẠN 207] handleAmuletPopup: Hàm phụ trợ xử lý logic cho thành phần này.
 		handleAmuletPopup = function(blockingGui)
             if state.amuletProgression and state.amuletProgression:TryAccept() then return end
 			local rewardsPopUp = localPlayer.PlayerGui.ScreenGui.RewardsPopUp
@@ -44657,14 +44526,27 @@ do
 			end
 		end
 
--- [ĐOẠN 208] autoStarAmulet: Tự động thực hiện tác vụ theo cấu hình.
 		autoStarAmulet = function()
 			local finished = nil
+			local failCount = 0
 
 			while not (not RunService.Heartbeat:Wait() or finished) do
+				if state.stop or not threads:Get("Auto Star Amulet") then
+					break
+				end
+
 				local ok, result = pcall(function()
 					if not cfg.amulet.star3 or not cfg.amulet.star4 then
 						ui.Notify("Auto Star Amulet", "No amulet config set")
+						finished = true
+						task.defer(function()
+							if controls["Auto Star Amulet"] then controls["Auto Star Amulet"].Set(false) end
+						end)
+						return
+					end
+
+					if cfg.vars.movement == "Walk" and not cfg.vars.cannon then
+						ui.Notify("Auto Star Amulet", "You must enable the red cannon")
 						finished = true
 						task.defer(function()
 							if controls["Auto Star Amulet"] then controls["Auto Star Amulet"].Set(false) end
@@ -44679,7 +44561,7 @@ do
 					local rewardsPopUp = localPlayer.PlayerGui.ScreenGui.RewardsPopUp
 					local activateButton = gameGui.ActivateButton
 
-					while true do
+					while not state.stop and threads:Get("Auto Star Amulet") do
 						if localPlayer.CoreStats.Honey.Value > 1e10 then
 							if not RunService.Heartbeat:Wait() then
 								return
@@ -44688,7 +44570,7 @@ do
 							if not rewardsPopUp.Visible or not string.find(rewardsPopUp.AmuletFrame.Title.Text, cfg.amulet.star3 .. " Star Amulet") then
 								local now = os.clock()
 
-								while activateButton.BackgroundColor3 ~= Color3.fromRGB(50, 131, 255) and os.clock() - now < 2 do
+								while activateButton.BackgroundColor3 ~= Color3.fromRGB(50, 131, 255) and os.clock() - now < 2 and not state.stop do
 									RunService.Heartbeat:Wait()
 								end
 
@@ -44701,14 +44583,16 @@ do
 
 							local now = os.clock()
 
-							while not rewardsPopUp.Visible and os.clock() - now < 2 do
+							while not rewardsPopUp.Visible and os.clock() - now < 2 and not state.stop do
 								RunService.Heartbeat:Wait()
 							end
 
 							task.wait(0.5)
 							if not rewardsPopUp.Visible then
+								failCount += 1
 								break
 							end
+							failCount = 0
 
 							if string.find(rewardsPopUp.AmuletFrame.Title.Text, "Star Amulet") and amuletMatches(cfg.amulet.star4, rewardsPopUp.AmuletFrame.Title.Text) then
 								logger.log("Found matching Star Amulet; accepting")
@@ -44716,20 +44600,20 @@ do
 								local yesButton = rewardsPopUp.YesButton
 								local acceptDeadline = os.clock() + 4
 
-								while rewardsPopUp.Visible and not questionBox.Visible and os.clock() < acceptDeadline do
+								while rewardsPopUp.Visible and not questionBox.Visible and os.clock() < acceptDeadline and not state.stop do
 									input:pressButton(yesButton, true, true)
 								end
 
 								if questionBox.Visible then
 									local yesButton2 = questionBox.Box.YesButton
 									local confirmDeadline = os.clock() + 4
-									while questionBox.Visible and os.clock() < confirmDeadline do
+									while questionBox.Visible and os.clock() < confirmDeadline and not state.stop do
 										input:pressButton(yesButton2, true, true)
 									end
 								end
 
 								local closeDeadline = os.clock() + 3
-								while rewardsPopUp.Visible and os.clock() < closeDeadline do
+								while rewardsPopUp.Visible and os.clock() < closeDeadline and not state.stop do
 									task.wait(0.1)
 								end
 
@@ -44743,8 +44627,9 @@ do
 
 							if rewardsPopUp.Visible then
 								local noButton = rewardsPopUp.NoButton
+								local rejectDeadline = os.clock() + 4
 
-								while rewardsPopUp.Visible do
+								while rewardsPopUp.Visible and os.clock() < rejectDeadline and not state.stop do
 									input:pressButton(noButton, true, true)
 								end
 							end
@@ -44758,18 +44643,32 @@ do
 						end
 					end
 
-					logger.warn("Failed to get info for Star Amulet")
+					if not state.stop and threads:Get("Auto Star Amulet") then
+						logger.warn("Failed to get info for Star Amulet")
+					end
 				end)
 
-				if not ok and result ~= "return" then
-					task.wait()
-					logger.warn(result)
-					task.wait(1)
+				if not ok then
+					if result == "return" then
+						failCount += 1
+					else
+						failCount += 1
+						task.wait()
+						logger.warn(result)
+						task.wait(1)
+					end
+				end
+
+				if not finished and failCount >= 3 then
+					logger.warn("Auto Star Amulet stopped after repeated failures")
+					finished = true
+					task.defer(function()
+						if controls["Auto Star Amulet"] then controls["Auto Star Amulet"].Set(false) end
+					end)
 				end
 			end
 		end
 
--- [ĐOẠN 209] autoMoonAmulet: Tự động thực hiện tác vụ theo cấu hình.
 		autoMoonAmulet = function()
 			local finished = nil
 
@@ -44847,7 +44746,6 @@ do
 		end
 	end
 
--- [ĐOẠN 210] skipDialog: Hàm phụ trợ xử lý logic cho thành phần này.
 	skipDialog = function(dialog, v120, pickFirstOption)
 		local optionFrame = dialog.OptionFrame
 		local now = os.clock()
@@ -44863,7 +44761,6 @@ do
 		end
 	end
 
--- [ĐOẠN 211] closePopups: Đóng giao diện hoặc thành phần đang mở.
 	closePopups = function()
 		local dialog = gameGui.Dialog
 		local beeStats = localPlayer.PlayerGui.ScreenGui.BeeStats
@@ -44954,7 +44851,6 @@ do
 		end
 	end
 
--- [ĐOẠN 212] claimHiveSlot: Nhận một ô tổ ong.
 	local function claimHiveSlot(slotIndex)
 		local hive = workspace.Honeycombs:FindFirstChild("Hive" .. slotIndex)
 
@@ -44981,7 +44877,6 @@ do
 		end
 	end
 
--- [ĐOẠN 213] claimHive: Nhận hoặc xác nhận quyền sở hữu phần thưởng/khu vực.
 	claimHive = function()
 		if _G.disablehive then
 			state.bees = 35
@@ -45027,7 +44922,6 @@ do
 		refreshProgressionGates()
 	end
 
--- [ĐOẠN 214] refreshProgressionGates: Cập nhật dữ liệu hoặc trạng thái hiện tại.
 	refreshProgressionGates = function()
 		local gates = workspace:FindFirstChild("Gates")
 		if not gates then return end
@@ -45070,7 +44964,6 @@ do
 		end
 	end
 
--- [ĐOẠN 215] autoGiftedBasic: Tự động thực hiện tác vụ theo cấu hình.
 	autoGiftedBasic = function()
 		local finished = nil
 
@@ -45160,7 +45053,6 @@ do
 		end
 	end
 
--- [ĐOẠN 216] autoMutations: Tự động thực hiện tác vụ theo cấu hình.
 	autoMutations = function()
 		local finished = nil
 
@@ -45398,7 +45290,6 @@ do
 		end
 	end
 
--- [ĐOẠN 217] rarityMatches: Kiểm tra độ hiếm có nằm trong danh sách yêu cầu.
 	local function rarityMatches(cellType, rarities)
 		for k in pairs(rarities) do
 			if (k ~= "Any Common" or cellType ~= "BasicBee") and (k ~= "Any Rare" or not (cellType == "BomberBee" or cellType == "BraveBee" or cellType == "BumbleBee" or cellType == "CoolBee" or cellType == "HastyBee" or cellType == "LookerBee" or cellType == "RadBee" or cellType == "RascalBee" or cellType == "StubbornBee")) and (k ~= "Any Epic" or not (cellType == "BubbleBee" or cellType == "BuckoBee" or cellType == "CommanderBee" or cellType == "DemoBee" or cellType == "ExhaustedBee" or cellType == "FireBee" or cellType == "FrostyBee" or cellType == "HoneyBee" or cellType == "RageBee" or cellType == "RileyBee" or cellType == "ShockedBee")) and (k ~= "Any Legendary" or not (cellType == "BabyBee" or cellType == "CarpenterBee" or cellType == "DemonBee" or cellType == "DiamondBee" or cellType == "LionBee" or cellType == "MusicBee" or cellType == "NinjaBee" or cellType == "ShyBee")) and (k ~= "Any Mythic" or not (cellType == "BuoyantBee" or cellType == "FuzzyBee" or cellType == "PreciseBee" or cellType == "SpicyBee" or cellType == "TadpoleBee" or cellType == "VectorBee")) then
@@ -45408,7 +45299,6 @@ do
 		end
 	end
 
--- [ĐOẠN 218] autoRoyalJelly: Tự động thực hiện tác vụ theo cấu hình.
 	autoRoyalJelly = function()
 		local finished = nil
 
@@ -45477,8 +45367,12 @@ do
 					return
 				end
 
-				while true do
+				while not state.stop and threads:Get("Auto Royal Jelly") do
 					if not inventory:Has({ ["Royal Jelly"] = 1 }) then
+						finished = true
+						task.defer(function()
+							if controls["Auto Royal Jelly"] then controls["Auto Royal Jelly"].Set(false) end
+						end)
 						return
 					else
 						if distanceTo(localPlayer.SpawnPos.Value.Position, true) > 9 then
@@ -45533,7 +45427,6 @@ do
 		end
 	end
 
--- [ĐOẠN 219] discord.Send: Gửi thông báo hoặc dữ liệu tới webhook.
 	discord.Send = function(title, message, showExecutor)
 		httprequest({
 			Method = "POST",
@@ -45555,7 +45448,6 @@ do
 		}, "Failed to send webhook:")
 	end
 
--- [ĐOẠN 220] discord.Split: Hàm phụ trợ xử lý logic cho thành phần này.
 	discord.Split = function(payload, extraEmbeds, text, title)
 		local charCount = 0
 		local existingLength = 0
@@ -45600,7 +45492,6 @@ do
 		end
 	end
 
--- [ĐOẠN 221] discord.SendHoney: Gửi dữ liệu hoặc thông báo tới dịch vụ/ webhook.
 	discord.SendHoney = function(v121, isTest)
 		if not cfg.webhook.enabled or cfg.webhook.url == "" or state.disconnect then
 			return
@@ -45877,7 +45768,6 @@ Content-Disposition: form-data; name="payload_json"
 		end
 	end
 
--- [ĐOẠN 222] discord.SendGraph: Gửi dữ liệu hoặc thông báo tới dịch vụ/ webhook.
 	discord.SendGraph = function(v121, isTest)
 		if not (not state.disconnect and not ((not cfg.webhook.graph or cfg.webhook.graphurl == "") and (not cfg.webhook.dashboard or cfg.webhook.key == ""))) then
 			return
@@ -46138,7 +46028,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 		end
 	end
 
--- [ĐOẠN 223] discord.GraphStart: Hàm phụ trợ xử lý logic cho thành phần này.
 	discord.GraphStart = function(v121, enabled)
 		if not enabled or threads:Get("webhookgraph") then
 			if not enabled then
@@ -46256,7 +46145,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 		end
 	end
 
--- [ĐOẠN 224] discord.SendDashboard: Gửi dữ liệu hoặc thông báo tới dịch vụ/ webhook.
 	discord.SendDashboard = function()
 		if cfg.webhook.key == "" or state.disconnect then
 			return
@@ -46789,8 +46677,13 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 				if not stopSearching and not (routeStep.Type ~= "Purchase" or not (not routeStep.Bees or not not (routeStep.Bees <= state.bees))) then
 					local data = type(routeStep.Data) == "table" and routeStep.Data or { routeStep.Data }
+					local forwardOrder = routeStep.Forward ~= false
+					local startIdx, endIdx, stepIdx = 1, #data, 1
+					if not forwardOrder then
+						startIdx, endIdx, stepIdx = #data, 1, -1
+					end
 
-					for i = #data, 1, -1 do
+					for i = startIdx, endIdx, stepIdx do
 						local purchaseItem = data[i]
 						local itemKind = nil
 						local itemList = nil
@@ -46816,6 +46709,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 									break
 								end
 							end
+							if itemList then break end
 						end
 
 						if not itemList then
@@ -46826,6 +46720,8 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							local ownedIndex = nil
 							local name = nil
 							local v142 = nil
+							local lane = remoteData.gearLanes and remoteData.gearLanes[purchaseItem]
+							local exactTool = remoteData.endgameTools and remoteData.endgameTools[purchaseItem]
 
 							if itemKind ~= "Eggs" then
 								local ipairs_2 = ipairs
@@ -46833,8 +46729,10 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 								for _, ownedItem in ipairs_2(playerCache[inventoryKey]) do
 									local ownedItemIndex = table.find(itemList, ownedItem)
+									local sameLane = not lane or (remoteData.gearLanes and remoteData.gearLanes[ownedItem] == lane)
+									local sameTool = not exactTool or ownedItem == purchaseItem
 
-									if not (not ownedItemIndex or not (not ownedIndex or ownedIndex < ownedItemIndex)) then
+									if ownedItemIndex and sameLane and sameTool and (not ownedIndex or ownedIndex < ownedItemIndex) then
 										ownedIndex = ownedItemIndex
 									end
 
@@ -46844,7 +46742,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 								end
 							else
 								for i2, eggName in ipairs(itemList) do
-									if not (not playerCache.Totals.Purchases.Eggs[eggName] and not playerCache.Totals.EggsReceived[eggName]) then
+									if eggName == purchaseItem and (playerCache.Totals.Purchases.Eggs[eggName] or playerCache.Totals.EggsReceived[eggName] or (playerCache.Eggs and (playerCache.Eggs[eggName] or 0) > 0)) then
 										ownedIndex = i2
 									end
 								end
@@ -46869,6 +46767,8 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 							if not (not name or not ((not ownedIndex or ownedIndex < itemIndex) and (purchaseItem ~= "Petal Wand" or v142))) then
 								v133 = purchaseItem
+								stopSearching = true
+								break
 							end
 						end
 					end
@@ -47140,7 +47040,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 		end
 	end
 
--- [ĐOẠN 225] discord.Items: Hàm phụ trợ xử lý logic cho thành phần này.
 	discord.Items = function(reportChanges)
 		if not inventory.start then
 			inventory.start = inventory:Fetch()
@@ -47252,7 +47151,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 		end
 	end
 
--- [ĐOẠN 226] reportStatus: Đọc và cập nhật trạng thái của hệ thống.
 	reportStatus = function(laststatus, lastfield)
 		if not (not cfg.webhook.graph and not cfg.webhook.dashboard or not discord.hourstart) then
 			if not (not laststatus or discord.laststatus == laststatus) then
@@ -47269,7 +47167,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 		end
 	end
 
--- [ĐOẠN 227] findEggTile: Tìm ô trứng trong giao diện.
 	local function findEggTile(eggGui, eggImage)
 		for _, child in ipairs(eggGui.EggsBox.EggsFrame:GetChildren()) do
 			if child.Name ~= "GuiTile" then
@@ -47288,7 +47185,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 	end
 
 	do
--- [ĐOẠN 228] isEggProtectedForPlaybook: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
 		local function isEggProtectedForPlaybook(eggName, cacheData)
 			local data = cacheData or (gameApi and gameApi:Cache())
 			if type(data) ~= "table" then return false end
@@ -47309,7 +47205,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			return false
 		end
 
--- [ĐOẠN 229] stickerPrinter: Tạo/in thông tin sticker.
 		local function stickerPrinter(name)
 			if not getTimer(name) then
 				local printerTime = gameApi:Cache({ "SystemTimes", "StickerPrinter" })
@@ -47357,7 +47252,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			input:closeEggMenu()
 		end
 
--- [ĐOẠN 230] useToyTimed: Thiết lập giá trị hoặc trạng thái.
 		useToyTimed = function(label)
 			local ok = not toyUse.time[label]
 
@@ -47429,7 +47323,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			end
 		end
 
--- [ĐOẠN 231] discardStickers: Loại bỏ sticker theo điều kiện.
 		local function discardStickers()
 			local selectedCount = 0
 
@@ -47483,7 +47376,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			end))
 		end))
 
--- [ĐOẠN 232] farmState.Place: Hàm phụ trợ xử lý logic cho thành phần này.
 		farmState.Place = function(farm, positions, sprinklerName)
 			if sprinklerName then
 				for k in pairs(tracked.sprinklers) do
@@ -47524,7 +47416,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			end
 		end
 
--- [ĐOẠN 233] farmState.Handle: Hàm phụ trợ xử lý logic cho thành phần này.
 		farmState.Handle = function(farm)
 			local EquippedSprinkler = gameApi:Cache("EquippedSprinkler")
 
@@ -47569,7 +47460,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			farm.field = currentFieldName
 		end
 
--- [ĐOẠN 234] questTasks.check: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
 		questTasks.check = function(quest, queryPosition)
 			if not quest.items then
 				return true
@@ -47588,7 +47478,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			end
 		end
 
--- [ĐOẠN 235] questTasks.task: Hàm phụ trợ xử lý logic cho thành phần này.
 		questTasks.task = function(quest, enable)
 			if not enable or threads:Get("overlap") then
 				if not enable and not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks then
@@ -47834,7 +47723,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			["rbxassetid://1442863423"] = "Blue Boost",
 		}
 
--- [ĐOẠN 236] pickTarget: Chọn mục tiêu/phương án phù hợp.
 		pickTarget = function(opts)
 			local fallbackToken = nil
 			local bestToken = nil
@@ -53370,7 +53258,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			end
 		end
 
--- [ĐOẠN 237] collectObject: Thu thập vật phẩm hoặc mục tiêu trong trò chơi.
 		collectObject = function(object, trackedKey, reachDistance, longTimeout, keepMoving, useTween, cloudMode, hasId)
 			if not useTween then
 				if (reachDistance or 5) < distanceTo(object.Position, true) then
@@ -53430,7 +53317,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			return true
 		end
 
--- [ĐOẠN 238] waitUntilNear: Chờ nhân vật tới gần mục tiêu.
 		local function waitUntilNear(part)
 			local now = os.clock()
 
@@ -53454,13 +53340,11 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			return true
 		end
 
--- [ĐOẠN 239] buildAvoidGrid: Tạo lưới tránh vật cản/quái.
 		local function buildAvoidGrid(v128)
 			local nodePositions = {}
 			local nodeEdges = {}
 			local nextNodeId = 1
 
--- [ĐOẠN 240] addNode: Thêm nút vào đồ thị đường đi.
 			local function addNode(point)
 				local nodeId = nextNodeId
 				nextNodeId += 1
@@ -53470,7 +53354,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 				return nodeId
 			end
 
--- [ĐOẠN 241] removeNode: Xóa nút khỏi đồ thị đường đi.
 			local function removeNode(nodeToRemove)
 				nodePositions[nodeToRemove] = nil
 
@@ -53482,7 +53365,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 				nodeEdges[nodeToRemove] = nil
 			end
 
--- [ĐOẠN 242] addLink: Tạo liên kết giữa hai nút đường đi.
 			local function addLink(fromId, toId, bidirectional)
 				nodeEdges[fromId][toId] = { bidirectional = bidirectional, label = "" }
 
@@ -53639,7 +53521,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			return nodePositions, nodeEdges
 		end
 
--- [ĐOẠN 243] dodgePrecise: Né vùng nguy hiểm được xác định chính xác.
 		local function dodgePrecise(preciseMark, options)
 			if not options.avoid then
 				options.avoid = {}
@@ -53697,7 +53578,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			return true
 		end
 
--- [ĐOẠN 244] followPrecise: Đi theo tuyến/vị trí mục tiêu đã xác định.
 		local function followPrecise(startMark, options)
 			local now = os.clock()
 			local v132 = { v = startMark }
@@ -53755,7 +53635,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			end
 		end
 
--- [ĐOẠN 245] dodgeMarks: Né các dấu hiệu hoặc vùng nguy hiểm.
 		local function dodgeMarks(mark, options)
 			if not options.avoid then
 				options.avoid = {}
@@ -53813,7 +53692,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			return true
 		end
 
--- [ĐOẠN 246] followMarks: Đi theo chuỗi dấu mốc mục tiêu.
 		local function followMarks(startMark, options)
 			local now = os.clock()
 			local v134 = { v = startMark }
@@ -53871,7 +53749,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			end
 		end
 
--- [ĐOẠN 247] fieldCorners: Lấy tọa độ các góc của cánh đồng.
 		local function fieldCorners()
 			local x = vector.X
 			local z = vector.Z
@@ -53909,7 +53786,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			return true
 		end
 
--- [ĐOẠN 248] walkOnto: Đi tới và tiếp cận trực tiếp vật thể.
 		local function walkOnto(targetObject, trackedKey)
 			if distanceTo(targetObject.Position, true) > 4 then
 				getHumanoid():MoveTo(targetObject.Position)
@@ -53941,7 +53817,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 
         local tokenWalk
--- [ĐOẠN 249] collectToken: Di chuyển tới và nhặt token.
         local function collectToken(token)
             local combat = state.rbcCombat
             if tracked.tokenlink[token] and not combat:LinkAllowed(token) then return false end
@@ -53950,6 +53825,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
             local root = getRootPart()
             if not point or not root or not humanoid or humanoid.Health <= 0 then
                 tokenWalk = nil
+if targetObject and targetObject.Position then for _tb in pairs(tracked.tunnelbear or {}) do local _hrp=_tb:FindFirstChild("HumanoidRootPart") local _hum=_tb:FindFirstChild("Humanoid") if _hrp and (not _hum or _hum.Health>0) and (targetObject.Position-_hrp.Position).Magnitude<35 then logger.log("Skipping token near Tunnel Bear") return false end end end
                 tracked.tokenlink[token], tracked.tokens[token] = nil, nil
                 return false
             end
@@ -53985,7 +53861,6 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
             return true
         end
 
--- [ĐOẠN 250] collectTarget: Thu thập vật phẩm hoặc mục tiêu trong trò chơi.
 		collectTarget = function(options)
 			state.rbcCombat.activeOptions = options
 			if state.rbcCombat:Retreat(options) then return true end
@@ -54133,7 +54008,6 @@ local qolIcons = {
 		for name,id in pairs(qolIcons) do combat.rareIcons[id]=name end
 	end
 
--- [ĐOẠN 251] combat:EnsureFX: Đảm bảo hiệu ứng hình ảnh cần thiết được bật.
 	function combat:EnsureFX()
 		if self.fxReady then return end
 		self.fxReady = true
@@ -54157,7 +54031,6 @@ local qolIcons = {
 		end
 	end
 
--- [ĐOẠN 252] combat:FaceRefresh: Cập nhật hướng nhìn/hướng nhân vật theo mục tiêu.
 	function combat:FaceRefresh(flame)
 		local humanoid=getHumanoid()
 		if not flame then
@@ -54173,7 +54046,6 @@ local qolIcons = {
 		return true
 	end
 
--- [ĐOẠN 253] combat:AutoGlitter: Tự động xử lý glitter trong thử thách.
 	function combat:AutoGlitter(round, tasks)
 		if type(tasks)~="table" then return false end
 		if not cfg.rbc.autoglitter or not cfg.rbc.enabled or not gameGui.RBChallenge.Visible or gameGui.RBChallenge.Position.X.Scale>0.9 then return false end
@@ -54219,7 +54091,6 @@ local qolIcons = {
 		return false
 	end
 
--- [ĐOẠN 254] combat:UpdateQOL: Cập nhật các thiết lập tiện ích/chất lượng trải nghiệm.
 	function combat:UpdateQOL()
 		self.qolSeen=self.qolSeen or setmetatable({}, {__mode="k"})
 		self.qolMarks=self.qolMarks or {}
@@ -54271,7 +54142,6 @@ local qolIcons = {
 		end
 	end
 
--- [ĐOẠN 255] combat:ReserveAllows: Kiểm tra lượng dự trữ trước khi sử dụng vật phẩm.
 	function combat:ReserveAllows(item, reserve)
 		reserve = math.max(0, tonumber(reserve) or 0)
 		if reserve == 0 then return true end
@@ -54279,7 +54149,6 @@ local qolIcons = {
 		return ok and type(items)=="table" and (tonumber(items[item]) or 0)>reserve
 	end
 
--- [ĐOẠN 256] combat:CrowdCost: Tính mức độ tốn kém/rủi ro khi di chuyển giữa đám đông.
 	function combat:CrowdCost(point, mobs)
 		if not cfg.rbc.avoidcrowds then return 0 end
 		local cost=0
@@ -54289,7 +54158,6 @@ local qolIcons = {
 		return cost
 	end
 
--- [ĐOẠN 257] combat:Retreat: Chọn và thực hiện rút lui khỏi vùng nguy hiểm.
     function combat:Retreat(options)
         if not options.rbc or not cfg.rbc.lowhealthretreat then
             self.retreatPlan = nil
@@ -54315,7 +54183,6 @@ local qolIcons = {
         self.retreatPlan = plan
         local mobs = self:Mobs(currentField, root)
         if #mobs == 0 then return false end
--- [ĐOẠN 258] clearance: Hàm phụ trợ xử lý logic cho thành phần này.
         local function clearance(point)
             local minimum = math.huge
             for _, mob in ipairs(mobs) do
@@ -54342,7 +54209,6 @@ local qolIcons = {
         return true
     end
 
--- [ĐOẠN 259] combat:FieldTokenCount: Đếm token trong cánh đồng.
  function combat:FieldTokenCount(field)
   local count=0
   if not field then return count end
@@ -54357,14 +54223,12 @@ local qolIcons = {
   end
   return count
  end
--- [ĐOẠN 260] combat:LinkAllowed: Kiểm tra liên kết đường đi có thể sử dụng.
  function combat:LinkAllowed(link)
   if not cfg.rbc.smartlinks then return true end
   if not link or not (type(link)=="table" or link.Parent) or not link.Position then return false end
   local field=getFieldAt(link.Position)
   return field~=nil and self:FieldTokenCount(field)>=math.clamp(tonumber(cfg.rbc.linkthreshold) or 3,1,100)
  end
--- [ĐOẠN 261] combat:SmartLink: Chọn liên kết đường đi tối ưu.
  function combat:SmartLink(options)
   if not cfg.rbc.smartlinks then return nil end
   local root=getRootPart().Position
@@ -54374,7 +54238,8 @@ local qolIcons = {
   local best,bestDistance
   for link in pairs(tracked.tokenlink or {}) do
    local point=(type(link)=="table" or link.Parent) and link.Position
-   if point and getFieldAt(point)==currentField then
+   local nearTunnel=false for _tb in pairs(tracked.tunnelbear or {}) do local _hrp=_tb:FindFirstChild("HumanoidRootPart") local _hum=_tb:FindFirstChild("Humanoid") if _hrp and (not _hum or _hum.Health>0) and self:Flat(point-_hrp.Position).Magnitude<35 then nearTunnel=true break end end
+   if point and not nearTunnel and getFieldAt(point)==currentField then
     local distance=self:Flat(point-root).Magnitude
     if distance<=25 and (not bestDistance or distance<bestDistance) and self:Safe(point,root,currentField,mobs,nil,options) then best,bestDistance=link,distance end
    end
@@ -54382,7 +54247,6 @@ local qolIcons = {
   return best
  end
 
--- [ĐOẠN 262] combat:ShortHop: Thực hiện bước nhảy ngắn để tiếp cận mục tiêu.
 	function combat:ShortHop(options, target)
 		if not cfg.rbc.shorthops or not target then return target end
 		local root=getRootPart().Position
@@ -54394,7 +54258,6 @@ local qolIcons = {
 		return target
 	end
 
--- [ĐOẠN 263] combat:PetalTarget: Xác định mục tiêu cánh hoa.
 	function combat:PetalTarget(options)
 		if not (cfg.autofarm.farmblooms or cfg.autofarm.farmpetals or options.petals) then return nil end
 		local now, root = os.clock(), getRootPart().Position
@@ -54415,7 +54278,6 @@ local qolIcons = {
 		return best
 	end
 
--- [ĐOẠN 264] combat:RememberBloom: Lưu thông tin vùng bloom đã phát hiện.
     function combat:RememberBloom(model)
         local stem = model:FindFirstChild("Stem")
         local point = stem and stem.Position or self.bloomOrigins and self.bloomOrigins[model]
@@ -54425,10 +54287,8 @@ local qolIcons = {
         if #self.bloomCenters > 16 then table.remove(self.bloomCenters, 1) end
     end
 
--- [ĐOẠN 265] combat:PetalRing: Ước tính tâm và vòng di chuyển quanh cánh hoa.
     function combat:PetalRing(seed, points, root)
         local best, bestCount, bestError
--- [ĐOẠN 266] consider: Hàm phụ trợ xử lý logic cho thành phần này.
         local function consider(center, radius)
             if radius < 6 or radius > 28 or getFieldAt(center) ~= currentField then return end
             local count, error = 0, 0
@@ -54468,7 +54328,6 @@ local qolIcons = {
         end
     end
 
--- [ĐOẠN 267] combat:CollectPetal: Thu thập cánh hoa theo chiến lược di chuyển.
     function combat:CollectPetal(options)
         if not (cfg.autofarm.farmblooms or cfg.autofarm.farmpetals or options.petals) then
             self.petalSweep = nil
@@ -54557,7 +54416,6 @@ local qolIcons = {
         return true
     end
 
--- [ĐOẠN 268] combat:SetIntent: Thiết lập mục tiêu di chuyển hiện tại.
 	function combat:SetIntent(label, point, options)
 		if state.dev then state.dev:Record("Intent",label) end
 		self.intent, self.intentTime = label, os.clock()
@@ -54568,7 +54426,6 @@ local qolIcons = {
 		if point and options and cfg.rbc.viewmovementtrail then self:FillRoute(options, point) end
 	end
 
--- [ĐOẠN 269] combat:FillRoute: Bổ sung các điểm vào tuyến đường.
 	function combat:FillRoute(options, first)
 		if self.routeField ~= currentField then self.planned = nil; self.routeField = currentField end
 		self.planned = self.planned or {}
@@ -54590,7 +54447,6 @@ local qolIcons = {
 		end
 	end
 
--- [ĐOẠN 270] combat:NextFarmPoint: Chọn điểm tiếp theo để farm.
 	function combat:NextFarmPoint(options, fallback)
 		local root = getRootPart().Position
 		local mobs = options.rbc and self:Mobs(currentField,root) or {}
@@ -54606,7 +54462,6 @@ local qolIcons = {
 		return fallback
 	end
 
--- [ĐOẠN 271] combat:FlamePlan: Lập kế hoạch di chuyển/thu thập quanh lửa.
 	function combat:FlamePlan(field)
 		if not cfg.rbc.betterrefreshflames or not cfg.rbc.enabled or not gameGui.RBChallenge.Visible
 			or gameGui.RBChallenge.Position.X.Scale > 0.9 or gameApi:Cache("EquippedCollector") ~= "Dark Scythe" then return nil, false end
@@ -54625,64 +54480,63 @@ local qolIcons = {
 				local ready = scorch and left and left>0 and left<=1.25 or not scorch and now-(born or now)>=1
 				if ready then
 					if not remaining or (left or 6)<remaining then best,remaining=flame,left or 6 end
-				elseif (scorch and left and left>1.25) or (not scorch and now-(born or now)<1) then waiting=true end
+				elseif (scorch and left and left>1.25 and left<=2.5) or (not scorch and now-(born or now)<1 and now-(born or now)>=0.5) then waiting=true end
 			end
 		end
 		return best, waiting and not best or false
 	end
 
--- -- [ĐOẠN 272] combat:UpdatePanels: Cập nhật các bảng thông tin giao diện.
--- 	function combat:UpdatePanels()
--- 		if not _G.atlas or not _G.atlas.Parent then return end
--- 		if not self.upgradePanel or not self.upgradePanel.Parent then
--- -- [ĐOẠN 273] panel: Hàm phụ trợ xử lý logic cho thành phần này.
--- 			local function panel(name, position, anchor, size)
--- 				local box=Instance.new("TextLabel")
--- 				box.Name=name; box.Position=position; box.AnchorPoint=anchor; box.Size=size
--- 				box.BackgroundColor3=Color3.fromRGB(24,28,35); box.BackgroundTransparency=0.12
--- 				box.TextColor3=Color3.new(1,1,1); box.Font=Enum.Font.Code; box.TextSize=14
--- 				box.TextXAlignment=Enum.TextXAlignment.Left; box.TextYAlignment=Enum.TextYAlignment.Top
--- 				box.TextWrapped=true; box.ZIndex=100; box.Parent=_G.atlas
--- 				local padding=Instance.new("UIPadding"); padding.PaddingLeft=UDim.new(0,10); padding.PaddingTop=UDim.new(0,8); padding.Parent=box
--- 				return box
--- 			end
--- 			local scroll=Instance.new("ScrollingFrame")
--- 			scroll.Name="AtlasUpgradeOverlay"; scroll.AnchorPoint=Vector2.new(1,0); scroll.Position=UDim2.new(1,-12,0,40)
--- 			scroll.Size=UDim2.new(0,245,0,220); scroll.BackgroundTransparency=1; scroll.ZIndex=100
--- 			scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y; scroll.CanvasSize=UDim2.new(); scroll.ScrollBarThickness=4; scroll.Parent=_G.atlas
--- 			self.upgradePanel=panel("Current RBC Upgrades",UDim2.new(),Vector2.new(),UDim2.new(1,-6,0,40))
--- 			self.upgradePanel.AutomaticSize=Enum.AutomaticSize.Y; self.upgradePanel.Parent=scroll
--- 			self.movementPanel=panel("Current Movement",UDim2.new(1,-12,1,-12),Vector2.new(1,1),UDim2.new(0,285,0,82))
--- 			if not self.i18nHooked then
--- 				self.i18nHooked=true
--- 				ui.OnLanguageChange(function()
--- 					if self.upgradePanel and self.upgradePanel.Parent then pcall(function() self:UpdatePanels() end) end
--- 				end)
--- 			end
--- 		end
--- 		local screen=localPlayer.PlayerGui:FindFirstChild("ScreenGui")
--- 		local prompt=screen and screen:FindFirstChild("RoboBearPrompt")
--- 		local frame=prompt and prompt:FindFirstChild("MainFrame")
--- 		local log=frame and frame:FindFirstChild("UpgradeLog")
--- 		local lines={ui.Tr("CURRENT RBC UPGRADES")}
--- 		if log then
--- 			for _, child in ipairs(log:GetChildren()) do
--- 				local title=child.Name=="UGEntry" and child:FindFirstChild("TitleLbl")
--- 				if title and title.Text~="" then table.insert(lines,title.Text) end
--- 			end
--- 		end
--- 		if #lines==1 then table.insert(lines,ui.Tr("No upgrades in the local log")) end
--- 		self.upgradePanel.Text=table.concat(lines,"\n")
--- 		local character=localPlayer.Character
--- 		local humanoid=character and character:FindFirstChildOfClass("Humanoid")
--- 		local root=character and character:FindFirstChild("HumanoidRootPart")
--- 		local label=self.intentTime and os.clock()-self.intentTime<3 and ui.Tr(self.intent) or ui.Tr("Travelling / farming")
--- 		if not root or not humanoid or humanoid.Health<=0 then label=ui.Tr("Waiting for character")
--- 		elseif self:Flat(humanoid.WalkToPoint-root.Position).Magnitude<1 then label=ui.Tr("At destination: ")..ui.Tr(self.intent or "idle") end
--- 		self.movementPanel.Text=ui.Tr("MOVING TO: ")..label.."\n"..ui.Tr("Bear morph: ")..ui.Tr(buffs and buffs.Bear and "active" or "inactive")
--- 	end
+	function combat:UpdatePanels()
+		if not _G.atlas or not _G.atlas.Parent then return end
+		if not self.upgradePanel or not self.upgradePanel.Parent then
+			local function panel(name, position, anchor, size)
+				local box=Instance.new("TextLabel")
+				box.Name=name; box.Position=position; box.AnchorPoint=anchor; box.Size=size
+				box.BackgroundColor3=Color3.fromRGB(24,28,35); box.BackgroundTransparency=0.12
+				box.TextColor3=Color3.new(1,1,1); box.Font=Enum.Font.Code; box.TextSize=14
+				box.TextXAlignment=Enum.TextXAlignment.Left; box.TextYAlignment=Enum.TextYAlignment.Top
+				box.TextWrapped=true; box.ZIndex=100; box.Parent=_G.atlas
+				local padding=Instance.new("UIPadding"); padding.PaddingLeft=UDim.new(0,10); padding.PaddingTop=UDim.new(0,8); padding.Parent=box
+				return box
+			end
+			local scroll=Instance.new("ScrollingFrame")
+			scroll.Name="AtlasUpgradeOverlay"; scroll.AnchorPoint=Vector2.new(1,0); scroll.Position=UDim2.new(1,-12,0,40)
+			scroll.Size=UDim2.new(0,245,0,220); scroll.BackgroundTransparency=1; scroll.ZIndex=100
+			scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y; scroll.CanvasSize=UDim2.new(); scroll.ScrollBarThickness=4; scroll.Parent=_G.atlas
+			self.upgradePanel=panel("Current RBC Upgrades",UDim2.new(),Vector2.new(),UDim2.new(1,-6,0,40))
+			self.upgradePanel.AutomaticSize=Enum.AutomaticSize.Y; self.upgradePanel.Parent=scroll
+			self.movementPanel=panel("Current Movement",UDim2.new(1,-12,1,-12),Vector2.new(1,1),UDim2.new(0,285,0,82))
+			if not self.i18nHooked then
+				self.i18nHooked=true
+				ui.OnLanguageChange(function()
+					if self.upgradePanel and self.upgradePanel.Parent then pcall(function() self:UpdatePanels() end) end
+				end)
+			end
+		end
+		local screen=localPlayer.PlayerGui:FindFirstChild("ScreenGui")
+		local prompt=screen and screen:FindFirstChild("RoboBearPrompt")
+		local frame=prompt and prompt:FindFirstChild("MainFrame")
+		local log=frame and frame:FindFirstChild("UpgradeLog")
+		local lines={ui.Tr("CURRENT RBC UPGRADES")}
+		if log then
+			for _, child in ipairs(log:GetChildren()) do
+				local title=child.Name=="UGEntry" and child:FindFirstChild("TitleLbl")
+				if title and title.Text~="" then table.insert(lines,title.Text) end
+			end
+		end
+		if #lines==1 then table.insert(lines,ui.Tr("No upgrades in the local log")) end
+		self.upgradePanel.Text=table.concat(lines,"\n")
+		local character=localPlayer.Character
+		local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+		local root=character and character:FindFirstChild("HumanoidRootPart")
+		local label=self.intentTime and os.clock()-self.intentTime<3 and ui.Tr(self.intent) or ui.Tr("Travelling / farming")
+		if not root or not humanoid or humanoid.Health<=0 then label=ui.Tr("Waiting for character")
+		elseif self:Flat(humanoid.WalkToPoint-root.Position).Magnitude<1 then label=ui.Tr("At destination: ")..ui.Tr(self.intent or "idle") end
+	self.upgradePanel.Visible=cfg.rbc.showupgradepanel==true
+		self.movementPanel.Visible=cfg.rbc.showmovementpanel==true
+		self.movementPanel.Text=ui.Tr("MOVING TO: ")..label.."\n"..ui.Tr("Bear morph: ")..ui.Tr(buffs and buffs.Bear and "active" or "inactive")
+	end
 
--- [ĐOẠN 274] combat:ApplyTheme: Áp dụng giao diện màu sắc cho bảng.
 	function combat:ApplyTheme()
 		local hue=(cfg.rbc.uihue or 215)/360
 		if cfg.rbc.rainbowui then hue=(os.clock()*(cfg.rbc.rainbowspeed or 10)/360)%1 end
@@ -54717,12 +54571,10 @@ local qolIcons = {
 		end
 	end
 
--- [ĐOẠN 275] combat:Flat: Chuyển vector/vị trí về mặt phẳng ngang.
 	function combat:Flat(value)
 		return Vector3.new(value.X, 0, value.Z)
 	end
 
--- [ĐOẠN 276] combat:SegmentDistance: Tính khoảng cách từ điểm tới đoạn thẳng.
 	function combat:SegmentDistance(point, startPos, endPos)
 		local delta = self:Flat(endPos - startPos)
 		local lengthSquared = delta:Dot(delta)
@@ -54730,7 +54582,6 @@ local qolIcons = {
 		return self:Flat(point - (startPos + delta * t)).Magnitude
 	end
 
--- [ĐOẠN 277] combat:ClearVisuals: Xóa các hình vẽ hỗ trợ trên màn hình.
 	function combat:ClearVisuals()
 		if self.visuals then self.visuals:Destroy() end
 		self.visuals, self.highlight, self.pathStart, self.pathEnd = nil, nil, nil, nil
@@ -54738,7 +54589,6 @@ local qolIcons = {
 		self.route = nil
 	end
 
--- [ĐOẠN 278] combat:Release: Giải phóng quyền điều khiển di chuyển.
 	function combat:Release()
 		if self.driving then
 			local character = localPlayer.Character
@@ -54754,7 +54604,6 @@ local qolIcons = {
 		self:ClearVisuals()
 	end
 
--- [ĐOẠN 279] combat:Reset: Đặt lại trạng thái của hệ thống.
 	function combat:Reset()
 		pcall(function() self:FaceRefresh(nil) end)
 		for _,entry in pairs(self.qolMarks or {}) do entry.folder:Destroy() end
@@ -54764,7 +54613,6 @@ local qolIcons = {
 		self.lastScan = -math.huge
 	end
 
--- [ĐOẠN 280] combat:VisualRoot: Lấy đối tượng gốc dùng để vẽ hiệu ứng.
 	function combat:VisualRoot()
 		if not self.visuals then
 			self.visuals = Instance.new("Folder")
@@ -54774,7 +54622,6 @@ local qolIcons = {
 		return self.visuals
 	end
 
--- [ĐOẠN 281] combat:DrawPath: Vẽ đường đi dự kiến.
 	function combat:DrawPath(startPos, destination)
 		if not cfg.rbc.viewmovementtrail or not destination then
 			if self.route then self.route:Destroy(); self.route = nil end
@@ -54791,7 +54638,6 @@ local qolIcons = {
 		local side = Vector3.new(-direction.Z, 0, direction.X)
 		local color = Color3.fromHSV((cfg.rbc.trailhue or 190)/360, 1, 1)
 		local index = 0
--- [ĐOẠN 282] segment: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function segment(a, b)
 			index += 1
 			local part = self.route:FindFirstChild(tostring(index))
@@ -54837,7 +54683,6 @@ local qolIcons = {
 		end
 	end
 
--- [ĐOẠN 283] combat:Draw: Vẽ thông tin trực quan về mục tiêu và nguy hiểm.
 	function combat:Draw(target, mobs, saw)
 		if target then
 			if not self.highlight then
@@ -54872,7 +54717,6 @@ local qolIcons = {
 		end
 	end
 
--- [ĐOẠN 284] combat:Mobs: Lấy danh sách quái trong cánh đồng.
 	function combat:Mobs(field, rootPos)
 		local result = {}
 		local samples = {}
@@ -54902,7 +54746,6 @@ local qolIcons = {
 		return result
 	end
 
--- [ĐOẠN 285] combat:SawOwner: Xác định người sở hữu hiệu ứng Star Saw.
 	function combat:SawOwner(part)
 		local node = part
 		while node and node ~= workspace do
@@ -54921,7 +54764,6 @@ local qolIcons = {
 		return nil
 	end
 
--- [ĐOẠN 286] combat:Saw: Theo dõi vị trí và trạng thái Star Saw.
 	function combat:Saw(root, now)
 		if now - self.lastScan > 0.75 then
 			self.lastScan = now
@@ -54997,10 +54839,8 @@ local qolIcons = {
 		return best
 	end
 
--- [ĐOẠN 287] combat:TrackToxin: Ghi nhận vùng độc/toxin nguy hiểm.
  function combat:TrackToxin(data)
   if not cfg.rbc.dodgetoxin or type(data)~="table" then return end
--- [ĐOẠN 288] vector: Hàm phụ trợ xử lý logic cho thành phần này.
   local function vector(keys)
    for _,key in ipairs(keys) do if typeof(data[key])=="Vector3" then return data[key] end end
   end
@@ -55020,7 +54860,6 @@ local qolIcons = {
   table.insert(self.toxins,{start=start,finish=finish,time=os.clock(),duration=duration,radius=math.clamp(tonumber(data.Radius) or 3,1,8)+2})
   if state.dev then state.dev:Record("Projectile","Mechsquito shot tracked") end
  end
--- [ĐOẠN 289] combat:ToxinRisk: Đánh giá mức nguy hiểm của vùng toxin.
  function combat:ToxinRisk(point)
   local risk=0;local now=os.clock()
   for i=#(self.toxins or {}),1,-1 do
@@ -55035,7 +54874,6 @@ local qolIcons = {
   end
   return risk
  end
--- [ĐOẠN 290] combat:IndexFlower: Đưa hoa vào chỉ mục theo dõi.
     function combat:IndexFlower(part)
         local index = self.flowerIndex
         if not index or index.entries[part] or not part:IsA("BasePart") or part.Parent ~= index.folder then return end
@@ -55048,7 +54886,6 @@ local qolIcons = {
         index.entries[part] = {key = key, slot = #bucket}
     end
 
--- [ĐOẠN 291] combat:RemoveIndexedFlower: Xóa hoa khỏi chỉ mục theo dõi.
     function combat:RemoveIndexedFlower(part)
         local index = self.flowerIndex
         local entry = index and index.entries[part]
@@ -55063,7 +54900,6 @@ local qolIcons = {
         index.scores = {}
     end
 
--- [ĐOẠN 292] combat:UpdateFlowerIndex: Cập nhật danh sách hoa được theo dõi.
     function combat:UpdateFlowerIndex()
         if not cfg.autofarm.flowerhealth then return end
         local folder = workspace:FindFirstChild("Flowers")
@@ -55092,7 +54928,6 @@ local qolIcons = {
         if index.cursor > #index.pending then index.pending = nil; index.ready = true end
     end
 
--- [ĐOẠN 293] combat:NearbyFlowerCount: Đếm số hoa gần một vị trí.
     function combat:NearbyFlowerCount(point)
         local index = self.flowerIndex
         if not cfg.autofarm.flowerhealth or not index or not index.ready
@@ -55118,7 +54953,6 @@ local qolIcons = {
         return count
     end
 
--- [ĐOẠN 294] combat:MovingPoint: Tính điểm di chuyển phù hợp dựa trên tình huống.
  function combat:MovingPoint(options,desired,ignoredMob)
   local root=getRootPart().Position
   local all=options.rbc and self:Mobs(currentField,root) or {};local mobs={}
@@ -55149,7 +54983,6 @@ local qolIcons = {
   if state.dev then state.dev:Record("Movement plan",best and "Safe candidate selected" or fallback and "Congested: least-risk walkable fallback" or "No walkable candidate") end
   return best or fallback,bestScore or fallbackScore
  end
--- [ĐOẠN 295] combat:DodgeToxin: Tránh vùng toxin khi di chuyển.
  function combat:DodgeToxin(options)
   if not options.rbc or not cfg.rbc.dodgetoxin then return false end
   self:EnsureFX()
@@ -55164,7 +54997,6 @@ local qolIcons = {
   self.motionUntil=os.clock()+0.2
   return true
  end
--- [ĐOẠN 296] combat:RoundMechTarget: Tìm mục tiêu Round Mech trên giao diện.
  function combat:RoundMechTarget(frame)
   if not cfg.rbc.mechroundpriority then return nil end
   local round=frame and frame:FindFirstChild("RoundLabel")
@@ -55196,7 +55028,6 @@ local qolIcons = {
   end
   return best,field
  end
--- [ĐOẠN 297] combat:FocusRoundMech: Điều hướng/tập trung vào Round Mech.
  function combat:FocusRoundMech(options)
   if not options.rbc then return false end
   local frame=gameGui.RBChallenge:FindFirstChild("MainFrame")
@@ -55220,7 +55051,6 @@ local qolIcons = {
   getHumanoid():MoveTo(point);self.motionUntil=os.clock()+0.2
   return true
  end
--- [ĐOẠN 298] combat:KeepMoving: Duy trì di chuyển để tránh đứng yên.
  function combat:KeepMoving(force)
   local now=os.clock()
   if not cfg.autofarm.enabled or state.stop or state.fasttween or state.stopface or state.hiveProgression and state.hiveProgression.busy then return end
@@ -55252,7 +55082,6 @@ local qolIcons = {
    end
  end
 
--- [ĐOẠN 299] combat:RecoverMovement: Khôi phục điều khiển di chuyển sau gián đoạn.
 	function combat:RecoverMovement(options)
 		local root = getRootPart().Position
 		local now = os.clock()
@@ -55276,7 +55105,6 @@ local qolIcons = {
 		return false
 	end
 
--- [ĐOẠN 300] combat:FarmDestination: Chọn điểm đến phù hợp cho việc farm.
 	function combat:FarmDestination(options, fallback)
 		local frame = gameGui.RBChallenge:FindFirstChild("MainFrame")
 		local label = frame and frame:FindFirstChild("RoundLabel")
@@ -55286,7 +55114,6 @@ local qolIcons = {
 		local root = getRootPart().Position
 		local mobs = self:Mobs(currentField, root)
 		if #mobs == 0 then return fallback end
--- [ĐOẠN 301] score: Tính điểm đánh giá cho một phương án.
 		local function score(point)
 			if not point or self:Flat(point-root).Magnitude < 5 then return math.huge end
 			if not self:Safe(point, root, currentField, mobs, nil, options) then return math.huge end
@@ -55304,7 +55131,6 @@ local qolIcons = {
 		return best
 	end
 
--- [ĐOẠN 302] combat:Select: Chọn mục tiêu chiến đấu phù hợp.
 	function combat:Select(mobs, saw, rootPos)
 		local best, bestScore
 		for _, mob in ipairs(mobs) do
@@ -55325,7 +55151,6 @@ local qolIcons = {
 		return best
 	end
 
--- [ĐOẠN 303] combat:Safe: Kiểm tra vị trí hoặc tuyến đường có an toàn.
 	function combat:Safe(destination, rootPos, field, mobs, target, options)
 		if getFieldAt(destination) ~= field then return false end
 		if options.range and options.origin and self:Flat(destination - options.origin).Magnitude > options.range then return false end
@@ -55376,7 +55201,6 @@ local qolIcons = {
 		return true
 	end
 
--- [ĐOẠN 304] combat:Step: Thực hiện một chu kỳ cập nhật/điều khiển.
 	function combat:Step(options)
 		self.lastStep = os.clock()
 		local character = localPlayer.Character
@@ -55476,9 +55300,7 @@ local qolIcons = {
 		if cfg and (not combat.themeUpdated or os.clock() - combat.themeUpdated > (cfg.rbc.rainbowui and 0.1 or 1)) then
 			combat.themeUpdated = os.clock()
 			combat:ApplyTheme()
-			if type(combat.UpdatePanels) == "function" then
-				combat:UpdatePanels()
-			end
+			combat:UpdatePanels()
 		end
 		if not cfg or not cfg.rbc.enabled or not gameGui.RBChallenge.Visible or gameGui.RBChallenge.Position.X.Scale > 0.9 then
 			if combat.highlight then combat.highlight:Destroy(); combat.highlight=nil end
@@ -55502,7 +55324,6 @@ do
 	local smiley = { completed = setmetatable({}, { __mode = "k" }) }
 	state.smiley = smiley
 
--- [ĐOẠN 305] smiley:Alive: Kiểm tra token hoặc mục tiêu còn tồn tại.
 	function smiley:Alive(token, group)
 		if type(token) == "table" and token.Name == true then
 			return tracked[group][token.ID or token] ~= nil
@@ -55510,14 +55331,12 @@ do
 		return token and token.Parent ~= nil
 	end
 
--- [ĐOẠN 306] smiley:Icon: Lấy biểu tượng hiển thị cho vật thể.
 	function smiley:Icon(token)
 		if type(token) == "table" then return tostring(token.Icon or "") end
 		local decal = token:FindFirstChild("FrontDecal")
 		return decal and decal.Texture or ""
 	end
 
--- [ĐOẠN 307] smiley:Safe: Kiểm tra vị trí hoặc tuyến đường có an toàn.
 	function smiley:Safe(point, options)
 		local field = getFieldAt(point)
 		if field ~= currentField then return false end
@@ -55529,7 +55348,6 @@ do
 		return not options.avoid or not isPathClear(point, options.avoid)
 	end
 
--- [ĐOẠN 308] smiley:Find: Tìm mục tiêu phù hợp trong khu vực.
 	function smiley:Find(options)
 		if not buffs.Bear and not options.rbc and not cfg.autofarm.betterlineups and not (cfg.autofarm.gooundersmiley and options.gooquest) then
 			self.session = nil
@@ -55569,7 +55387,6 @@ do
 		return best
 	end
 
--- [ĐOẠN 309] smiley:BuffTarget: Chọn mục tiêu để nhận buff.
 	function smiley:BuffTarget(options, secondsLeft)
 		if not cfg.autofarm.betterlineups then return nil end
 		local mode = cfg.autofarm.lineupbuffs or "Both"
@@ -55597,7 +55414,6 @@ do
 		return best
 	end
 
--- [ĐOẠN 310] smiley:Step: Thực hiện một chu kỳ cập nhật/điều khiển.
 	function smiley:Step(options, token)
 		if not token or not self:Alive(token, "dupedsmiley") then self.session = nil; return false end
 		local now = os.clock()
@@ -55656,12 +55472,10 @@ do
 
 	local cloud = { used = false }
 	state.rbcCloud = cloud
--- [ĐOẠN 311] cloud:NewRound: Khởi tạo trạng thái cho vòng chơi mới.
 	function cloud:NewRound()
 		self.round, self.started, self.signature, self.changed, self.lastAttempt = nil, nil, nil, nil, nil
 		self.used = false
 	end
--- [ĐOẠN 312] cloud:Step: Thực hiện một chu kỳ cập nhật/điều khiển.
 	function cloud:Step(round, labels)
 		local now = os.clock()
 		if self.round ~= round then self:NewRound(); self.round, self.started = round, now end
@@ -55695,8 +55509,8 @@ do
 	end
 end
 
--- [ĐOẠN 313] farmStep: Điều khiển hoặc hỗ trợ quy trình farm tự động.
 		farmStep = function(options)
+			if state.tunnelFighting then return end
             state.rbcCombat.farmingTick=os.clock();state.rbcCombat.farmingOptions=options
             if state.dev then
                 local flags={};for k,v in pairs(options) do if type(v)~="table" and typeof(v)~="Instance" then table.insert(flags,tostring(k).."="..tostring(v)) end end
@@ -55740,7 +55554,6 @@ end
 			end
 		end
 
--- [ĐOẠN 314] walkPattern: Hàm phụ trợ xử lý logic cho thành phần này.
 		walkPattern = function()
 			local x = vector.X
 			local z = vector.Z
@@ -55785,7 +55598,6 @@ end
 				target = Vector3.new(position.X - pattern[1], getRootPart().Position.Y, v138)
 			end
 
--- [ĐOẠN 315] applyMoves: Phân tích và áp dụng chuỗi thao tác di chuyển.
 			local function applyMoves(moveString)
 				local directions = string.match(moveString, "%a+") or ""
 				local stepSize = (directions == "NW" or directions == "NE" or directions == "SW" or directions == "SE") and 5 or 10
@@ -55821,7 +55633,6 @@ end
 			end
 		end
 
--- [ĐOẠN 316] farmFor: Điều khiển hoặc hỗ trợ quy trình farm tự động.
 		farmFor = function(options, maxCount, interval)
 			local now = os.clock()
 			local stepsDone = 0
@@ -55843,7 +55654,6 @@ end
 			end
 		end
 
--- [ĐOẠN 317] setFacing: Thiết lập giá trị hoặc trạng thái.
 		setFacing = function(enabled)
 			if not enabled or threads:Get("face") then
 				if not enabled and not cfg.face.balloons and not cfg.face.gballoons and not cfg.face.bubbles and not cfg.face.gbubbles and not cfg.face.blooms and not cfg.face.center and not cfg.face.fires and not cfg.rbc.betterrefreshflames then
@@ -55868,6 +55678,7 @@ end
 							end
 						else
 							local faceTarget = nil
+							if not (cfg.face.fires and cfg.face.refresh) and not cfg.rbc.betterrefreshflames then state.stopdig = nil end
 							local field = getFieldAt(getRootPart().Position)
 
 							if field then
@@ -56056,7 +55867,6 @@ end
 			end
 		end
 
--- [ĐOẠN 318] equipAccessory: Hàm phụ trợ xử lý logic cho thành phần này.
 		equipAccessory = function(label, skipRespawn)
 			local isOwned = nil
 
@@ -56118,7 +55928,6 @@ end
 			end
 		end
 
--- [ĐOẠN 319] equipCollector: Thu thập vật phẩm hoặc mục tiêu trong trò chơi.
 		equipCollector = function(label, skipRespawn)
 			local isOwned = nil
 
@@ -56170,7 +55979,6 @@ end
 			end
 		end
 
--- [ĐOẠN 320] getAggroMobs: Lấy dữ liệu hoặc đối tượng cần sử dụng.
 		getAggroMobs = function()
 			local aggroPositions = {}
 
@@ -56232,7 +56040,6 @@ end
 			end
 		end
 
--- [ĐOẠN 321] findPlanter: Tìm kiếm mục tiêu hoặc dữ liệu phù hợp với điều kiện.
 		findPlanter = function(planterName)
 			for _, planter in ipairs(tracked.planters) do
 				if planter.name ~= planterName then
@@ -56242,7 +56049,6 @@ end
 			end
 		end
 
--- [ĐOẠN 322] harvestPlanter: Thu hoạch chậu cây đã đạt điều kiện.
 		local function harvestPlanter(planterData)
 			reportStatus(3)
 			logger.log("Harvesting", planterData.name, "in", planterData.field)
@@ -56287,7 +56093,6 @@ end
 			farmFor({ loot = true }, planterData.name == "The Planter Of Plenty" and 50 or 40, 4)
 		end
 
--- [ĐOẠN 323] plantMonthly: Đặt chậu theo lịch/thiết lập tháng.
 		local function plantMonthly(planterName, fieldName, suffix)
 			local ok = not inventory.time[planterName]
 
@@ -56315,7 +56120,6 @@ end
 			end
 		end
 
--- [ĐOẠN 324] pickPlanterField: Chọn cánh đồng để đặt chậu.
 		local function pickPlanterField(candidateFields, planterName)
 			local bestGrowth = 0
 			local bestPlanter = nil
@@ -56425,7 +56229,6 @@ end
 			return bestPlanter, bestField
 		end
 
--- [ĐOẠN 325] planterRewards: Lập kế hoạch thực hiện tác vụ.
 		planterRewards = function()
 			local method = cfg.planters.optimize and "Nectar" or cfg.planters.method
 			local busyPlanters = {}
@@ -57415,7 +57218,6 @@ end
 			end
 		end
 
--- [ĐOẠN 326] useItems: Hàm phụ trợ xử lý logic cho thành phần này.
 		useItems = function(useOptions)
 			if useOptions.RBC and state.rbcCloud then
 				state.rbcCloud:Step(tonumber(string.match(tostring(useOptions.Round), "%d+")), state.rbcCloud.labels or {})
@@ -57685,7 +57487,6 @@ end
 			end
 		end
 
--- [ĐOẠN 327] doAntChallenge: Hàm phụ trợ xử lý logic cho thành phần này.
 		doAntChallenge = function()
 			local antChallenge = workspace.Toys["Ant Challenge"]
 			if antChallenge.Busy.Value then
@@ -57693,7 +57494,7 @@ end
 			end
 
 			if not inventory:Has({ ["Ant Pass"] = 1 }) then
-				if not (not cfg.ant.antpass or not (state.bees >= 20)) then
+				if not (not (cfg.ant.antpass or (state.roboRepair and state.roboRepair.forceAnt)) or not (state.bees >= 20)) then
 					while true do
 						local heartbeat
 
@@ -57829,7 +57630,7 @@ end
 				end))
 
 				while not (not antChallenge.Busy.Value or not (os.clock() - now3 < 300)) do
-					if not RunService.Heartbeat:Wait() then
+					if not RunService.Heartbeat:Wait() or state.stop then
 						break
 					end
 					local antChallenge2 = cfg.combat.stingers and cfg.combat.wlstingers and cfg.combat.wlstingers["Ant Challenge"]
@@ -57906,7 +57707,6 @@ end
 			end
 		end
 
--- [ĐOẠN 328] windShrine: Hàm phụ trợ xử lý logic cho thành phần này.
 		windShrine = function(forcedItem, forcedAmount)
 			if not getTimer("Wind Shrine") then
 				local lastDonation = gameApi:Cache({ "SystemTimes", "WindShrine" })
@@ -57997,7 +57797,6 @@ end
 			end
 		end
 
--- [ĐOẠN 329] useBlender: Hàm phụ trợ xử lý logic cho thành phần này.
 		useBlender = function(recipe, count, speedUp, logPrefix, checkOnly)
 			local playerCache = gameApi:Cache()
 			local blenderState = playerCache.BlenderState
@@ -58080,7 +57879,6 @@ end
 			end
 		end
 
--- [ĐOẠN 330] nectarCondenser: Điều khiển quy trình ngưng tụ nectar.
 		local function nectarCondenser(label)
 			local selectedCount = 0
 
@@ -58148,12 +57946,10 @@ end
 			["earn 2 goo badges to use the glue dispenser"] = "Auto Glue Dispenser",
 		}
 
--- [ĐOẠN 331] isPlaybookToysManaged: Kiểm tra đồ chơi có do playbook quản lý.
 		local function isPlaybookToysManaged()
 			return cfg and cfg.progression and cfg.progression.autoplaybook and cfg.progression.targetbuild == "Blue" and cfg.progression.pbtoys
 		end
 
--- [ĐOẠN 332] toyUse.Do: Hàm phụ trợ xử lý logic cho thành phần này.
 		toyUse.Do = function(toySelf, name, v141)
 			local toyObject, position2, toyText, toyColor, text2, matchedKey, timeText, timeDigits, hours, minutes, strippedText, colonCount, seconds, now, ok2, ok3, activateButton, text, v155, v156, v157, v158, v159, v160, v161, v162, v163, now2, v164, now3, options, now4, v166, v167, v168, minigameLayer, now5, GuiGrid, v169, now6, now7, ok4, result, now8, ok5, result2
 
@@ -58541,7 +58337,6 @@ end
 									inventory.time["Ant Pass"] = nil
 								end
 							else
--- [ĐOẠN 333] v169: Hỗ trợ thuật toán di chuyển và né nguy hiểm.
 								v169 = function()
 									local sproutCount = 0
 
@@ -58979,7 +58774,6 @@ end
 										inventory.time["Ant Pass"] = nil
 									end
 								else
--- [ĐOẠN 334] v169: Hỗ trợ thuật toán di chuyển và né nguy hiểm.
 									v169 = function()
 										local sproutCount = 0
 
@@ -59040,7 +58834,6 @@ end
 			end
 		end
 
--- [ĐOẠN 335] useDispensers: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
 		useDispensers = function(v139)
 			if refreshProgressionGates then refreshProgressionGates() end
 			local value = localPlayer.CoreStats.Honey.Value
@@ -59365,7 +59158,6 @@ end
 	end
 
 	do
--- [ĐOẠN 336] instantConvert: Thực hiện chuyển đổi mật ong nhanh.
 		local function instantConvert()
 			if cfg.convert.instantType["Honey Wreath"] then
 				if (not gameGui.RBChallenge.Visible or gameGui.RBChallenge.Position.X.Scale > 0.9) and not (not toyUse:Do("Honey Wreath", true) or not (not cfg.convert.convertField or not ((not currentField or getFieldAt(getRootPart().Position) ~= currentField) and not (distanceTo(workspace.Toys["Honey Wreath"].Platform.Position) < 20)))) then
@@ -59393,7 +59185,6 @@ end
 			return true
 		end
 
--- [ĐOẠN 337] bagPercent: Hàm phụ trợ xử lý logic cho thành phần này.
 		bagPercent = function()
 			local bagFillPercent = localPlayer.CoreStats.Pollen.Value / localPlayer.CoreStats.Capacity.Value * 100
 
@@ -59408,7 +59199,6 @@ end
 			return bagFillPercent
 		end
 
--- [ĐOẠN 338] getHiveBalloon: Tìm bóng bay tại tổ ong.
 		local function getHiveBalloon()
 			for _, child in ipairs(workspace.Balloons.HiveBalloons:GetChildren()) do
 				local BalloonRoot = child:FindFirstChild("BalloonRoot")
@@ -59423,7 +59213,6 @@ end
 			end
 		end
 
--- [ĐOẠN 339] shouldConvert: Điều khiển quá trình chuyển đổi mật ong.
 		shouldConvert = function(v124, v125)
 			local bagFill = bagPercent()
 
@@ -59954,7 +59743,6 @@ end
 			end
 		end
 
--- [ĐOẠN 340] convertHoney: Điều khiển quá trình chuyển đổi mật ong.
 		convertHoney = function()
  if state.rbcCombat then state.rbcCombat.farmingTick=nil end
 			local ok = not cfg.convert.convertHiveBalloon or not getHiveBalloon()
@@ -60069,7 +59857,6 @@ end
 		end
 	end
 
--- [ĐOẠN 341] findFirefly: Tìm đom đóm trong khu vực.
 	local function findFirefly(recentlySeen)
 		local closestFirefly = nil
 
@@ -60092,7 +59879,6 @@ end
 		return closestFirefly and closestFirefly.v
 	end
 
--- [ĐOẠN 342] nightMemoryMatch: Hàm phụ trợ xử lý logic cho thành phần này.
 	nightMemoryMatch = function()
 		if not (not cfg.toys.enabled or not cfg.memorymatch.night or not (not not (state.bees >= 30) and not not (localPlayer.CoreStats.Honey.Value > 5000000))) then
 			local ok = not getTimer("Night Memory Match")
@@ -60119,7 +59905,7 @@ end
 				logger.log("Fireflies: Found in", field2.Name)
 				setField(field2.Name)
 
-				while not (not cfg.autofarm.farmfireflies or not ((Lighting.ClockTime >= 19 or not not (Lighting.ClockTime <= 5)) and os.clock() - now < 120)) do
+				while not (not (cfg.autofarm.farmfireflies or (state.roboRepair and state.roboRepair.fireflyNeeded)) or not ((Lighting.ClockTime >= 19 or not not (Lighting.ClockTime <= 5)) and os.clock() - now < 120)) do
 					if not RunService.Heartbeat:Wait() then
 						break
 					end
@@ -60211,13 +59997,11 @@ for _, fieldName in ipairs(puffChase.fields) do
 	puffChase.fieldSet[fieldName] = true
 end
 
--- [ĐOẠN 343] puffChase.blessingMaxed: Hàm phụ trợ xử lý logic cho thành phần này.
 puffChase.blessingMaxed = function()
 	return cfg.puffshrooms.maintain and buffs.PuffBlessing and buffs.PuffBlessing.Text.Text == "x100" and buffs.PuffBlessing.Percent.Size.Y.Scale > 0.3
 end
 
 -- Tell the other accounts which field we're in (throttled to once a second)
--- [ĐOẠN 344] puffChase.claim: Nhận hoặc xác nhận quyền sở hữu phần thưởng/khu vực.
 puffChase.claim = function(fieldName)
 	puffChase.field = fieldName
 	if os.clock() - puffChase.lastClaim < 1 then
@@ -60233,7 +60017,6 @@ puffChase.claim = function(fieldName)
 end
 
 -- Read the other accounts' claims (only fresh ones, from accounts in this server)
--- [ĐOẠN 345] puffChase.refresh: Làm mới dữ liệu hoặc giao diện.
 puffChase.refresh = function()
 	if os.clock() - puffChase.lastScan < 1 then
 		return
@@ -60263,7 +60046,6 @@ puffChase.refresh = function()
 end
 
 -- Taken = another Atlas account claimed it. If we both claim it, the lower UserId keeps it.
--- [ĐOẠN 346] puffChase.isTaken: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
 puffChase.isTaken = function(fieldName)
 	puffChase.refresh()
 	local others = puffChase.claims[fieldName]
@@ -60287,7 +60069,6 @@ end
 --          account goes there, farms only zone puffs (any level) and zone sprouts, splitting the fields.
 --          Ends once the zone has had no puffs for cfg.puffshrooms.chaseleave seconds.
 -- Accounts on the same PC share ZONE mode through atlas/puffchase/zone.txt so they all switch together.
--- [ĐOẠN 347] puffChase.scan: Hàm phụ trợ xử lý logic cho thành phần này.
 puffChase.scan = function()
 	if os.clock() - puffChase.lastPuffScan < 0.5 then
 		return
@@ -60356,7 +60137,6 @@ puffChase.scan = function()
 	end
 end
 
--- [ĐOẠN 348] puffChase.inZone: Hàm phụ trợ xử lý logic cho thành phần này.
 puffChase.inZone = function()
 	if not cfg.puffshrooms.chase then
 		return false
@@ -60367,7 +60147,6 @@ end
 puffChase.isActive = puffChase.inZone
 
 -- Is there a sprout in one of the zone fields?
--- [ĐOẠN 349] puffChase.zoneSprout: Hàm phụ trợ xử lý logic cho thành phần này.
 puffChase.zoneSprout = function()
 	for k in pairs(tracked.sprouts) do
 		if k.Parent then
@@ -60383,12 +60162,10 @@ end
 -- Pick the zone field to wait in: keep the current one unless it's taken, holds a low-level puff or it's
 -- time to swap; otherwise the preferred field, then the next free one. Strawberry Field is only used once
 -- the main 4 have had no farmable puff for cfg.puffshrooms.chasestraw seconds, or they're all unusable.
--- [ĐOẠN 350] puffChase.usable: Hàm phụ trợ xử lý logic cho thành phần này.
 puffChase.usable = function(fieldName)
 	return availableFields[fieldName] and not puffChase.isTaken(fieldName)
 end
 
--- [ĐOẠN 351] puffChase.pickField: Chọn mục tiêu/phương án phù hợp.
 puffChase.pickField = function()
 	puffChase.scan()
 	puffChase.lastZonePuff = puffChase.lastZonePuff or os.clock()
@@ -60457,7 +60234,6 @@ puffChase.pickField = function()
 	return preferred
 end
 
--- [ĐOẠN 352] puffChase.hasFreeOther: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
 puffChase.hasFreeOther = function(fieldName)
 	for _, other in ipairs(puffChase.fields) do
 		if other ~= fieldName and puffChase.usable(other) then
@@ -60469,7 +60245,6 @@ end
 
 -- "Ignore Everything And Farm Puff": a puff of a picked rarity makes every account drop what it's doing
 -- and farm that one puff (no splitting, no field/level/time filters) until it's dead.
--- [ĐOẠN 353] puffChase.isOverrideRarity: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
 puffChase.isOverrideRarity = function(rarity)
 	if not cfg.puffshrooms.override or not puffChase.overrideRank[rarity] then
 		return false
@@ -60479,7 +60254,6 @@ puffChase.isOverrideRarity = function(rarity)
 	return type(unticked) ~= "table" or not unticked[rarity]
 end
 
--- [ĐOẠN 354] puffChase.findOverride: Tìm kiếm mục tiêu hoặc dữ liệu phù hợp với điều kiện.
 puffChase.findOverride = function()
 	if not cfg.puffshrooms.enabled or not cfg.puffshrooms.override then
 		puffChase.overrideTarget = nil
@@ -60525,7 +60299,6 @@ local findPuffshroomCore
 
 -- Puffs in the field you're already in always come first (any rarity), so accounts don't run
 -- across the map for a Rare. Only "Ignore Everything" rarities pull an account to another field.
--- [ĐOẠN 355] findPuffshroom: Tìm Puffshroom theo điều kiện.
 local function findPuffshroom(v118, v119, v120)
 	if not v120 then
 		local root = getRootPart()
@@ -60540,7 +60313,6 @@ local function findPuffshroom(v118, v119, v120)
 	return findPuffshroomCore(v118, v119, v120)
 end
 
--- [ĐOẠN 356] findPuffshroomCore: Tìm kiếm mục tiêu hoặc dữ liệu phù hợp với điều kiện.
 findPuffshroomCore = function(v118, v119, v120, onlyField)
 	if not v118 and not (not cfg.puffshrooms.maintain or not buffs.PuffBlessing or buffs.PuffBlessing.Text.Text ~= "x100" or not (buffs.PuffBlessing.Percent.Size.Y.Scale > 0.3)) then
 		return
@@ -60676,7 +60448,6 @@ end
 
 local farmPuffshroom
 
--- [ĐOẠN 357] farmPuffshroom: Điều khiển hoặc hỗ trợ quy trình farm tự động.
 farmPuffshroom = function(v119)
 	local puffshroom, puffRarity, puffLevel
 	local forced = false
@@ -60816,7 +60587,6 @@ end
 
 -- No puffshroom in the zone: park in our chase field and farm it until one spawns,
 -- swapping to the next free field after cfg.puffshrooms.chaseswap seconds.
--- [ĐOẠN 358] puffChase.idle: Hàm phụ trợ xử lý logic cho thành phần này.
 puffChase.idle = function()
 	local target = puffChase.pickField()
 	if not target then
@@ -60917,7 +60687,6 @@ puffChase.idle = function()
 	error("return", 0)
 end
 
--- [ĐOẠN 359] destroyTotems: Phá/hủy các totem theo cấu hình.
 local function destroyTotems()
 	for k in pairs(tracked.totems) do
 		local Part = k:FindFirstChild("Part")
@@ -60980,13 +60749,12 @@ local autofarmLoop
 do
 	local stickBugChallenge
 
--- [ĐOẠN 360] stickBugChallenge: Hàm phụ trợ xử lý logic cho thành phần này.
 	stickBugChallenge = function()
 		local sbChallengeInfo = localPlayer.PlayerGui.ScreenGui.ChallengeInfo.SBChallengeInfo
 
 		if not sbChallengeInfo.Visible or not (sbChallengeInfo.Position.X.Scale < 0.9) then
-			if cfg.stickbug.spawn then
-				local ok = not (not cfg.stickbug.tickets and getTimer("Stick Bug"))
+			if cfg.stickbug.spawn or (state.roboRepair and state.roboRepair.forceStickBug) then
+				local ok = not (not (cfg.stickbug.tickets or (state.roboRepair and state.roboRepair.forceStickBug and cfg.autoquest.roborepairtickets)) and getTimer("Stick Bug"))
 
 				if not ok then
 					local now = os.time()
@@ -60995,7 +60763,7 @@ do
 
 				if ok then
 					if not cfg.stickbug.maintain or not buffs.NymphBlessing or buffs.NymphBlessing.Text.Text ~= "x250" or buffs.NymphBlessing.Percent.Size.Y.Scale < 0.1 then
-						if not cfg.stickbug.tickets and not getTimer("Stick Bug") then
+						if not (cfg.stickbug.tickets or (state.roboRepair and state.roboRepair.forceStickBug and cfg.autoquest.roborepairtickets)) and not getTimer("Stick Bug") then
 							local freeEntryTime = gameApi:Cache({ "SystemTimes", "StickBugFreeEntry" })
 							if not (not freeEntryTime or not (workspace:GetServerTimeNow() - freeEntryTime < 129600)) then
 								setTimer("Stick Bug", os.time() + (129600 - (workspace:GetServerTimeNow() - freeEntryTime)))
@@ -61568,7 +61336,6 @@ do
 		end
 	end
 
--- [ĐOẠN 361] findSprout: Tìm Sprout xuất hiện trong bản đồ.
 	local function findSprout()
 		local v123 = {}
 		local zoneMode = cfg.puffshrooms.enabled and cfg.puffshrooms.chase and puffChase.inZone()
@@ -61612,11 +61379,10 @@ do
 
 	local farmSprouts
 
--- [ĐOẠN 362] farmSprouts: Điều khiển hoặc hỗ trợ quy trình farm tự động.
 	farmSprouts = function()
 		local sprout, sproutType, sproutField = findSprout()
 
-		if not sprout and not (not cfg.sprouts.plant or not cfg.sprouts.amount or not (not not (cfg.sprouts.left > 0) and (cfg.autofarm.field1 ~= "Mountain Top Field" or not tracked.mondo) and (cfg.autofarm.field1 ~= "Coconut Field" or mobCooldown(monsterSpawners.CoconutCrab)) and (not cfg.sprouts.plantday and not cfg.sprouts.plantnight or not ((not cfg.sprouts.plantnight or not (Lighting.ClockTime >= 19 or Lighting.ClockTime <= 5)) and (not cfg.sprouts.plantday or not (Lighting.ClockTime < 19) or not (Lighting.ClockTime > 5)))))) then
+		if not sprout and not (state.sproutHop and state.sproutHop:IsActive()) and not (not cfg.sprouts.plant or not cfg.sprouts.amount or not (not not (cfg.sprouts.left > 0) and (cfg.autofarm.field1 ~= "Mountain Top Field" or not tracked.mondo) and (cfg.autofarm.field1 ~= "Coconut Field" or mobCooldown(monsterSpawners.CoconutCrab)) and (not cfg.sprouts.plantday and not cfg.sprouts.plantnight or not ((not cfg.sprouts.plantnight or not (Lighting.ClockTime >= 19 or Lighting.ClockTime <= 5)) and (not cfg.sprouts.plantday or not (Lighting.ClockTime < 19) or not (Lighting.ClockTime > 5)))))) then
 			local sproutCount = 0
 
 			for k in pairs(tracked.sprouts) do
@@ -61639,7 +61405,6 @@ do
 					inventory.time["Magic Bean"] = os.clock() - 24
 					saveConfig()
 
--- [ĐOẠN 363] countSprouts: Đếm số Sprout đã phát hiện.
 					local function countSprouts()
 						local sproutTotal = 0
 
@@ -61719,7 +61484,7 @@ do
 				error("return", 0)
 			end
 
-			if not cfg.sprouts.plant or cfg.autofarm.field1 ~= sproutField.Name or not cfg.sprouts.amount or not (not not (cfg.sprouts.left > 0) and (sproutField.Name ~= "Mountain Top Field" or not tracked.mondo) and (sproutField.Name ~= "Coconut Field" or mobCooldown(monsterSpawners.CoconutCrab)) and (not cfg.sprouts.plantday and not cfg.sprouts.plantnight or not ((not cfg.sprouts.plantnight or not (Lighting.ClockTime >= 19 or Lighting.ClockTime <= 5)) and (not cfg.sprouts.plantday or not (Lighting.ClockTime < 19) or not (Lighting.ClockTime > 5))))) then
+			if not cfg.sprouts.plant or (state.sproutHop and state.sproutHop:IsActive()) or cfg.autofarm.field1 ~= sproutField.Name or not cfg.sprouts.amount or not (not not (cfg.sprouts.left > 0) and (sproutField.Name ~= "Mountain Top Field" or not tracked.mondo) and (sproutField.Name ~= "Coconut Field" or mobCooldown(monsterSpawners.CoconutCrab)) and (not cfg.sprouts.plantday and not cfg.sprouts.plantnight or not ((not cfg.sprouts.plantnight or not (Lighting.ClockTime >= 19 or Lighting.ClockTime <= 5)) and (not cfg.sprouts.plantday or not (Lighting.ClockTime < 19) or not (Lighting.ClockTime > 5))))) then
 				local now2 = os.clock()
 
 				while os.clock() - now2 < 20 do
@@ -61770,7 +61535,6 @@ do
 
 	local killCommando
 
--- [ĐOẠN 364] killCommando: Hàm phụ trợ xử lý logic cho thành phần này.
 	killCommando = function()
 		if toyUse.time.commando then
 			local commando = toyUse.time.commando
@@ -62112,7 +61876,6 @@ do
 		end
 	end
 
--- [ĐOẠN 365] killMondo: Tự động chiến đấu với Mondo Chick.
 	local function killMondo(v126, v127)
 		local mondo = tracked.mondo
 		if mondo and state.mondoTimedOut == mondo then
@@ -62315,7 +62078,6 @@ do
 		end
 	end
 
--- [ĐOẠN 366] killStumpSnail: Tự động chiến đấu với Stump Snail.
 	local function killStumpSnail(v127)
 		if not ((not cfg.puffshrooms.enabled or not findPuffshroom()) and (not cfg.sprouts.enabled or not findSprout()) and not mobCooldown(monsterSpawners.StumpSnail)) then
 			return
@@ -62373,7 +62135,6 @@ do
 	local v127, v128, v129
 
 	do
--- [ĐOẠN 367] v130: Hỗ trợ tác vụ săn quái và mục tiêu.
 		local function v130(v131, v132, v133)
 			if v132 then
 				for k in pairs(tracked.clouds) do
@@ -62395,16 +62156,15 @@ do
 			end
 		end
 
--- [ĐOẠN 368] v127: Hỗ trợ tác vụ săn quái và mục tiêu.
 		v127 = function()
 			local combat = cfg.combat
 			local bees = state.bees
 
-			if not (not cfg.stickbug.enabled or cfg.vars.movement ~= "Tween") then
+			if not (not cfg.stickbug.enabled or cfg.vars.movement ~= "Tween") and not (state.roboRepair and state.roboRepair:IsActive()) then
 				stickBugChallenge()
 			end
 
-			if not (not combat.killkingbeetle or not (not combat.babylove or buffs.BabyLove)) then
+			if (combat.killkingbeetle or (state.roboRepair and state.roboRepair.forceKing)) and not (state.roboRepair and state.roboRepair:IsActive() and not state.roboRepair.forceKing) and (not combat.babylove or buffs.BabyLove) then
 				local ok5 = not toyUse.time.kingbeetle
 
 				if not ok5 then
@@ -62526,7 +62286,7 @@ do
 				end
 			end
 
-			if not (not combat.killtunnelbear or not (not not (bees >= 15) and (not combat.babylove or buffs.BabyLove))) then
+			if (combat.killtunnelbear or (state.roboRepair and state.roboRepair.forceTunnel)) and not (state.roboRepair and state.roboRepair:IsActive() and not state.roboRepair.forceTunnel) and bees >= 15 and (not combat.babylove or buffs.BabyLove) then
 				local ok3 = not toyUse.time.tunnelbear
 
 				if not ok3 then
@@ -62601,31 +62361,172 @@ do
 
 					state.stopfasttween = true
 
+					local tunnelWaypoints = {
+						vector2,
+						vector2 + Vector3.new(50, 0, 0),
+						vector2 + Vector3.new(100, 0, 0),
+						vector2 + Vector3.new(150, 0, 0),
+						vector2 + Vector3.new(150, 0, -22),
+						vector2 + Vector3.new(100, 0, -22),
+						vector2 + Vector3.new(50, 0, -22),
+						vector2 + Vector3.new(0, 0, -22),
+					}
+					local tunnelWpIndex = 1
+					local tunnelLogAt = 0
+					local tunnelDodgeLogAt = 0
+					local tunnelPinnedLogAt = 0
+					local tunnelMinDist = 999
+					local tunnelDodges = 0
+					local tunnelPinned = 0
+					local tunnelTurning = false
+					local tunnelTurnHeading = 1
+					local tunnelTurns = 0
+					local tunnelTurnPhase = 0
+					local tunnelWallZ = -56
+					logger.log("Tunnel Bear lead: start kite lead 26")
+					state.tunnelFighting = true
+
 					while not (not v131.Parent or getHumanoid().Health == 0 or not (os.clock() - now < 150)) do
 						if RunService.Heartbeat:Wait() then
 							local ok, result = pcall(function()
-								if not v133 or v133 == 8 then
-									walkTo(vector2, true, 8)
-									v133 = 0
-								elseif v133 == 1 then
-									walkTo(vector2 + Vector3.new(50, 0, 0), true, 8)
-								elseif v133 == 2 then
-									walkTo(vector2 + Vector3.new(100, 0, 0), true, 8)
-								elseif v133 == 3 then
-									walkTo(vector2 + Vector3.new(150, 0, 0), true, 8)
-								elseif v133 == 4 then
-									walkTo(vector2 + Vector3.new(150, 0, -22), true, 8)
-									walkTo(vector2 + Vector3.new(100, 0, -22), true, 8)
-								elseif v133 == 5 then
-									walkTo(vector2 + Vector3.new(50, 0, -22), true, 8)
-								elseif v133 ~= 6 then
-									if v133 == 7 then
-										walkTo(vector2, true, 8)
-										walkTo(vector2 + Vector3.new(50, 0, 0), true, 8)
-										v133 = 1
+								local root = getRootPart()
+								local bearPos = v132.Position
+								local flatDist = distanceTo(bearPos, true)
+								if flatDist < tunnelMinDist then tunnelMinDist = flatDist end
+								if os.clock() - tunnelLogAt >= 5 then
+									tunnelLogAt = os.clock()
+									logger.log("Tunnel Bear lead: dist", math.floor(flatDist), "bearX", math.floor(bearPos.X), "playerX", math.floor(root.Position.X), "hp", math.floor(getHumanoid().Health))
+								end
+								local toPlayer = Vector3.new(root.Position.X - bearPos.X, 0, root.Position.Z - bearPos.Z)
+
+								if toPlayer.Magnitude > 0 then
+									toPlayer = toPlayer.Unit
+
+									local bearVel = v132.AssemblyLinearVelocity
+									local flatVel = Vector3.new(bearVel.X, 0, bearVel.Z)
+									local charging = flatVel.Magnitude > 8 and flatVel.Unit:Dot(toPlayer) > 0.5
+
+									if flatDist < 34 and (charging or flatDist < 22) then
+										local side = Vector3.new(-toPlayer.Z, 0, toPlayer.X)
+										local cand1 = root.Position + side * 24
+										local cand2 = root.Position - side * 24
+
+										local function insideTunnel(p)
+											return p.X >= 406 and p.X <= 550 and p.Z >= -57 and p.Z <= -39
+										end
+
+										local target = insideTunnel(cand1) and cand1 or (insideTunnel(cand2) and cand2 or cand1)
+
+										target = Vector3.new(math.clamp(target.X, 406, 550), vector2.Y, math.clamp(target.Z, -57, -39))
+										if tunnelTurning and tunnelTurnPhase == 1 then
+											target = Vector3.new(tunnelTurnHeading > 0 and 545 or 411, vector2.Y, tunnelWallZ == -56 and -39 or -56)
+											tunnelTurnPhase = 2
+											logger.log("Tunnel Bear turn: loop around (charge) dist", math.floor(flatDist))
+										end
+										tunnelDodges += 1
+										if os.clock() - tunnelDodgeLogAt >= 2 then
+											tunnelDodgeLogAt = os.clock()
+											logger.log("Tunnel Bear dodge: dist", math.floor(flatDist), "charging", charging)
+										end
+										walkTo(target, true, 3)
+
+										return
+									end
+								end
+
+								-- Kite at full speed toward the spot ahead of the bear. The
+								-- spot only advances as the bear advances, so tunnel length
+								-- is spent at the bear's pace while the character always
+								-- has full speed available when the gap closes.
+								local bearVel = v132.AssemblyLinearVelocity
+								local bearHum = v131:FindFirstChild("Humanoid")
+								local hpFrac = 1
+								
+								if bearHum and bearHum.MaxHealth and bearHum.MaxHealth > 0 then
+									hpFrac = bearHum.Health / bearHum.MaxHealth
+								end
+								
+								local heading = 0
+								
+								if math.abs(root.Position.X - bearPos.X) > 10 then
+									heading = root.Position.X >= bearPos.X and 1 or -1
+								elseif math.abs(bearVel.X) > 2 then
+									heading = bearVel.X > 0 and 1 or -1
+								else
+									heading = root.Position.X >= bearPos.X and 1 or -1
+								end
+								
+								local laneZ = tunnelWallZ
+								local lead = 26
+								local remaining = heading > 0 and (548 - root.Position.X) or (root.Position.X - 408)
+								
+								if hpFrac > 0.95 and remaining > 60 then
+									tunnelTurning = false
+								end
+								
+								-- Still healthy but the end is close: start the turnaround
+								-- early instead of getting pinned against the wall.
+								if not tunnelTurning and remaining < 34 and hpFrac > 0.2 and flatDist < 60 then
+									tunnelTurning = true
+									tunnelTurnPhase = 1
+									tunnelTurnHeading = heading
+									tunnelTurns += 1
+									logger.log("Tunnel Bear turn: start hp", math.floor(hpFrac * 100), "remaining", math.floor(remaining), "dist", math.floor(flatDist))
+								end
+								
+								local target
+								
+								if tunnelTurning then
+									local otherWallZ = tunnelWallZ == -56 and -39 or -56
+									local endX = tunnelTurnHeading > 0 and 545 or 411
+								
+									if tunnelTurnPhase == 3 then
+										-- Sprint back along the other wall; the bear is still
+										-- turning at the end wall behind us.
+										target = Vector3.new(math.clamp(bearPos.X - tunnelTurnHeading * 36, 408, 548), vector2.Y, otherWallZ)
+								
+										if (root.Position.X - bearPos.X) * tunnelTurnHeading < -24 then
+											tunnelTurning = false
+											tunnelTurnPhase = 0
+											tunnelWallZ = otherWallZ
+											logger.log("Tunnel Bear turn: done, leading back")
+										end
+									elseif tunnelTurnPhase == 2 then
+										-- Loop around the end wall to the other side.
+										target = Vector3.new(endX, vector2.Y, otherWallZ)
+								
+										if math.abs(root.Position.Z - otherWallZ) < 3 then
+											tunnelTurnPhase = 3
+											logger.log("Tunnel Bear turn: crossed end wall")
+										end
+									else
+										-- Hold the end corner on our wall until the bear
+										-- commits to its charge; the dodge above then starts
+										-- the loop around the end wall.
+										target = Vector3.new(endX, vector2.Y, tunnelWallZ)
+								
+										if flatDist < 16 then
+											tunnelTurnPhase = 2
+											logger.log("Tunnel Bear turn: loop around (close) dist", math.floor(flatDist))
+										end
 									end
 								else
-									walkTo(vector2 + Vector3.new(0, 0, -22), true, 8)
+									-- Aim ahead of where the bear will be in a moment, so a
+									-- charge does not eat the whole gap before we react.
+									local predictedX = bearPos.X + math.clamp(bearVel.X * 0.35, -12, 12)
+									target = Vector3.new(math.clamp(predictedX + heading * lead, 408, 548), vector2.Y, laneZ)
+								end
+								
+								local dir = Vector3.new(target.X - root.Position.X, 0, target.Z - root.Position.Z)
+								
+								if dir.Magnitude > 2 then
+									-- Short steps re-aim often, but with no added pause the
+									-- character moves at full WalkSpeed.
+									local step = root.Position + dir.Unit * math.min(9, dir.Magnitude)
+								
+									walkTo(Vector3.new(step.X, vector2.Y, step.Z), true, 2)
+								else
+									task.wait(0.05)
 								end
 							end)
 
@@ -62633,19 +62534,11 @@ do
 								task.wait()
 								logger.warn(result)
 							end
-
-							while not (not v131.Parent or not (distanceTo(v132.Position, true) > 25)) do
-								RunService.Heartbeat:Wait()
-							end
-
-							v133 += 1
-							if v131.Parent then
-
-							end
 						end
-
-						break
 					end
+
+					state.tunnelFighting = nil
+					logger.log("Tunnel Bear lead: end", (not v131.Parent and "bear_dead") or (getHumanoid().Health == 0 and "player_dead") or "timeout", "minDist", math.floor(tunnelMinDist), "dodges", tunnelDodges, "pinned", tunnelPinned, "turns", tunnelTurns, "seconds", math.floor(os.clock() - now))
 
 					if not (cfg.vars.movement ~= "Walk" or not (os.clock() - now >= 150)) then
 						getHumanoid().Health = 0
@@ -63127,7 +63020,7 @@ do
 				end
 			end
 
-			if combat.killwindy then
+			if (combat.killwindy or (state.roboRepair and state.roboRepair.forceWindy)) and not (state.roboRepair and state.roboRepair:IsActive() and not state.roboRepair.forceWindy) then
 				for k in pairs(tracked.windy) do
 					local field2 = getFieldAt(k.Position)
 					local v132 = false
@@ -63303,7 +63196,6 @@ do
 			end
 		end
 
--- [ĐOẠN 369] v131: Hỗ trợ tác vụ săn quái và mục tiêu.
 		local function v131(v132, v133)
 			local spawner = monsterSpawners[v132]
 			local v135 = monsterSpawners[v133]
@@ -63437,8 +63329,11 @@ do
 			return true
 		end
 
--- [ĐOẠN 370] v128: Xử lý logic chiến đấu và thử thách.
 		v128 = function()
+			if state.roboRepair and state.roboRepair:IsActive() then
+				return
+			end
+
 			if not ((not cfg.puffshrooms.enabled or not findPuffshroom()) and (not cfg.sprouts.enabled or not findSprout())) then
 				return
 			end
@@ -63811,7 +63706,6 @@ do
 				Violet = { "Rose Field", "Clover Field" },
 				Merigold = { "Mountain Top Field" },
 			},
--- [ĐOẠN 371] Status: Cập nhật hoặc trả về trạng thái tiến trình.
 			Status = function(v132, ...)
 				local v133 = {}
 
@@ -63842,7 +63736,6 @@ do
 			end,
 		}
 
--- [ĐOẠN 372] v132: Xử lý logic chiến đấu và thử thách.
 		local function v132(label)
 			local v134 = 0
 			local dialog = gameGui.Dialog
@@ -63882,11 +63775,12 @@ do
 								questData.data = nil
 								skipDialog(dialog, true)
 								task.wait(0.5)
-
+								exitTo = 1
 							end
 						end
 
-						break
+						if exitTo == 1 then break end
+						task.wait(0.5)
 					end
 				end
 
@@ -63905,11 +63799,2120 @@ do
 			end
 		end
 
--- [ĐOẠN 373] v129: Xử lý logic chiến đấu và thử thách.
+	-- =====================================================================
+	-- Robo Bear Repair: Auto Quest chain (Broken -> White -> Red/Blue ->
+	-- Glitched -> Robo Bear). While enabled it takes priority over every
+	-- other quest: v129 only works the current Robo chain quest, gear and
+	-- boost materials are handled automatically, missing ingredients are
+	-- crafted in the Blender (Royal Jelly is bought when configured).
+	-- =====================================================================
+	local roboRepair = {
+		Q = {
+			white = "Repairing The White Drive",
+			red = "Ready For The Red Drive?",
+			blue = "Barter For The Blue Drive",
+			glitched = "Corrupting The Glitched Drive",
+		},
+		phase = "idle",
+		roboIntroDone = false,
+		started = false,
+		done = false,
+		savedTool = nil,
+		genericNpc = nil,
+		forceKing = false,
+		forceTunnel = false,
+		forceWindy = false,
+		forceAnt = false,
+		forceStickBug = false,
+		fireflyNeeded = false,
+		dupedNeeded = false,
+		puffNeeded = false,
+		lastClaim = {},
+		lastBoost = {},
+		nextRJBuy = 0,
+		nextAnt = 0,
+		nextDispenser = 0,
+		statusText = "",
+		statusAt = 0,
+		eggKeys = nil,
+		equipAt = {},
+		farmField = nil,
+		savedFarmmarks = nil,
+		markNeeded = false,
+		lastStepAt = 0,
+		lastHandled = false,
+	}
+	state.roboRepair = roboRepair
+
+	function roboRepair:IsActive()
+		return cfg.autoquest.roborepair and not self.done and not state.stop
+	end
+
+	function roboRepair:Status(...)
+		local parts = {}
+		for _, v in ipairs({ ... }) do
+			table.insert(parts, tostring(v))
+		end
+		local text = "Robo Repair: " .. table.concat(parts, " ")
+		if text ~= self.statusText or os.clock() - self.statusAt > 30 then
+			self.statusText = text
+			self.statusAt = os.clock()
+			logger.log(text)
+			if self.statusLabel then
+				pcall(function()
+					self.statusLabel.Text = text
+				end)
+			end
+		end
+	end
+
+	function roboRepair:ClearFlags()
+		self.forceKing = false
+		self.forceTunnel = false
+		self.forceWindy = false
+		self.forceAnt = false
+		self.forceStickBug = false
+		self.fireflyNeeded = false
+		self.dupedNeeded = false
+		self.puffNeeded = false
+		self.markNeeded = false
+	end
+
+	function roboRepair:Start()
+		if self.started then
+			return
+		end
+		self.started = true
+		self.done = false
+		self.lastHandled = false
+		self.lastStepAt = 0
+		if self.savedFarmmarks == nil then
+			self.savedFarmmarks = cfg.autofarm.farmmarks
+		end
+		if not self.savedTool then
+			self.savedTool = cache.RoboRepairTool or gameApi:Cache("EquippedCollector")
+		end
+		if self.savedTool then
+			cache.RoboRepairTool = self.savedTool
+			saveConfig(true)
+		end
+		if not cfg.autofarm.enabled then
+			cfg.autofarm.enabled = true
+			saveConfig()
+		end
+		if autofarmLoop and not threads:Get("Autofarm") then
+			threads:Add("Autofarm", autofarmLoop)
+		end
+		self:Status("Bắt đầu chuỗi sửa Robo Bear (quest khác tạm ngưng)")
+	end
+
+	function roboRepair:RestoreFarmmarks()
+		if self.savedFarmmarks ~= nil then
+			cfg.autofarm.farmmarks = self.savedFarmmarks
+			self.savedFarmmarks = nil
+			if questTasks then
+				pcall(function()
+					questTasks:task(cfg.autofarm.farmmarks)
+				end)
+			end
+		end
+	end
+
+	function roboRepair:Stop()
+		if not self.started and not self.savedTool then
+			return
+		end
+		self.started = false
+		self:ClearFlags()
+		self:RestoreFarmmarks()
+		self:RestoreTool()
+		self:Status("Đã tắt, khôi phục tool cũ")
+	end
+
+	function roboRepair:Finish()
+		self.done = true
+		self:ClearFlags()
+		self:RestoreFarmmarks()
+		self:RestoreTool()
+		self.started = false
+		cache.RoboRepairTool = nil
+		saveConfig(true)
+		if controls["Auto Robo Bear Repair"] then
+			pcall(function()
+				controls["Auto Robo Bear Repair"].Set(false)
+			end)
+		end
+		ui.Notify("Robo Bear Repair", "Đã sửa xong Robo Bear!")
+		self:Status("Hoàn tất sửa Robo Bear")
+	end
+
+	function roboRepair:Reset()
+		self.done = false
+		self.started = false
+		self.roboIntroDone = false
+		self.savedTool = nil
+		self:ClearFlags()
+		cache.RoboRepairTool = nil
+		saveConfig(true)
+		self:Status("Đã reset tiến độ Robo Repair")
+	end
+
+	-- ---------- inventory / quest state helpers ----------
+	function roboRepair:EggKey(displayName)
+		if not self.eggKeys then
+			self.eggKeys = {}
+			local eggTypes = secureCall(gameApi.EggTypes)
+			if type(eggTypes) == "table" then
+				for k, info in pairs(eggTypes) do
+					if info.DisplayName then
+						self.eggKeys[info.DisplayName] = k
+					end
+				end
+			end
+		end
+		return self.eggKeys[displayName] or string.gsub(displayName, "[%s%-]", "")
+	end
+
+	function roboRepair:ItemCount(displayName)
+		local eggs = gameApi:Cache("Eggs") or {}
+		return eggs[self:EggKey(displayName)] or 0
+	end
+
+	function roboRepair:DriveCount(color)
+		local eggs = gameApi:Cache("Eggs") or {}
+		return eggs[color .. "Drive"] or 0
+	end
+
+	function roboRepair:CompletedSet()
+		local set = {}
+		local data = gameApi:Cache()
+		for _, name in ipairs((data.Quests and data.Quests.Completed) or {}) do
+			set[name] = true
+		end
+		return set
+	end
+
+	function roboRepair:ActiveDef(questName)
+		local data = gameApi:Cache()
+		for _, active in ipairs((data.Quests and data.Quests.Active) or {}) do
+			if active.Name == questName then
+				return secureCall(gameApi.Quests.Get, nil, active.Name)
+			end
+		end
+		return nil
+	end
+
+	function roboRepair:HasActiveFromNpc(npc)
+		local data = gameApi:Cache()
+		for _, active in ipairs((data.Quests and data.Quests.Active) or {}) do
+			local def = secureCall(gameApi.Quests.Get, nil, active.Name)
+			if def and def.NPC == npc then
+				return true
+			end
+		end
+		return false
+	end
+
+	function roboRepair:QuestTasks(questName)
+		local data = gameApi:Cache()
+		local def = nil
+		for _, active in ipairs((data.Quests and data.Quests.Active) or {}) do
+			if active.Name == questName then
+				def = secureCall(gameApi.Quests.Get, nil, active.Name)
+				break
+			end
+		end
+		if not def then
+			return nil
+		end
+		local progress = secureCall(gameApi.Quests.Progress, nil, def.Name, data)
+		if type(progress) ~= "table" then
+			return nil
+		end
+		local tasks = {}
+		local allDone = true
+		for k, p in pairs(progress) do
+			local td = def.Tasks and def.Tasks[k]
+			if td then
+				local desc = td.Description
+				if type(desc) ~= "string" then
+					desc = secureCall(desc, data)
+				end
+				if type(desc) ~= "string" then
+					desc = ""
+				end
+				local frac = p[1] or 0
+				if frac < 1 then
+					allDone = false
+				end
+				table.insert(tasks, {
+					def = td,
+					frac = frac,
+					cur = p[2] or 0,
+					goal = p[3] or 0,
+					desc = string.lower(desc),
+					rawdesc = desc,
+				})
+			end
+		end
+		return tasks, allDone
+	end
+
+	function roboRepair:IsQuestAllowed(def)
+		if not def then
+			return false
+		end
+		if def.Name == self.Q.white or def.Name == self.Q.red or def.Name == self.Q.blue or def.Name == self.Q.glitched then
+			return true
+		end
+		return self.genericNpc ~= nil and def.NPC == self.genericNpc
+	end
+
+	function roboRepair:Claim(npc)
+		local now = os.clock()
+		if self.lastClaim[npc] and now - self.lastClaim[npc] < 5 then
+			return
+		end
+		self.lastClaim[npc] = now
+		v132(npc)
+		gameApi:CacheUpdate()
+	end
+
+	-- Claim a Drive (repair) quest specifically. The repair quests run in
+	-- parallel with each bear's main questline, so the dialog must pick the
+	-- Drive branch instead of accepting the next main quest. Reads the
+	-- dialog body/options for Drive keywords; if the dialog only offers a
+	-- main quest, it leaves without accepting it.
+	function roboRepair:ClaimDrive(npc, keywords)
+		local now = os.clock()
+		if self.lastClaim[npc] and now - self.lastClaim[npc] < 5 then
+			return false
+		end
+		self.lastClaim[npc] = now
+		local npcModel = workspace.NPCs:FindFirstChild(npc)
+		if not npcModel or not npcModel:FindFirstChild("Platform") then
+			return false
+		end
+		reportStatus(3)
+		goTo(npcModel.Platform.Position, npc)
+		secureCall(gameApi.NPCs, localPlayer, npcModel)
+		local dialog = gameGui.Dialog
+		local t0 = os.clock()
+		while not dialog.Visible and os.clock() - t0 < 2 do
+			RunService.Heartbeat:Wait()
+		end
+		local function hasKeyword(text)
+			if type(text) ~= "string" or text == "" then
+				return false
+			end
+			for _, kw in ipairs(keywords) do
+				if string.find(text, kw, 1, true) then
+					return true
+				end
+			end
+			return false
+		end
+		local sawDrive = false
+		local deadline = os.clock() + 25
+		while dialog.Visible and os.clock() < deadline do
+			local body = dialog:FindFirstChild("TextBox") and dialog.TextBox.Text or ""
+			if hasKeyword(body) then
+				sawDrive = true
+			end
+			local optionFrame = dialog.OptionFrame
+			if optionFrame and optionFrame.Visible then
+				local chosen = nil
+				for _, optName in ipairs({ "Option1", "Option2", "Option3" }) do
+					local opt = optionFrame:FindFirstChild(optName)
+					if opt and opt.Visible then
+						local text = opt.Text or ""
+						if text == "" then
+							local label = opt:FindFirstChildOfClass("TextLabel")
+							text = label and label.Text or ""
+						end
+						if hasKeyword(text) then
+							chosen = opt
+							sawDrive = true
+							break
+						end
+					end
+				end
+				if not chosen then
+					if sawDrive then
+						chosen = optionFrame:FindFirstChild("Option1")
+					else
+						local o3 = optionFrame:FindFirstChild("Option3")
+						local o2 = optionFrame:FindFirstChild("Option2")
+						chosen = (o3 and o3.Visible and o3) or (o2 and o2.Visible and o2) or optionFrame:FindFirstChild("Option1")
+					end
+				end
+				if chosen then
+					input:pressButton(chosen, true, true)
+				end
+			else
+				local inc = localPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue
+				secureCall(inc.Invoke, inc)
+			end
+			RunService.Heartbeat:Wait()
+		end
+		gameApi:CacheUpdate()
+		logger.log("Robo Repair: dialog", npc, "driveText =", tostring(sawDrive))
+		return sawDrive
+	end
+
+	-- Finish only the quest of this NPC that is already active (it occupies
+	-- the NPC's quest slot). Never starts the next main quest.
+	function roboRepair:GenericStep(npc, questName)
+		local data = gameApi:Cache()
+		for _, active in ipairs((data.Quests and data.Quests.Active) or {}) do
+			local def = secureCall(gameApi.Quests.Get, nil, active.Name)
+			if def and def.NPC == npc and active.Name ~= questName then
+				local tasks, allDone = self:QuestTasks(active.Name)
+				if tasks and allDone then
+					self:Status("Đang trả quest", active.Name, "để nhận quest Drive")
+					self:Claim(npc)
+					return true
+				end
+				self.genericNpc = npc
+				self:Status("Hội thoại chưa hiện quest Drive sau nhiều lần thử; hoàn thành nốt quest", active.Name, "đang dở để mở hội thoại (chuỗi sửa Robo không yêu cầu quest này)")
+				return true
+			end
+		end
+		return false
+	end
+
+	-- ---------- Robo Bear dialog / Broken Drive ----------
+	function roboRepair:TalkRoboBear()
+		local roboBear = workspace.NPCs:FindFirstChild("Robo Bear")
+		if not roboBear or not roboBear:FindFirstChild("Platform") then
+			self:Status("Không tìm thấy Robo Bear")
+			return false
+		end
+		reportStatus(3)
+		self:Status("Đang nói chuyện với Robo Bear")
+		goTo(roboBear.Platform.Position, "Robo Bear")
+		secureCall(gameApi.NPCs, localPlayer, roboBear)
+		local dialog = gameGui.Dialog
+		local t0 = os.clock()
+		while not dialog.Visible and os.clock() - t0 < 2 do
+			RunService.Heartbeat:Wait()
+		end
+		local deadline = os.clock() + 25
+		while dialog.Visible and os.clock() < deadline do
+			local optionFrame = dialog.OptionFrame
+			if optionFrame and optionFrame.Visible then
+				local chosen = nil
+				for _, optName in ipairs({ "Option1", "Option2", "Option3" }) do
+					local opt = optionFrame:FindFirstChild(optName)
+					if opt and opt.Visible then
+						local text = opt.Text or ""
+						if text == "" then
+							local label = opt:FindFirstChildOfClass("TextLabel")
+							text = label and label.Text or ""
+						end
+						if string.find(text, "Repair") or string.find(text, "Drive") or string.find(text, "Give") or string.find(text, "Install") or string.find(text, "Fix") then
+							chosen = opt
+							break
+						end
+					end
+				end
+				if not chosen then
+					chosen = optionFrame:FindFirstChild("Option1")
+				end
+				if chosen then
+					input:pressButton(chosen, true, true)
+				end
+			else
+				local inc = localPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue
+				secureCall(inc.Invoke, inc)
+			end
+			RunService.Heartbeat:Wait()
+		end
+		gameApi:CacheUpdate()
+		return true
+	end
+
+	function roboRepair:FindBrokenDrive()
+		local folders = {}
+		local function add(folder)
+			if folder then
+				table.insert(folders, folder)
+			end
+		end
+		add(workspace:FindFirstChild("TreasureCollectibles"))
+		add(workspace:FindFirstChild("Collectibles"))
+		if workspace.CurrentCamera then
+			add(workspace.CurrentCamera:FindFirstChild("Collectibles"))
+		end
+		for _, folder in ipairs(folders) do
+			for _, obj in ipairs(folder:GetDescendants()) do
+				if string.find(obj.Name, "Broken Drive", 1, true) then
+					if obj:IsA("BasePart") then
+						return obj.Position
+					end
+					local ok, pivot = pcall(function()
+						return obj:GetPivot()
+					end)
+					if ok and pivot then
+						return pivot.Position
+					end
+				end
+			end
+		end
+		local dispenser = workspace.Toys:FindFirstChild("Robo Pass Dispenser")
+		if dispenser and dispenser:FindFirstChild("Platform") then
+			local ok, parts = pcall(function()
+				return workspace:GetPartBoundsInRadius(dispenser.Platform.Position, 90)
+			end)
+			if ok and type(parts) == "table" then
+				for _, part in ipairs(parts) do
+					if string.find(part.Name, "Broken Drive", 1, true) or string.find(part.Name, "Drive", 1, true) then
+						return part.Position
+					end
+				end
+			end
+		end
+		return nil
+	end
+
+	function roboRepair:PickupBrokenDrive()
+		if state.bees < 30 then
+			self:Status("Cần 30 ong để vào khu 30 Bee Zone nhặt Broken Drive (hiện có " .. state.bees .. ")")
+			return true
+		end
+		reportStatus(3)
+		local pos = self:FindBrokenDrive()
+		if not pos then
+			local dispenser = workspace.Toys:FindFirstChild("Robo Pass Dispenser") or workspace.Toys:FindFirstChild("Free Robo Pass Dispenser")
+			if dispenser and dispenser:FindFirstChild("Platform") then
+				self:Status("Đi tới Robo Pass Dispenser để nhặt Broken Drive")
+				goTo(dispenser.Platform.Position, "Robo Pass Dispenser")
+				pos = self:FindBrokenDrive()
+				if not pos then
+					local base = dispenser.Platform.Position
+					for _, offset in ipairs({ Vector3.new(0, 0, -10), Vector3.new(-10, 0, 0), Vector3.new(10, 0, 0), Vector3.new(0, 0, 10), Vector3.new(-8, 0, -8), Vector3.new(8, 0, -8) }) do
+						walkTo(base + offset, true, 4)
+						task.wait(0.3)
+						gameApi:CacheUpdate()
+						if self:DriveCount("Broken") >= 1 then
+							break
+						end
+						pos = self:FindBrokenDrive()
+						if pos then
+							break
+						end
+					end
+				end
+			end
+		end
+		if pos then
+			self:Status("Đang nhặt Broken Drive")
+			goTo(pos, "Broken Drive")
+			walkTo(pos, true, 3)
+			task.wait(0.5)
+			gameApi:CacheUpdate()
+		end
+		if self:DriveCount("Broken") >= 1 then
+			self:Status("Đã nhặt Broken Drive, tới Science Bear")
+		else
+			self:Status("Chưa thấy Broken Drive, sẽ tìm lại sau Robo Pass Dispenser")
+		end
+		return true
+	end
+
+	-- ---------- gear (collector) ----------
+	function roboRepair:ShopForCollector(label)
+		local shops = workspace:FindFirstChild("Shops")
+		if not shops then
+			return nil
+		end
+		for _, shop in ipairs(shops:GetChildren()) do
+			local items = shop:FindFirstChild("Items")
+			if items then
+				for _, item in ipairs(items:GetChildren()) do
+					if item.Name == label then
+						return shop.Name
+					end
+				end
+			end
+		end
+		return nil
+	end
+
+	function roboRepair:CollectorOwned(label)
+		for _, owned in ipairs(gameApi:Cache("Collectors") or {}) do
+			if owned == label then
+				return true
+			end
+		end
+		return false
+	end
+
+	function roboRepair:ShopAccessible(shopName)
+		if shopName == "BasicShop" then
+			return true
+		elseif shopName == "ProShop" then
+			return state.bees >= 10
+		elseif shopName == "Mountaintop" then
+			return state.bees >= 25
+		elseif shopName == "BlueHQ" then
+			return state.bluehq == true
+		elseif shopName == "RedHQ" then
+			return state.redhq == true
+		elseif shopName == "Petal Shop" then
+			return state.bees >= 35
+		elseif shopName == "DiamondMaskShop" then
+			return state.bees >= 15
+		end
+		return true
+	end
+
+	function roboRepair:BuyCollector(label, shopName)
+		local data = gameApi:Cache()
+		local ok, costs = pcall(secureCall, gameApi.ItemPackages.GetCost, { Category = "Collector", Type = label }, data)
+		if ok and type(costs) == "table" then
+			for _, cost in ipairs(costs[1] and costs or { costs }) do
+				if cost.Category == "Honey" then
+					if localPlayer.CoreStats.Honey.Value < cost.Amount then
+						self:Status("Thiếu Honey mua " .. label .. " (cần " .. cost.Amount .. ")")
+						return false
+					end
+				elseif cost.Category == "Eggs" then
+					local display = nil
+					for name, key in pairs(self.eggKeys or {}) do
+						if key == cost.Type then
+							display = name
+							break
+						end
+					end
+					display = display or cost.Type
+					if self:ItemCount(display) < cost.Amount then
+						self:EnsureItem(display, cost.Amount)
+						if self:ItemCount(display) < cost.Amount then
+							self:Status("Đang chuẩn bị nguyên liệu mua " .. label .. ": " .. display)
+							return false
+						end
+					end
+				elseif not secureCall(gameApi.ItemPackages.PlayerHas, cost, data) then
+					self:Status("Thiếu nguyên liệu mua " .. label)
+					return false
+				end
+			end
+		end
+		if not self:ShopAccessible(shopName) then
+			self:Status("Chưa vào được shop mua " .. label)
+			return false
+		end
+		reportStatus(3)
+		self:Status("Đang mua " .. label)
+		local traveled = nil
+		for _ = 1, 4 do
+			traveled = traveled or pcall(goTo, locations[shopName], shopName)
+		end
+		if not traveled then
+			return false
+		end
+		task.wait(0.25)
+		gameApi:Event("ItemPackageEvent", "Purchase", { Type = label, Category = "Collector" })
+		gameApi:CacheUpdate()
+		return self:CollectorOwned(label)
+	end
+
+	function roboRepair:EquipCollectorRaw(label)
+		if self.equipAt[label] and os.clock() - self.equipAt[label] < 10 then
+			return false
+		end
+		self.equipAt[label] = os.clock()
+		local shopName = self:ShopForCollector(label)
+		if not shopName then
+			self:Status("Không tìm thấy shop của " .. label)
+			return false
+		end
+		if not self:ShopAccessible(shopName) then
+			self:Status("Chưa vào được shop để trang bị " .. label)
+			return false
+		end
+		reportStatus(3)
+		local traveled = nil
+		for _ = 1, 4 do
+			traveled = traveled or pcall(goTo, locations[shopName], shopName)
+		end
+		if not traveled then
+			task.wait(1)
+			return false
+		end
+		task.wait(0.25)
+		gameApi:Event("ItemPackageEvent", "Equip", { Type = label, Category = "Collector" })
+		gameApi:CacheUpdate()
+		return gameApi:Cache("EquippedCollector") == label or (localPlayer.Character and localPlayer.Character:FindFirstChild(label) ~= nil)
+	end
+
+	function roboRepair:EnsureCollector(label)
+		if gameApi:Cache("EquippedCollector") == label then
+			return true
+		end
+		if not self.savedTool then
+			self.savedTool = cache.RoboRepairTool or gameApi:Cache("EquippedCollector")
+			if self.savedTool then
+				cache.RoboRepairTool = self.savedTool
+				saveConfig(true)
+			end
+		end
+		if not self:CollectorOwned(label) then
+			local shopName = self:ShopForCollector(label)
+			if not shopName or not self:BuyCollector(label, shopName) then
+				return false
+			end
+		end
+		self:Status("Đang trang bị " .. label)
+		return self:EquipCollectorRaw(label)
+	end
+
+	function roboRepair:RestoreTool()
+		local saved = self.savedTool or cache.RoboRepairTool
+		if not saved then
+			return
+		end
+		if gameApi:Cache("EquippedCollector") == saved then
+			return
+		end
+		if self:CollectorOwned(saved) then
+			self:Status("Khôi phục tool cũ: " .. saved)
+			self:EquipCollectorRaw(saved)
+		end
+	end
+
+	-- ---------- buying / crafting ----------
+	function roboRepair:BuyRoyalJelly(amount)
+		if amount < 1 or os.clock() < self.nextRJBuy then
+			return false
+		end
+		self.nextRJBuy = os.clock() + 5
+		local data = gameApi:Cache()
+		local honey = localPlayer.CoreStats.Honey.Value
+		local function quote(n)
+			local ok, costs = pcall(secureCall, gameApi.ItemPackages.GetCost, { Category = "Eggs", Type = "RoyalJelly", Amount = n }, data)
+			if not ok or type(costs) ~= "table" then
+				return nil
+			end
+			local total = 0
+			for _, cost in ipairs(costs[1] and costs or { costs }) do
+				if cost.Category ~= "Honey" then
+					return nil
+				end
+				total += cost.Amount
+			end
+			return total
+		end
+		local price = quote(amount)
+		while price and price > honey and amount > 1 do
+			amount = math.floor(amount / 2)
+			price = quote(amount)
+		end
+		if not price or price > honey or amount < 1 then
+			self:Status("Thiếu Honey mua Royal Jelly")
+			return false
+		end
+		local before = self:ItemCount("Royal Jelly")
+		self:Status("Mua x" .. amount .. " Royal Jelly")
+		gameApi:Event("ItemPackageEvent", "Purchase", { Category = "Eggs", Type = "RoyalJelly", Amount = amount })
+		gameApi:CacheUpdate()
+		return self:ItemCount("Royal Jelly") > before
+	end
+
+	function roboRepair:IngredientFarmField(eggKey)
+		if eggKey == "Blueberry" then
+			return self:FarmFieldFor("Blue")
+		elseif eggKey == "Strawberry" or eggKey == "Bitterberry" then
+			return self:FarmFieldFor("Red")
+		elseif eggKey == "Pineapple" then
+			return availableFields["Pineapple Patch"] and "Pineapple Patch" or self:FarmFieldFor("White")
+		elseif eggKey == "SunflowerSeed" then
+			return availableFields["Sunflower Field"] and "Sunflower Field" or self:FarmFieldFor("White")
+		elseif eggKey == "Neonberry" then
+			return self:FarmFieldFor("Blue")
+		end
+		return self:FarmFieldFor("White")
+	end
+
+	function roboRepair:EnsureIngredients(recipeKey, count, depth)
+		depth = depth or 0
+		if depth > 6 then
+			return false, self:FarmFieldFor("White")
+		end
+		local info = secureCall(gameApi.Blender, recipeKey)
+		if type(info) ~= "table" or type(info.Ingredients) ~= "table" then
+			return false, self:FarmFieldFor("White")
+		end
+		local ready = true
+		local farmField = nil
+		for _, ing in ipairs(info.Ingredients) do
+			local need = ing.Amount * count
+			local have = (gameApi:Cache("Eggs") or {})[ing.Type] or 0
+			if have < need then
+				ready = false
+				if ing.Type == "RoyalJelly" then
+					if cfg.autoquest.roborepairbuyrj then
+						self:BuyRoyalJelly(need - have)
+					end
+					if ((gameApi:Cache("Eggs") or {}).RoyalJelly or 0) < need then
+						farmField = farmField or self:FarmFieldFor("White")
+						self:Status("Thiếu Royal Jelly để craft " .. recipeKey)
+					end
+				elseif locations.blender[ing.Type] then
+					local mode, field = self:Craft(ing.Type, need - have, depth + 1)
+					if mode == "farm" then
+						farmField = farmField or field
+					elseif mode == "trip" then
+						farmField = farmField or self:FarmFieldFor("White")
+					end
+				else
+					farmField = farmField or self:IngredientFarmField(ing.Type)
+					self:Status("Đang farm nguyên liệu: " .. ing.Type)
+				end
+			end
+		end
+		return ready, farmField
+	end
+
+	function roboRepair:CraftableNow(recipeKey)
+		local info = secureCall(gameApi.Blender, recipeKey)
+		if type(info) ~= "table" or type(info.Ingredients) ~= "table" then
+			return 0
+		end
+		local eggs = gameApi:Cache("Eggs") or {}
+		local craftable = math.huge
+		for _, ing in ipairs(info.Ingredients) do
+			if ing.Amount and ing.Amount > 0 then
+				craftable = math.min(craftable, math.floor((eggs[ing.Type] or 0) / ing.Amount))
+			end
+		end
+		if craftable == math.huge then
+			return 0
+		end
+		return craftable
+	end
+
+	-- Returns mode ("trip" | "farm" | "wait") and a farm field when mode == "farm".
+	function roboRepair:Craft(recipeKey, count, depth)
+		depth = depth or 0
+		if count < 1 then
+			return "trip"
+		end
+		local data = gameApi:Cache()
+		if data.BlenderState then
+			useBlender(nil, nil, nil, nil, true)
+			return "wait"
+		end
+		local ready, farmField = self:EnsureIngredients(recipeKey, count, depth)
+		if not ready then
+			local craftable = self:CraftableNow(recipeKey)
+			if craftable >= 1 then
+				local batch = math.min(craftable, count, 64)
+				self:Status("Craft x" .. batch .. " " .. recipeKey)
+				useBlender(recipeKey, batch, cfg.autoquest.roborepairblenderspeed, "Robo Repair:")
+				return "trip"
+			end
+			return "farm", farmField or self:FarmFieldFor("White")
+		end
+		self:Status("Craft x" .. count .. " " .. recipeKey)
+		useBlender(recipeKey, math.min(count, 64), cfg.autoquest.roborepairblenderspeed, "Robo Repair:")
+		return "trip"
+	end
+
+	-- Returns ready, farmField, mode. mode: "done" | "farm" | "trip" | "wait".
+	function roboRepair:EnsureItem(displayName, totalNeeded)
+		local have = self:ItemCount(displayName)
+		if have >= totalNeeded then
+			return true, nil, "done"
+		end
+		local deficit = totalNeeded - have
+		if displayName == "Royal Jelly" then
+			if cfg.autoquest.roborepairbuyrj then
+				self:BuyRoyalJelly(deficit)
+			end
+			if self:ItemCount(displayName) >= totalNeeded then
+				return true, nil, "done"
+			end
+			return false, self:FarmFieldFor("White"), "farm"
+		end
+		local key = self:EggKey(displayName)
+		if locations.blender[key] then
+			local mode, field = self:Craft(key, deficit, 0)
+			return false, field, mode
+		end
+		return false, self:IngredientFarmField(key), "farm"
+	end
+
+	-- ---------- farming helpers ----------
+	function roboRepair:FarmFieldFor(color, zone)
+		if zone and availableFields[zone] then
+			return zone
+		end
+		local field = nil
+		if color == "Blue" then
+			field = cfg.autoquest.bestbluefield
+			if not field or not availableFields[field] then
+				field = availableFields["Pine Tree Forest"] and "Pine Tree Forest" or "Bamboo Field"
+			end
+			if field == "Stump Field" and not mobCooldown(monsterSpawners.StumpSnail) then
+				field = availableFields["Pine Tree Forest"] and "Pine Tree Forest" or "Bamboo Field"
+			end
+		elseif color == "Red" then
+			field = cfg.autoquest.bestredfield
+			if not field or not availableFields[field] then
+				field = availableFields["Pepper Patch"] and "Pepper Patch" or availableFields["Rose Field"] and "Rose Field" or "Strawberry Field"
+			end
+		else
+			field = cfg.autoquest.bestwhitefield
+			if not field or not availableFields[field] then
+				field = availableFields["Pineapple Patch"] and "Pineapple Patch" or "Spider Field"
+			end
+			if field == "Coconut Field" and not mobCooldown(monsterSpawners.CoconutCrab) then
+				field = "Spider Field"
+			end
+		end
+		return field
+	end
+
+	function roboRepair:FieldColor(fieldName)
+		if not fieldName then
+			return "White"
+		end
+		for _, f in ipairs(state.bluefields or {}) do
+			if f == fieldName then
+				return "Blue"
+			end
+		end
+		for _, f in ipairs(state.redfields or {}) do
+			if f == fieldName then
+				return "Red"
+			end
+		end
+		return "White"
+	end
+
+	function roboRepair:SetFarm(fieldName, options)
+		if not fieldName or not availableFields[fieldName] then
+			fieldName = self:FarmFieldFor("White")
+		end
+		self.farmField = fieldName
+		setField(fieldName)
+		if options then
+			options.loot = true
+		end
+		if os.clock() >= self.nextDispenser then
+			self.nextDispenser = os.clock() + 120
+			pcall(useDispensers)
+		end
+		return fieldName
+	end
+
+	function roboRepair:UseBoosts(color, useStinger)
+		if not cfg.autoquest.roborepairmaterials then
+			return
+		end
+		local candidates = { "Enzymes", "Oil" }
+		if color == "Blue" then
+			table.insert(candidates, "Blue Extract")
+		elseif color == "Red" then
+			table.insert(candidates, "Red Extract")
+		end
+		if useStinger then
+			table.insert(candidates, "Stinger")
+		end
+		for _, name in ipairs(candidates) do
+			local buffKey = string.gsub(name, " ", "")
+			if buffs.Materials and buffs.Materials[buffKey] then
+				continue
+			end
+			if self.lastBoost[name] and os.clock() - self.lastBoost[name] < 20 then
+				continue
+			end
+			if self:ItemCount(name) < 1 then
+				continue
+			end
+			if inventory:Use(name, true) then
+				self.lastBoost[name] = os.clock()
+				cache.Materials[name] = os.time()
+				saveConfig(true)
+				logger.log("Robo Repair: Using material:", name)
+			end
+		end
+	end
+
+	function roboRepair:IsNight()
+		return Lighting.ClockTime >= 19 or Lighting.ClockTime <= 5
+	end
+
+	function roboRepair:HasWindy()
+		return next(tracked.windy) ~= nil
+	end
+
+	function roboRepair:MaybeDonateShrine()
+		if self:ItemCount("Cloud Vial") < 1 then
+			return
+		end
+		local timer = getTimer("Wind Shrine")
+		if timer and timer > os.time() then
+			return
+		end
+		self:Status("Dâng Cloud Vial ở Wind Shrine để gọi Windy Bee")
+		windShrine("Cloud Vial", 1)
+	end
+
+	function roboRepair:DoFieldBooster()
+		if state.bees < 25 then
+			return false
+		end
+		local toy = workspace.Toys:FindFirstChild("Field Booster")
+		if not toy then
+			return false
+		end
+		local ok, text, status = pcall(secureCall, gameApi.ToysText, localPlayer, toy)
+		if not ok or not text or status == "Red" then
+			return false
+		end
+		self:Status("Dùng Field Booster")
+		toyUse:Do("Field Booster")
+		return true
+	end
+
+	function roboRepair:BuyBeequips()
+		local shopCache = secureCall(gameApi.CyclingShopTools.GetCache)
+		if type(shopCache) ~= "table" then
+			return 0, true
+		end
+		local data = gameApi:Cache()
+		local honey = localPlayer.CoreStats.Honey.Value
+		local best = nil
+		for k, tool in pairs(shopCache) do
+			local slot = tonumber(string.match(k, "%d+")) or 99
+			if tool.CycleCount and tool.CycleLimit and tool.CycleCount < tool.CycleLimit then
+				local ticketCost = 0
+				local afford = true
+				for _, cost in ipairs(tool.Cost or {}) do
+					if cost.Category == "Honey" then
+						if honey < cost.Amount then
+							afford = false
+							break
+						end
+					else
+						if cost.Type == "Ticket" or cost.Category == "Ticket" then
+							ticketCost += cost.Amount
+						end
+						if not secureCall(gameApi.ItemPackages.PlayerHas, cost, data) then
+							afford = false
+							break
+						end
+					end
+				end
+				if afford and tool.Requirements then
+					for _, req in ipairs(tool.Requirements) do
+						if not secureCall(gameApi.StatReqs, data, req) then
+							afford = false
+							break
+						end
+					end
+				end
+				if afford and (not best or ticketCost < best.ticket or (ticketCost == best.ticket and slot < best.slot)) then
+					best = { k = k, tool = tool, ticket = ticketCost, slot = slot }
+				end
+			end
+		end
+		if not best then
+			self:Status("Chưa mua được Beequip (thiếu Ticket/Honey hoặc shop chờ reset), farm tiếp")
+			return 0, true
+		end
+		reportStatus(3)
+		self:Status("Mua Beequip slot " .. best.slot .. " (" .. best.tool.DisplayName .. ", " .. best.ticket .. " Ticket)")
+		goTo(Vector3.new(504, 139, -366), "Dapper Bear")
+		task.wait(0.25)
+		local bought = gameApi:Event("ItemPackageEvent", "Purchase", { Type = best.k, Category = "Bundle", Amount = 1 })
+		gameApi:CacheUpdate()
+		if bought then
+			return 1, false
+		end
+		return 0, true
+	end
+
+	function roboRepair:EnsurePuffWatch()
+		if connections:Get("puffshrooms") then
+			return
+		end
+		connections:Add("puffshrooms", workspace.Happenings.Puffshrooms.ChildAdded:Connect(function(G)
+			tracked.puffshrooms[G] = true
+		end))
+		connections:Add("puffshrooms2", workspace.Happenings.Puffshrooms.ChildRemoved:Connect(function(G)
+			tracked.puffshrooms[G] = nil
+		end))
+		for _, G in ipairs(workspace.Happenings.Puffshrooms:GetChildren()) do
+			tracked.puffshrooms[G] = true
+		end
+	end
+
+	function roboRepair:HarvestPlanterIfFull()
+		for _, planter in ipairs(tracked.planters) do
+			if planter.percent and planter.percent.Value >= 1 then
+				reportStatus(3)
+				self:Status("Thu hoạch " .. planter.name .. " ở " .. planter.field)
+				setField(planter.field)
+				goToField()
+				walkTo(planter.position, true, 5)
+				local planterTypes, actorID = secureCall(require(ReplicatedStorage.PlanterTypes).GetTypes)
+				for _, localPlanter in pairs(debug.getupvalue(gameApi.LocalPlanters, 1)) do
+					if localPlanter.IsMine and planterTypes[localPlanter.Type] and planterTypes[localPlanter.Type].DisplayName == planter.name then
+						actorID = localPlanter.ActorID
+						break
+					end
+				end
+				if actorID then
+					input:pressActivateButton()
+					gameApi:Event("PlanterModelCollect", actorID)
+					task.wait(1)
+				end
+				return true
+			end
+		end
+		return false
+	end
+
+	function roboRepair:EnsurePlanter(fieldName)
+		self:HarvestPlanterIfFull()
+		for _, planter in ipairs(tracked.planters) do
+			if planter.field == fieldName then
+				return fieldName
+			end
+		end
+		if #tracked.planters >= 3 then
+			return tracked.planters[1] and tracked.planters[1].field or fieldName
+		end
+		local owned = inventory:Fetch()
+		if not owned then
+			return fieldName
+		end
+		local bestPlanter = nil
+		local bestGrowth = -1
+		for name in pairs(owned) do
+			if string.find(name, "Planter") and not findPlanter(name) then
+				local info = planterInfo.planters and planterInfo.planters[name]
+				local growth = info and info.GrowthFields and info.GrowthFields[fieldName] or 0
+				if growth > bestGrowth then
+					bestGrowth = growth
+					bestPlanter = name
+				end
+			end
+		end
+		if not bestPlanter then
+			self:Status("Không có Planter để trồng (mua planter ở Dapper/Pro Shop)")
+			return fieldName
+		end
+		reportStatus(3)
+		self:Status("Trồng " .. bestPlanter .. " ở " .. fieldName)
+		setField(fieldName)
+		goToField()
+		walkTo(position, true)
+		if inventory:Use(bestPlanter) then
+			local now = os.clock()
+			while not findPlanter(bestPlanter) and os.clock() - now < 2 do
+				RunService.Heartbeat:Wait()
+			end
+		end
+		return fieldName
+	end
+
+	function roboRepair:FarmMicro()
+		for _, spawnerName in ipairs({ "WerewolfCave", "ForestMantis1", "RoseBush", "MushroomBush", "Spider Cave", "Rhino Cave 1", "TunnelBear" }) do
+			local spawner = monsterSpawners[spawnerName]
+			if spawner and not mobCooldown(spawner) then
+				self:Status("Farm Micro-Converter: đánh " .. spawnerName)
+				if v131(spawnerName) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	function roboRepair:StickBugReady()
+		if cfg.autoquest.roborepairtickets then
+			return true
+		end
+		local timer = getTimer("Stick Bug")
+		if timer and timer > os.time() then
+			return false
+		end
+		local freeEntryTime = gameApi:Cache({ "SystemTimes", "StickBugFreeEntry" })
+		if freeEntryTime and workspace:GetServerTimeNow() - freeEntryTime < 129600 then
+			return false
+		end
+		return true
+	end
+
+	-- ---------- drive quest worker ----------
+	function roboRepair:HaveItemOf(task)
+		for _, item in ipairs({ "Micro-Converter", "Soft Wax", "Hard Wax", "Glue" }) do
+			local lower = string.lower(item)
+			if string.find(task.desc, lower, 1, true) or string.find(task.desc, lower .. "s", 1, true) or string.find(task.desc, lower .. "es", 1, true) then
+				if task.def.Type == "Have Total" or task.def.Type == "Collect Items" or task.def.Type == "Have Items" or string.find(task.desc, "get ") or string.find(task.desc, "have ") then
+					return item
+				end
+			end
+		end
+		return nil
+	end
+
+	function roboRepair:QuestColor(questName)
+		if questName == self.Q.red then
+			return "Red"
+		elseif questName == self.Q.blue then
+			return "Blue"
+		end
+		return "White"
+	end
+
+	function roboRepair:WorkDriveQuest(questName, npc, options)
+		local tasks, allDone = self:QuestTasks(questName)
+		if not tasks then
+			self:Status("Không đọc được tiến độ " .. questName)
+			return true
+		end
+		if allDone then
+			self:Status("Quest xong, đang trả " .. npc)
+			self:Claim(npc)
+			return true
+		end
+		local open = {}
+		for _, t in ipairs(tasks) do
+			if t.frac < 1 then
+				table.insert(open, t)
+			end
+		end
+		local function has(pred)
+			for _, t in ipairs(open) do
+				if pred(t) then
+					return t
+				end
+			end
+			return nil
+		end
+		local function descHas(t, s)
+			return string.find(t.desc, s, 1, true) ~= nil
+		end
+
+		self.forceKing = has(function(t) return descHas(t, "king beetle") end) ~= nil
+		self.forceTunnel = has(function(t) return descHas(t, "tunnel bear") end) ~= nil
+		self.forceWindy = has(function(t) return descHas(t, "windy") end) ~= nil
+		self.forceAnt = has(function(t) return descHas(t, "ant challenge") end) ~= nil
+		self.forceStickBug = has(function(t) return descHas(t, "stick bug") end) ~= nil
+		self.fireflyNeeded = has(function(t) return descHas(t, "firefl") end) ~= nil
+		self.dupedNeeded = has(function(t) return t.def.Tag == "Duped Ability" or descHas(t, "duped") end) ~= nil
+		self.puffNeeded = has(function(t) return descHas(t, "puffshroom") end) ~= nil
+		self.markNeeded = has(function(t) return descHas(t, "mark") end) ~= nil
+		if self.markNeeded then
+			cfg.autofarm.farmmarks = true
+			if questTasks then
+				pcall(function()
+					questTasks:task(true)
+				end)
+			end
+		end
+		if self.dupedNeeded and options then
+			options.dupedtokensquest = true
+		end
+		if (self.fireflyNeeded or self.forceWindy) and watchNpcBees then
+			pcall(watchNpcBees, true)
+		end
+		if self.dupedNeeded then
+			if watchAlerts then
+				pcall(watchAlerts, true)
+			end
+			if watchDupedTokens then
+				pcall(watchDupedTokens, true)
+			end
+		end
+		if self.puffNeeded then
+			self:EnsurePuffWatch()
+		end
+
+		-- 1) Field Booster uses
+		if has(function(t) return t.def.Toy == "Field Booster" or descHas(t, "field booster") end) and self:DoFieldBooster() then
+			return true
+		end
+
+		-- 2) Buy beequips (Blue Drive)
+		if has(function(t) return descHas(t, "beequip") end) then
+			local bought, waiting = self:BuyBeequips()
+			if bought > 0 then
+				return true
+			end
+			if not waiting then
+				return true
+			end
+		end
+
+		-- 3) Craft ingredients (Glitched Drive: 128 items)
+		local craftTask = has(function(t)
+			return t.def.Type == "Craft Ingredients" or (descHas(t, "craft") and (descHas(t, "ingredient") or descHas(t, "blender")))
+		end)
+		if craftTask then
+			local itemKey = self:EggKey(cfg.autoquest.roborepaircraft or "Blue Extract")
+			local mode, field = self:Craft(itemKey, craftTask.goal - craftTask.cur, 0)
+			if mode == "farm" then
+				self:SetFarm(field, options)
+				self:UseBoosts(self:FieldColor(field), false)
+				self:Status("Craft " .. (cfg.autoquest.roborepaircraft or "Blue Extract") .. ": " .. craftTask.cur .. "/" .. craftTask.goal)
+				return true
+			elseif mode == "trip" then
+				return true
+			end
+			-- mode == "wait": blender is cooking, fall through and farm meanwhile
+		end
+
+		-- 4) Have-item tasks (Glue / Soft Wax / Hard Wax crafted; Micro farmed)
+		for _, t in ipairs(open) do
+			local item = self:HaveItemOf(t)
+			if item and item ~= "Micro-Converter" then
+				local ready, field, mode = self:EnsureItem(item, t.goal)
+				if not ready then
+					if mode == "farm" then
+						self:SetFarm(field, options)
+						self:UseBoosts(self:FieldColor(field), false)
+						self:Status("Chuẩn bị " .. item .. ": " .. self:ItemCount(item) .. "/" .. t.goal)
+						return true
+					elseif mode == "trip" then
+						return true
+					end
+					-- mode == "wait": fall through to farming
+				end
+			end
+		end
+
+		-- 5) Ant Challenge / Stick Bug Challenge
+		if self.forceAnt then
+			if os.clock() < self.nextAnt then
+				self:Status("Chờ lượt Ant Challenge tiếp theo (tránh tốn Ticket)")
+			elseif self:ItemCount("Ant Pass") >= 1 or (state.bees >= 20 and self:ItemCount("Ticket") >= 10) then
+				self.nextAnt = os.clock() + 300
+				self:Status("Làm Ant Challenge (Diamond Amulet)")
+				doAntChallenge()
+				return true
+			else
+				self:Status("Cần Ant Pass hoặc 10 Ticket cho Ant Challenge")
+			end
+		end
+		if self.forceStickBug and self:StickBugReady() then
+			self:Status("Làm Stick Bug Challenge (Bronze Amulet)")
+			stickBugChallenge()
+			return true
+		end
+
+		-- 6) Gear: Porcelain Dipper beams first, then Spark Staff
+		local gear = nil
+		if has(function(t) return descHas(t, "porcelain dipper") or t.def.Tag == "Porcelain Dipper" end) then
+			gear = "Porcelain Dipper"
+		elseif has(function(t) return descHas(t, "spark staff") or t.def.Tag == "Spark Staff" end) then
+			gear = "Spark Staff"
+		end
+		if gear then
+			self:EnsureCollector(gear)
+		elseif self.savedTool then
+			self:RestoreTool()
+		end
+
+		-- 7) Farm routing
+		local questColor = self:QuestColor(questName)
+		local field = nil
+		if self.dupedNeeded and tracked.corruptedfield then
+			field = tracked.corruptedfield
+		elseif self.forceWindy and self:HasWindy() then
+			for k in pairs(tracked.windy) do
+				local windyField = getFieldAt(k.Position)
+				if windyField and availableFields[windyField.Name] then
+					field = windyField.Name
+				end
+				break
+			end
+			field = field or self:FarmFieldFor(questColor)
+		elseif has(function(t) return descHas(t, "planter") end) then
+			field = self:EnsurePlanter(self:FarmFieldFor("Blue"))
+		elseif self.puffNeeded and next(tracked.puffshrooms) ~= nil then
+			self:UseBoosts("Blue", true)
+			self:Status("Đánh Puffshroom lấy damage")
+			farmPuffshroom()
+			return true
+		elseif self.fireflyNeeded and self:IsNight() then
+			local closest = nil
+			local closestDist = math.huge
+			for k in pairs(tracked.fireflies) do
+				local bodyVelocity = k:FindFirstChild("BodyVelocity")
+				if bodyVelocity and bodyVelocity.Velocity == Vector3.new(0, 0, 0) then
+					local d = distanceTo(k.Position)
+					if d < closestDist then
+						closestDist = d
+						closest = k
+					end
+				end
+			end
+			if closest then
+				local fireflyField = getFieldAt(closest.Position)
+				if fireflyField and availableFields[fireflyField.Name] then
+					self.farmField = fireflyField.Name
+					setField(fireflyField.Name)
+					goToField()
+				end
+				self:Status("Đuổi Fireflies ban đêm")
+				walkTo(closest.Position, true, 5)
+				return true
+			end
+			field = self:FarmFieldFor(questColor)
+		else
+			local pollenTask = has(function(t)
+				return t.def.Type == "Collect Pollen" or descHas(t, "pollen")
+			end)
+			if pollenTask then
+				field = self:FarmFieldFor(pollenTask.def.Color or questColor, pollenTask.def.Zone)
+			else
+				field = self:FarmFieldFor(questColor)
+			end
+			if self.forceWindy and not self:HasWindy() then
+				self:MaybeDonateShrine()
+			end
+		end
+
+		-- Micro-Converters: hunt mobs when they are the only thing left
+		local microTask = nil
+		local onlyMicro = #open > 0
+		for _, t in ipairs(open) do
+			if self:HaveItemOf(t) == "Micro-Converter" then
+				microTask = t
+			else
+				onlyMicro = false
+			end
+		end
+		if microTask and onlyMicro and self:FarmMicro() then
+			return true
+		end
+
+		field = self:SetFarm(field, options)
+		self:UseBoosts(self:FieldColor(field), self.puffNeeded or self.forceKing or self.forceTunnel)
+		local first = open[1]
+		if first then
+			self:Status(questName .. " · " .. first.rawdesc .. " (" .. first.cur .. "/" .. first.goal .. ") · farm " .. field .. (gear and (" · " .. gear) or ""))
+		end
+		return true
+	end
+
+	-- ---------- main step (called from v129) ----------
+	-- Heavy quest reads are throttled: between full steps the module only
+	-- re-applies the current farm field so farm movement stays smooth.
+	function roboRepair:Step(options)
+		if not self:IsActive() then
+			return false
+		end
+		local now = os.clock()
+		if self.lastHandled and now - self.lastStepAt < 0.75 then
+			if self.farmField then
+				self:SetFarm(self.farmField, options)
+			end
+			return true
+		end
+		self.lastStepAt = now
+		local handled = self:StepInner(options)
+		self.lastHandled = handled
+		return handled
+	end
+
+	function roboRepair:StepInner(options)
+		if not self:IsActive() then
+			return false
+		end
+		if gameGui.RBChallenge.Visible and gameGui.RBChallenge.Position.X.Scale < 0.9 then
+			self:Status("Đang chờ Robo Bear Challenge kết thúc")
+			return false
+		end
+		if not self.started then
+			self:Start()
+		end
+		self:ClearFlags()
+		local completed = self:CompletedSet()
+		if completed["Repairing Robo Bear"] then
+			self:Finish()
+			return true
+		end
+		local whiteDone = completed[self.Q.white] == true
+		local redDone = completed[self.Q.red] == true
+		local blueDone = completed[self.Q.blue] == true
+		local glitchedDone = completed[self.Q.glitched] == true
+
+		if whiteDone and redDone and blueDone and glitchedDone then
+			self.phase = "turnin"
+			if self:DriveCount("White") >= 1 and self:DriveCount("Red") >= 1 and self:DriveCount("Blue") >= 1 and self:DriveCount("Glitched") >= 1 then
+				self:TalkRoboBear()
+				completed = self:CompletedSet()
+				if completed["Repairing Robo Bear"] or (self:DriveCount("White") == 0 and self:DriveCount("Glitched") == 0) then
+					self:Finish()
+				end
+			else
+				self:Status("Thiếu Drive để trả Robo Bear (có thể đã dùng trong RBC), hãy kiếm lại Drive")
+				return false
+			end
+			return true
+		end
+
+		if not whiteDone then
+			self.phase = "white"
+			if self:ActiveDef(self.Q.white) then
+				self.driveFail = self.driveFail or {}
+				self.driveFail["Science Bear"] = 0
+				return self:WorkDriveQuest(self.Q.white, "Science Bear", options)
+			end
+			-- The Robo Bear repair chain is fully separate: Drive quests run
+			-- in parallel with each bear's main questline and never require
+			-- finishing a main quest first. Always claim the Drive quest
+			-- directly; only if the dialog repeatedly refuses to surface it
+			-- do we finish the already-active quest as an unblock fallback.
+			if self:DriveCount("Broken") < 1 then
+				return self:PickupBrokenDrive()
+			end
+			if not self.roboIntroDone then
+				self.roboIntroDone = true
+				self:Status("Gặp Robo Bear để nhận nhiệm vụ sửa chữa")
+				self:TalkRoboBear()
+				return true
+			end
+			self:ClaimDrive("Science Bear", { "White Drive", "Repairing", "Broken Drive", "Drive" })
+			if self:ActiveDef(self.Q.white) then
+				return self:WorkDriveQuest(self.Q.white, "Science Bear", options)
+			end
+			self.driveFail = self.driveFail or {}
+			self.driveFail["Science Bear"] = (self.driveFail["Science Bear"] or 0) + 1
+			if self.driveFail["Science Bear"] >= 3 and self:GenericStep("Science Bear", self.Q.white) then
+				return false
+			end
+			self:Status("Science Bear chưa đưa Repairing The White Drive, thử lại sau ít giây")
+			return true
+		end
+
+		if not redDone or not blueDone then
+			-- Drive quests are parallel to each bear's main questline too:
+			-- claim the Drive branch directly, never chain main quests.
+			if not redDone and not self:ActiveDef(self.Q.red) then
+				self:ClaimDrive("Panda Bear", { "Red Drive", "Ready For The Red", "Drive" })
+				self.driveFail = self.driveFail or {}
+				self.driveFail["Panda Bear"] = self:ActiveDef(self.Q.red) and 0 or ((self.driveFail["Panda Bear"] or 0) + 1)
+			end
+			if not blueDone and not self:ActiveDef(self.Q.blue) then
+				self:ClaimDrive("Dapper Bear", { "Blue Drive", "Barter", "Drive" })
+				self.driveFail = self.driveFail or {}
+				self.driveFail["Dapper Bear"] = self:ActiveDef(self.Q.blue) and 0 or ((self.driveFail["Dapper Bear"] or 0) + 1)
+			end
+			if not redDone then
+				self.phase = "red"
+				if self:ActiveDef(self.Q.red) then
+					return self:WorkDriveQuest(self.Q.red, "Panda Bear", options)
+				end
+				if (self.driveFail and self.driveFail["Panda Bear"] or 0) >= 3 and self:GenericStep("Panda Bear", self.Q.red) then
+					return false
+				end
+				self:Status("Panda Bear chưa đưa Ready For The Red Drive?, thử lại sau ít giây")
+				return true
+			end
+			self.phase = "blue"
+			if self:ActiveDef(self.Q.blue) then
+				return self:WorkDriveQuest(self.Q.blue, "Dapper Bear", options)
+			end
+			if (self.driveFail and self.driveFail["Dapper Bear"] or 0) >= 3 and self:GenericStep("Dapper Bear", self.Q.blue) then
+				return false
+			end
+			self:Status("Dapper Bear chưa đưa Barter For The Blue Drive, thử lại sau ít giây")
+			return true
+		end
+
+		self.phase = "glitched"
+		if self:ActiveDef(self.Q.glitched) then
+			return self:WorkDriveQuest(self.Q.glitched, "Science Bear", options)
+		end
+		self:ClaimDrive("Science Bear", { "Glitched Drive", "Corrupting", "Drive" })
+		if self:ActiveDef(self.Q.glitched) then
+			return self:WorkDriveQuest(self.Q.glitched, "Science Bear", options)
+		end
+		self.driveFail = self.driveFail or {}
+		self.driveFail["Science Bear"] = (self.driveFail["Science Bear"] or 0) + 1
+		if self.driveFail["Science Bear"] >= 3 and self:GenericStep("Science Bear", self.Q.glitched) then
+			return false
+		end
+		self:Status("Đang nhận Corrupting The Glitched Drive từ Science Bear")
+		return true
+	end
+
+
+	-- =====================================================================
+	-- Sprout Server Hop: join a server, check for a sprout, farm it and
+	-- collect the loot, then hop to the next server. Servers without a
+	-- sprout are skipped right away. Requires Atlas in autoexec so the
+	-- script reloads after every hop (same as Auto Rejoin).
+	-- =====================================================================
+	local sproutHop = {
+		started = false,
+		hopping = false,
+		hopFrom = "",
+		hopAt = 0,
+		teleportFailed = false,
+		statusText = "",
+		statusAt = 0,
+	}
+	state.sproutHop = sproutHop
+
+	function sproutHop:IsActive()
+		if not cfg.sprouts.hop or state.stop then
+			return false
+		end
+		if state.roboRepair and state.roboRepair:IsActive() then
+			return false
+		end
+		if state.viciousHop and state.viciousHop:IsActive() then
+			return false
+		end
+		return true
+	end
+
+	function sproutHop:Status(...)
+		local parts = {}
+		for _, v in ipairs({ ... }) do
+			table.insert(parts, tostring(v))
+		end
+		local text = "Sprout Hop: " .. table.concat(parts, " ")
+		if text ~= self.statusText or os.clock() - self.statusAt > 30 then
+			self.statusText = text
+			self.statusAt = os.clock()
+			logger.log(text)
+			if self.statusLabel then
+				pcall(function()
+					self.statusLabel.Text = text
+				end)
+			end
+		end
+	end
+
+	function sproutHop:EnsureWatch()
+		if connections:Get("sprouts") then
+			return
+		end
+		connections:Add("sprouts", workspace.Sprouts.ChildAdded:Connect(function(G)
+			if G.Name == "Sprout" then
+				tracked.sprouts[G] = true
+			end
+		end))
+		connections:Add("sprouts2", workspace.Sprouts.ChildRemoved:Connect(function(G)
+			if G.Name == "Sprout" then
+				tracked.sprouts[G] = nil
+			end
+		end))
+		for _, G in ipairs(workspace.Sprouts:GetChildren()) do
+			if G.Name == "Sprout" then
+				tracked.sprouts[G] = true
+			end
+		end
+	end
+
+	function sproutHop:Visited()
+		if type(cache.SproutHopVisited) ~= "table" then
+			cache.SproutHopVisited = {}
+		end
+		local now = os.time()
+		for jobId, at in pairs(cache.SproutHopVisited) do
+			if type(at) ~= "number" or now - at > 3600 then
+				cache.SproutHopVisited[jobId] = nil
+			end
+		end
+		return cache.SproutHopVisited
+	end
+
+	function sproutHop:MarkVisited(jobId)
+		if jobId and jobId ~= "" then
+			self:Visited()[jobId] = os.time()
+		end
+	end
+
+	function sproutHop:FetchServers()
+		local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"
+		local body = httprequest({ Method = "GET", Url = url }, "Sprout Hop: failed to fetch server list")
+		if not body then
+			return nil
+		end
+		local ok, decoded = pcall(function()
+			return HttpService:JSONDecode(body)
+		end)
+		if not ok or type(decoded) ~= "table" or type(decoded.data) ~= "table" then
+			return nil
+		end
+		return decoded.data
+	end
+
+	function sproutHop:EnsureTeleportWatch()
+		if connections:Get("sprouthopteleport") then
+			return
+		end
+		connections:Add("sprouthopteleport", TeleportService.TeleportInitFailed:Connect(function(player, teleportResult, errorMessage)
+			if player == localPlayer and self.hopping then
+				self.teleportFailed = true
+				self.hopping = false
+				logger.warn("Sprout Hop: Teleport thất bại (" .. tostring(teleportResult) .. ") " .. tostring(errorMessage or ""))
+			end
+		end))
+	end
+
+	function sproutHop:WaitHop()
+		while self:IsActive() and self.hopping and os.clock() - self.hopAt < 45 do
+			if game.JobId ~= self.hopFrom then
+				return
+			end
+			task.wait(1)
+		end
+		if game.JobId == self.hopFrom then
+			self.hopping = false
+			if self.teleportFailed then
+				self:Status("Teleport thất bại, kiểm tra lại rồi chuyển server tiếp")
+			else
+				self:Status("Teleport chưa hoàn tất sau 45 giây, thử chuyển server lại")
+			end
+			task.wait(3)
+		end
+	end
+
+	function sproutHop:Hop()
+		if self.hopping then
+			return
+		end
+		self.hopping = true
+		self.teleportFailed = false
+		self.hopFrom = game.JobId
+		self.hopAt = os.clock()
+		self:EnsureTeleportWatch()
+		self:MarkVisited(game.JobId)
+		local candidates = {}
+		local servers = self:FetchServers()
+		if servers then
+			local visited = self:Visited()
+			local maxPlayers = tonumber(cfg.sprouts.hopmaxplayers)
+			for _, server in ipairs(servers) do
+				if server.id and server.id ~= game.JobId and not visited[server.id] and (server.playing or 0) < (server.maxPlayers or 50) then
+					if not maxPlayers or (server.playing or 0) <= maxPlayers then
+						table.insert(candidates, server)
+					end
+				end
+			end
+		end
+		saveConfig(true)
+		if #candidates > 0 then
+			local pick = candidates[math.random(1, #candidates)]
+			self:MarkVisited(pick.id)
+			saveConfig(true)
+			self:Status("Chuyển server (" .. tostring(pick.playing or "?") .. " người chơi)")
+			TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.id, localPlayer)
+		else
+			self:Status("Chuyển server ngẫu nhiên")
+			TeleportService:Teleport(game.PlaceId, localPlayer)
+		end
+		task.delay(45, function()
+			if game.JobId == self.hopFrom then
+				self.hopping = false
+			end
+		end)
+	end
+
+	function sproutHop:WaitReady()
+		while self:IsActive() do
+			local character = localPlayer.Character
+			if character and character:FindFirstChild("HumanoidRootPart") and state.hive then
+				return true
+			end
+			task.wait(1)
+		end
+		return false
+	end
+
+	function sproutHop:Loop()
+		while self:IsActive() do
+			local ok, err = pcall(function()
+				if not self:WaitReady() then
+					return
+				end
+				self:EnsureWatch()
+				local waitFor = tonumber(cfg.sprouts.hopwait) or 15
+				local deadline = os.clock() + waitFor
+				local sprout = nil
+				repeat
+					sprout = findSprout()
+					if sprout then
+						break
+					end
+					task.wait(1)
+				until os.clock() >= deadline or not self:IsActive()
+				if not self:IsActive() then
+					return
+				end
+				if sprout then
+					self:Status("Có sprout, đang đánh và nhặt vật phẩm")
+					local guard = 0
+					while self:IsActive() and findSprout() and guard < 10 do
+						guard += 1
+						local ok2, err2 = pcall(farmSprouts)
+						if not ok2 and err2 ~= "return" then
+							logger.warn("Sprout Hop:", err2)
+						end
+						task.wait(0.5)
+					end
+					if shouldConvert() then
+						convertHoney()
+					end
+					self:Status("Farm sprout xong, chuyển server")
+				else
+					self:Status("Server không có sprout, chuyển server")
+				end
+				self:Hop()
+				self:WaitHop()
+			end)
+			if not ok and err ~= "return" then
+				logger.warn("Sprout Hop:", err)
+				task.wait(3)
+			end
+		end
+		self.started = false
+	end
+
+	function sproutHop:Start()
+		if self.started then
+			return
+		end
+		self.started = true
+		self:EnsureWatch()
+		self:EnsureTeleportWatch()
+		if not threads:Get("SproutHop") then
+			threads:Add("SproutHop", function()
+				self:Loop()
+			end)
+		end
+		self:Status("Bắt đầu săn sprout theo server")
+	end
+
+	function sproutHop:Stop()
+		self:Status("Đã tắt Sprout Hop")
+	end
+
+	if cfg.sprouts.hop then
+		sproutHop:Start()
+	end
+
+	local viciousHop = {
+		started = false,
+		hopping = false,
+		hopFrom = "",
+		hopAt = 0,
+		teleportFailed = false,
+		fighting = false,
+		statusText = "",
+		statusAt = 0,
+	}
+	state.viciousHop = viciousHop
+
+	function viciousHop:IsActive()
+		if not cfg.combat.vicioushop or state.stop then
+			return false
+		end
+		if state.roboRepair and state.roboRepair:IsActive() then
+			return false
+		end
+		return true
+	end
+
+	function viciousHop:Status(...)
+		local parts = {}
+		for _, v in ipairs({ ... }) do
+			table.insert(parts, tostring(v))
+		end
+		local text = "Vicious Hop: " .. table.concat(parts, " ")
+		if text ~= self.statusText or os.clock() - self.statusAt > 30 then
+			self.statusText = text
+			self.statusAt = os.clock()
+			logger.log(text)
+			if self.statusLabel then
+				pcall(function()
+					self.statusLabel.Text = text
+				end)
+			end
+		end
+	end
+
+	function viciousHop:FindVicious()
+		local monsters = workspace:FindFirstChild("Monsters")
+		if not monsters then
+			return nil
+		end
+		for _, child in ipairs(monsters:GetChildren()) do
+			if string.find(child.Name, "Vicious", 1, true) then
+				local root = child:FindFirstChild("HumanoidRootPart")
+				if root then
+					local field = getFieldAt(root.Position)
+					if field and availableFields[field.Name] then
+						local level = tonumber(string.match(child.Name, "%d+"))
+						local gifted = string.find(child.Name, "Gifted", 1, true) ~= nil
+						return child, level, gifted, field.Name
+					end
+				end
+			end
+		end
+		return nil
+	end
+
+	function viciousHop:Visited()
+		if type(cache.ViciousHopVisited) ~= "table" then
+			cache.ViciousHopVisited = {}
+		end
+		local now = os.time()
+		for jobId, at in pairs(cache.ViciousHopVisited) do
+			if type(at) ~= "number" or now - at > 3600 then
+				cache.ViciousHopVisited[jobId] = nil
+			end
+		end
+		return cache.ViciousHopVisited
+	end
+
+	function viciousHop:MarkVisited(jobId)
+		if jobId and jobId ~= "" then
+			self:Visited()[jobId] = os.time()
+		end
+	end
+
+	function viciousHop:FetchServers()
+		local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"
+		local body = httprequest({ Method = "GET", Url = url }, "Vicious Hop: failed to fetch server list")
+		if not body then
+			return nil
+		end
+		local ok, decoded = pcall(function()
+			return HttpService:JSONDecode(body)
+		end)
+		if not ok or type(decoded) ~= "table" or type(decoded.data) ~= "table" then
+			return nil
+		end
+		return decoded.data
+	end
+
+	function viciousHop:EnsureTeleportWatch()
+		if connections:Get("vicioushopteleport") then
+			return
+		end
+		connections:Add("vicioushopteleport", TeleportService.TeleportInitFailed:Connect(function(player, teleportResult, errorMessage)
+			if player == localPlayer and self.hopping then
+				self.teleportFailed = true
+				self.hopping = false
+				logger.warn("Vicious Hop: Teleport thất bại (" .. tostring(teleportResult) .. ") " .. tostring(errorMessage or ""))
+			end
+		end))
+	end
+
+	function viciousHop:WaitHop()
+		while self:IsActive() and self.hopping and os.clock() - self.hopAt < 45 do
+			if game.JobId ~= self.hopFrom then
+				return
+			end
+			task.wait(1)
+		end
+		if game.JobId == self.hopFrom then
+			self.hopping = false
+			if self.teleportFailed then
+				self:Status("Teleport thất bại, kiểm tra lại rồi chuyển server tiếp")
+			else
+				self:Status("Teleport chưa hoàn tất sau 45 giây, thử chuyển server lại")
+			end
+			task.wait(3)
+		end
+	end
+
+	function viciousHop:Hop()
+		if self.hopping then
+			return
+		end
+		self.hopping = true
+		self.teleportFailed = false
+		self.hopFrom = game.JobId
+		self.hopAt = os.clock()
+		self:EnsureTeleportWatch()
+		self:MarkVisited(game.JobId)
+		local candidates = {}
+		local servers = self:FetchServers()
+		if servers then
+			local visited = self:Visited()
+			local maxPlayers = tonumber(cfg.combat.vicioushopmaxplayers)
+			for _, server in ipairs(servers) do
+				if server.id and server.id ~= game.JobId and not visited[server.id] and (server.playing or 0) < (server.maxPlayers or 50) then
+					if not maxPlayers or (server.playing or 0) <= maxPlayers then
+						table.insert(candidates, server)
+					end
+				end
+			end
+		end
+		saveConfig(true)
+		if #candidates > 0 then
+			local pick = candidates[math.random(1, #candidates)]
+			self:MarkVisited(pick.id)
+			saveConfig(true)
+			self:Status("Chuyển server (" .. tostring(pick.playing or "?") .. " người chơi)")
+			TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.id, localPlayer)
+		else
+			self:Status("Chuyển server ngẫu nhiên")
+			TeleportService:Teleport(game.PlaceId, localPlayer)
+		end
+		task.delay(45, function()
+			if game.JobId == self.hopFrom then
+				self.hopping = false
+			end
+		end)
+	end
+
+	function viciousHop:WaitReady()
+		while self:IsActive() do
+			local character = localPlayer.Character
+			local humanoid = character and character:FindFirstChild("Humanoid")
+			if character and character:FindFirstChild("HumanoidRootPart") and humanoid and humanoid.Health > 0 then
+				return true
+			end
+			task.wait(1)
+		end
+		return false
+	end
+
+	function viciousHop:Fight(model, level, gifted, fieldName)
+		self:Status("Có", gifted and "Gifted" or "", "Vicious Bee (lvl", tostring(level or "?") .. ") ở", fieldName .. ", mở tổ và đánh")
+		if not state.hive then
+			claimHive()
+			updateAvailableFields()
+		end
+		if not state.hive then
+			self:Status("Không mở được tổ, chuyển server")
+			return
+		end
+		task.wait(2)
+		local saved = {
+			killvicious = cfg.combat.killvicious,
+			giftedvicious = cfg.combat.giftedvicious,
+			combatMin = cfg.combat.viciousmin,
+			combatMax = cfg.combat.viciousmax,
+			progMin = cfg.progression.viciousmin,
+			progMax = cfg.progression.viciousmax,
+		}
+		cfg.combat.killvicious = true
+		cfg.combat.giftedvicious = false
+		cfg.combat.viciousmin = 1
+		cfg.combat.viciousmax = 12
+		cfg.progression.viciousmin = 1
+		cfg.progression.viciousmax = 12
+		self.fighting = true
+		local deadline = os.clock() + 240
+		local killed = false
+		while self:IsActive() and os.clock() < deadline do
+			if not model.Parent then
+				killed = true
+				break
+			end
+			task.wait(1)
+		end
+		if killed then
+			self:Status("Đã kill Vicious Bee, nhặt vật phẩm")
+			local lootDeadline = os.clock() + 8
+			while self:IsActive() and os.clock() < lootDeadline do
+				task.wait(1)
+			end
+		else
+			self:Status("Đánh Vicious Bee quá 240 giây chưa xong, chuyển server")
+		end
+		self.fighting = false
+		cfg.combat.killvicious = saved.killvicious
+		cfg.combat.giftedvicious = saved.giftedvicious
+		cfg.combat.viciousmin = saved.combatMin
+		cfg.combat.viciousmax = saved.combatMax
+		cfg.progression.viciousmin = saved.progMin
+		cfg.progression.viciousmax = saved.progMax
+	end
+
+	function viciousHop:Loop()
+		while self:IsActive() do
+			local ok, err = pcall(function()
+				if not self:WaitReady() then
+					return
+				end
+				local waitFor = tonumber(cfg.combat.vicioushopwait) or 15
+				local deadline = os.clock() + waitFor
+				local model, level, gifted, fieldName = nil, nil, false, nil
+				repeat
+					model, level, gifted, fieldName = self:FindVicious()
+					if model then
+						break
+					end
+					task.wait(1)
+				until os.clock() >= deadline or not self:IsActive()
+				if not self:IsActive() then
+					return
+				end
+				if model then
+					self:Fight(model, level, gifted, fieldName)
+				else
+					self:Status("Server không có Vicious Bee, chuyển server")
+				end
+				self:Hop()
+				self:WaitHop()
+			end)
+			if not ok and err ~= "return" then
+				logger.warn("Vicious Hop:", err)
+				self.fighting = false
+				task.wait(3)
+			end
+		end
+		self.fighting = false
+		self.started = false
+	end
+
+	function viciousHop:Start()
+		if self.started then
+			return
+		end
+		self.started = true
+		self:EnsureTeleportWatch()
+		if not threads:Get("ViciousHop") then
+			threads:Add("ViciousHop", function()
+				self:Loop()
+			end)
+		end
+		self:Status("Bắt đầu săn Vicious Bee theo server")
+	end
+
+	function viciousHop:Stop()
+		self.fighting = false
+		self:Status("Đã tắt Vicious Hop")
+	end
+
+	if cfg.combat.vicioushop then
+		viciousHop:Start()
+	end
+
 		v129 = function(options)
 			local popStarAura = cfg.autofarm.autopopstar and (buffs["Pop Star Aura"] or buffs["Tidal Surge"]) or cfg.autofarm.autoscorchingstar and buffs["Scorching Star Aura"] or cfg.autofarm.autogummystar and buffs["Gummy Star Aura"]
 
-			if not popStarAura and cfg.autoquest.claim2 then
+			if cfg.autoquest.roborepair and state.roboRepair then
+				if state.roboRepair:Step(options) then
+					return
+				end
+			end
+
+			
+
+			if state.viciousHop and state.viciousHop:IsActive() then
+				return
+			end
+
+			if not popStarAura and cfg.autoquest.claim2 and not (state.roboRepair and state.roboRepair:IsActive()) then
 				for k in pairs(cfg.autoquest.claim2) do
 					if k ~= "Bee Bear" then
 						if k == "Brown Bear" or k == "Black Bear" or k == "Mother Bear" or not ((k ~= "Spirit Bear" or state.bees ~= 35) and (k ~= "Onett" or not (state.bees >= 30)) and not ((k == "Polar Bear" or k == "Honey Bee") and state.bees >= 15 or not ((k ~= "Dapper Bear" or not (not not (state.bees >= 10) and state.dapper)) and (k ~= "Riley Bee" or not (not not (state.bees >= 15) and state.redhq)) and (k ~= "Bucko Bee" or not state.bluehq) and (k ~= "Science Bear" or not (state.bees >= 10)) and (k ~= "Panda Bear" or not (state.bees >= 5))))) then
@@ -63947,12 +65950,17 @@ do
 
 				if ok14 then
 					local v134 = gameApi:Cache()
+					local bluePreSSA = cfg.progression.autoplaybook and cfg.progression.targetbuild == "Blue" and not (state.hiveProgression and state.hiveProgression:HasSSA(v134))
 
 					for _, v135 in ipairs(v134.Quests.Active) do
 						local v136 = secureCall(gameApi.Quests.Get, nil, v135.Name)
 
 						if not (not v136 or not (not v136.Hidden and not ((not autoquest.xmas or v136.Theme ~= "Xmas") and v136.Theme == "Xmas"))) then
 							local npc = v136.NPC
+
+							if state.roboRepair and state.roboRepair:IsActive() and not state.roboRepair:IsQuestAllowed(v136) then
+								continue
+							end
 
 							if not (not npc or (npc ~= "Black Bear" or not (not v136.Repeatable and autoquest.blackbear)) and (npc ~= "Mother Bear" or not autoquest.motherbear) and (npc ~= "Panda Bear" or not autoquest.pandabear) and (npc ~= "Science Bear" or not autoquest.sciencebear) and (npc ~= "Dapper Bear" or not autoquest.dapperbear) and (npc ~= "Onett" or not autoquest.onett) and (npc ~= "Spirit Bear" or not autoquest.spiritbear) and (npc ~= "Black Bear" or not v136.Repeatable or not autoquest.blackbear2) and (npc ~= "Brown Bear" or not autoquest.brownbear) and (npc ~= "Bucko Bee" or not autoquest.buckobee) and (npc ~= "Riley Bee" or not autoquest.rileybee) and (npc ~= "Honey Bee" or not autoquest.honeybee) and (npc ~= "Polar Bear" or not autoquest.polarbear) and (npc ~= "Stick Bug" or not autoquest.stickbug) and (not string.find(npc, "Gummy Bear") or not autoquest.gummybear) and (not string.find(npc, "Bee Bear") or not autoquest.beebear)) then
 								local v137 = secureCall(gameApi.Quests.Progress, nil, v136.Name, v134)
@@ -63963,9 +65971,9 @@ do
 											local v139 = v136.Tasks[k]
 											local v140 = {}
 
-											if not (v139.Type ~= "Collect Pollen" or not autoquest.pollen) then
+											if not (v139.Type ~= "Collect Pollen" or not autoquest.pollen or (bluePreSSA and (npc == "Onett" or npc == "Spirit Bear" or npc == "Science Bear" or npc == "Dapper Bear"))) then
 												v140.Type = "Farm"
-											elseif not (v139.Type ~= "Collect Goo" or not autoquest.goo) then
+											elseif not (v139.Type ~= "Collect Goo" or not autoquest.goo or (bluePreSSA and (npc == "Onett" or npc == "Spirit Bear" or npc == "Science Bear" or npc == "Dapper Bear"))) then
 												v140.Type = "Goo"
 											elseif not (v139.Type ~= "Defeat Monsters" or not autoquest.ants or not (not not (state.bees >= 15) and string.find(v139.MonsterType, "Ant"))) then
 												v140.Type = "Ant"
@@ -64146,14 +66154,12 @@ do
 								end
 							end
 
-							if not (not not (state.bees >= 5) and (v134.Type == "Rage" or string.find(v134.Description, "Ladybug")) and not mobCooldown(monsterSpawners["Ladybug Bush 2"])) then
-
+							if state.bees >= 5 and (v134.Type == "Rage" or string.find(v134.Description, "Ladybug")) and not mobCooldown(monsterSpawners["Ladybug Bush 2"]) then
+								questData:Status(v134.Type == "Mob" and "Auto Quest: Defeating Ladybug" or "Auto Quest: Collecting rage tokens from Ladybug", "(" .. v134.Title .. ")")
+								if v131("Ladybug Bush 2", "Ladybug Bush 3") then
+									return
+								end
 							end
-							questData:Status(v134.Type == "Mob" and "Auto Quest: Defeating Ladybug" or "Auto Quest: Collecting rage tokens from Ladybug", "(" .. v134.Title .. ")")
-							if not v131("Ladybug Bush 2", "Ladybug Bush 3") then
-
-							end
-							return
 						end
 
 						if v134.Type == "Feed" then
@@ -65532,7 +67538,6 @@ do
 		whitepollen = { "White Pollen", "White Flowers" },
 		frame = localPlayer.PlayerGui.ScreenGui.RoboBearPrompt,
 		challenge = localPlayer.PlayerGui.ScreenGui.ChallengeInfo.RBChallengeInfo,
--- [ĐOẠN 374] HandleCogmowers: Hàm phụ trợ xử lý logic cho thành phần này.
 		HandleCogmowers = function(v131, allowNormalCogs)
 			local goldcogs = nil
 			local cogField = nil
@@ -65681,7 +67686,6 @@ do
 				v131:HandleCogmowers(allowNormalCogs)
 			end
 		end,
--- [ĐOẠN 375] Mob: Hàm phụ trợ xử lý logic cho thành phần này.
 		Mob = function(mobType, v132)
 			local v133 = nil
 
@@ -65706,7 +67710,6 @@ do
 			end
 			return v133.v, v133.field
 		end,
--- [ĐOẠN 376] DefaultMask: Hàm phụ trợ xử lý logic cho thành phần này.
 		DefaultMask = function()
 			if not (not cfg.rbc.mask and not cfg.rbc.tool) then
 				if cfg.rbc.mask then
@@ -65728,7 +67731,6 @@ do
 				end
 			end
 		end,
--- [ĐOẠN 377] Avoid: Hàm phụ trợ xử lý logic cho thành phần này.
 		Avoid = function(avoidTable, startPosition, endPosition, spacing)
 			local offset = endPosition - startPosition
 			local magnitude = offset.magnitude
@@ -65741,7 +67743,6 @@ do
 				avoidTable[startPosition + unit * (i * spacing)] = 15
 			end
 		end,
--- [ĐOẠN 378] Priority: Hàm phụ trợ xử lý logic cho thành phần này.
 		Priority = function(v131, targetPollen)
 			if not v131.Pollen and not v131.Field then
 				return 100
@@ -65766,7 +67767,6 @@ do
  local choices={rerolls={}}
  state.rbcChoices=choices
  choices.types={"Pollen","Blue Pollen","Red Pollen","White Pollen","Goo","Honey","Convert Pollen","Tokens","Defeat Enemies"}
--- [ĐOẠN 379] choices:Tags: Lấy các thẻ/nhãn mô tả lựa chọn.
  function choices:Tags(text)
   local lower=text:lower();local tags={}
   if lower:find("pollen",1,true) then
@@ -65781,10 +67781,8 @@ do
   for _,field in ipairs(workspace.FlowerZones:GetChildren()) do if text:find(field.Name,1,true) then tags["Field: "..field.Name]=true end end
   return tags
  end
--- [ĐOẠN 380] choices:Context: Tạo ngữ cảnh cho việc đánh giá lựa chọn.
  function choices:Context(frame)
   local context={Blue=0,Red=0,White=0,pollen=0,goo=0,honey=0,convert=0,attack=0,token=0}
--- [ĐOẠN 381] addText: Hàm phụ trợ xử lý logic cho thành phần này.
   local function addText(text)
    for line in tostring(text):gmatch("[^\r\n]+") do
     local lower=line:lower();local weight=math.min(10,(tonumber(lower:match("([%d%.]+)%%")) or 10)/10)
@@ -65823,7 +67821,6 @@ do
   context[cfg.rbc.preset or "Blue"]=(context[cfg.rbc.preset or "Blue"] or 0)+1
   return context
  end
--- [ĐOẠN 382] choices:Score: Tính điểm đánh giá cho một phương án.
  function choices:Score(offer,preferred,context)
   local matches,score=0,0
   for _,text in ipairs(offer.tasks) do
@@ -65840,7 +67837,6 @@ do
   end
   return matches*10000+score/math.max(1,#offer.tasks)+(tonumber(offer.reward) or 0)*0.01,matches>0
  end
--- [ĐOẠN 383] choices:Rank: Xếp hạng các phương án theo điểm.
  function choices:Rank(offers,round,frame)
   local preferred=cfg.rbc.roundquests[tostring(round)] or {}
   if not cfg.rbc.questpreferences or not next(preferred) then return nil end
@@ -65850,7 +67846,6 @@ do
   if state.dev then state.dev:Record("RBC quest",found and "Preferred quest found" or self.rerolls[round] and "Best-fit fallback after reroll" or "Preferred quest missing: reroll requested") end
   return not found and not self.rerolls[round]
  end
--- [ĐOẠN 384] choices:BeeName: Hàm phụ trợ xử lý logic cho thành phần này.
  function choices:BeeName(text,fallback)
   for _,name in ipairs(state.hiveProgression.types) do if text:find(name.." Bee",1,true) then return name end end
   return fallback
@@ -65861,12 +67856,10 @@ do
     local shop = {}
     state.rbcDriveShop = shop
 
--- [ĐOẠN 385] shop:IsSelected: Kiểm tra một lựa chọn có đang được chọn.
     function shop:IsSelected(color)
         return type(cfg.rbc.buydrives) == "table" and cfg.rbc.buydrives[color] == true
     end
 
--- [ĐOẠN 386] shop:Choose: Chọn phương án/vật phẩm phù hợp nhất.
     function shop:Choose(data, excluded)
         local ok, types = pcall(secureCall, gameApi.EggTypes)
         types = ok and type(types) == "table" and types or {}
@@ -65888,7 +67881,6 @@ do
         return best
     end
 
--- [ĐOẠN 387] shop:BuyAll: Mua tất cả vật phẩm đủ điều kiện.
     function shop:BuyAll()
         if state.stop or not cfg.rbc.enabled or os.clock() < (self.retryAt or 0) then return end
         gameApi:CacheUpdate()
@@ -65974,7 +67966,6 @@ end
 
 	local rbcAmuletCheck
 
--- [ĐOẠN 388] rbcAmuletCheck: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
 	rbcAmuletCheck = function()
 		local rewardsPopUp = localPlayer.PlayerGui.ScreenGui.RewardsPopUp
 
@@ -67003,7 +68994,7 @@ end
 					nightMemoryMatch()
 				end
 
-				if cfg.sprouts.enabled then
+				if cfg.sprouts.enabled and not (state.roboRepair and state.roboRepair:IsActive()) then
 					farmSprouts()
 				end
 
@@ -67155,7 +69146,6 @@ end
 		end
 	end
 
--- [ĐOẠN 389] findPartyMob: Tìm quái mục tiêu trong Robo Party.
 	local function findPartyMob(targetField)
 		local partyMobTrackers = {
 			["Party Cogmower"] = "partycog",
@@ -67194,7 +69184,6 @@ end
 
 	local doRoboParty
 
--- [ĐOẠN 390] doRoboParty: Hàm phụ trợ xử lý logic cho thành phần này.
 	doRoboParty = function()
 		local partyMob = findPartyMob()
 
@@ -67317,8 +69306,12 @@ end
 				Type = "Purchase",
 				Craft = true,
 				BlenderTickets = false,
+				Forward = true,
 				Bees = 0,
 				Data = {
+					"Jar",
+					"Magnet",
+					"Clippers",
 					"Backpack",
 					"Magnet",
 					"Canister",
@@ -67453,24 +69446,28 @@ end
 			["Coconut Belt"] = true,
 		},
 		gearLanes = {
+			["Bomber Guard"] = "Left",
 			["Looker Guard"] = "Left",
-			["Blue Guard"] = "Left",
-			["Elite Blue Guard"] = "Left",
-			["Bucko Guard"] = "Left",
-			["Cobalt Guard"] = "Left",
+			["Red Guard"] = "Left",
+			["Elite Red Guard"] = "Left",
+			["Riley Guard"] = "Left",
+			["Crimson Guard"] = "Left",
 			["Brave Guard"] = "Right",
-			["Red Guard"] = "Right",
-			["Elite Red Guard"] = "Right",
-			["Riley Guard"] = "Right",
-			["Crimson Guard"] = "Right",
-			["Hasty Guard"] = "Hasty",
-			["Bomber Guard"] = "Bomber",
+			["Hasty Guard"] = "Right",
+			["Blue Guard"] = "Right",
+			["Elite Blue Guard"] = "Right",
+			["Bucko Guard"] = "Right",
+			["Cobalt Guard"] = "Right",
 			["Bubble Mask"] = "Blue",
 			["Diamond Mask"] = "Blue",
 			["Fire Mask"] = "Red",
 			["Demon Mask"] = "Red",
 			["Honey Mask"] = "White",
 			["Gummy Mask"] = "White",
+			["Bubble Wand"] = "Blue",
+			["Scythe"] = "Red",
+			["Sticker-Seeker"] = "Sticker",
+			["Spark Staff"] = "Spark",
 		},
 		endgameTools = {
 			["Tide Popper"] = true,
@@ -67580,7 +69577,6 @@ end
 			},
 		},
 
--- [ĐOẠN 391] ResolveCategory: Hàm phụ trợ xử lý logic cho thành phần này.
         ResolveCategory = function(progression, group, itemName, data)
             if group == "tools" then return "Collector" end
             if group == "sprinklers" then return "Sprinkler" end
@@ -67599,7 +69595,6 @@ end
             return "Accessory"
         end,
 
--- [ĐOẠN 392] IsOwnedExact: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
         IsOwnedExact = function(progression, itemName, data)
             local pData = data or gameApi:Cache()
             if type(pData) ~= "table" then return false end
@@ -67617,9 +69612,7 @@ end
             return false
         end,
 
--- [ĐOẠN 393] Purchase: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
         Purchase = function(progression, package)
--- [ĐOẠN 394] observed: Hàm phụ trợ xử lý logic cho thành phần này.
             local function observed(data)
                 if package.Category == "HiveSlot" then
                     return tonumber(data.Totals and data.Totals.Purchases and data.Totals.Purchases.HiveSlots) or 0
@@ -67677,7 +69670,6 @@ end
             logger.warn("Awaiting progression purchase confirmation", package.Type or package.Category)
             return false
         end,
--- [ĐOẠN 395] HatchEgg: Hàm phụ trợ xử lý logic cho thành phần này.
         HatchEgg = function(progression, honeycomb, eggType)
             honeycomb = honeycomb or gameApi:Cache("Honeycomb") or {}
             if not state.hive or not state.hive:FindFirstChild("Cells") then return false end
@@ -67725,10 +69717,9 @@ end
             updateAvailableFields(true)
             progression.time = nil
             task.wait(0.25)
-            error("return", 0)
+            return true
         end,
 
--- [ĐOẠN 396] Handle: Hàm phụ trợ xử lý logic cho thành phần này.
 		Handle = function(progression)
             if state.stop or not cfg.toys.prog or not state.hive or not state.hive:FindFirstChild("Cells") then return end
 			if progression.time then
@@ -67780,7 +69771,7 @@ end
             if hasEmptyCell or cellCount < (data or 50) then
 				if hasEmptyCell then progression.slotUnlockUntil = nil end
                 if not hasEmptyCell and progression.slotUnlockUntil and os.clock() < progression.slotUnlockUntil then return end
-                if not hasEmptyCell and cellCount < (data or 50) and cellCount >= 25 and cellCount < 50 and (playerData.Totals.Purchases.HiveSlots or 0) < 25 and not (honeyLocked and cellCount >= 45) then
+                if not hasEmptyCell and cellCount < (data or 50) and cellCount >= 25 and cellCount < 50 and (playerData.Totals.Purchases.HiveSlots or 0) < 25 and not (honeyLocked and cellCount >= 45) and (not progression.nextSlotTry or os.clock() >= progression.nextSlotTry) then
 					local slotPackage = { Category = "HiveSlot", Amount = 1 }
 					local amount = secureCall(gameApi.ItemPackages.GetCost, slotPackage, playerData).Amount
 
@@ -67791,14 +69782,90 @@ end
 
 					if amount <= localPlayer.CoreStats.Honey.Value then
 						logger.log("Purchasing hive slot")
-						goTo(locations.Mountaintop, "Mountaintop")
-						task.wait(0.25)
+						gameApi:CacheUpdate()
 
-						if progression:Purchase(slotPackage) then
-                            progression.slotUnlockUntil = os.clock() + 10
-							progression.time = nil
-							gameApi:CacheUpdate()
-							return
+						local freshAmount = secureCall(gameApi.ItemPackages.GetCost, slotPackage, gameApi:Cache()).Amount
+
+						if freshAmount > localPlayer.CoreStats.Honey.Value then
+							progression.nextSlotTry = os.clock() + 180
+							logger.warn("Hive slot needs", freshAmount, "honey but have", localPlayer.CoreStats.Honey.Value, "- retrying in 3 minutes")
+						else
+							if progression.pendingPurchase and os.clock() >= progression.pendingPurchase.deadline then
+								progression.pendingPurchase = nil
+							end
+
+							local destination = locations.Mountaintop
+							local shops = workspace:FindFirstChild("Shops")
+
+							if shops then
+								for _, store in ipairs(shops:GetChildren()) do
+									local items = store:FindFirstChild("Items")
+									local display = items and (items:FindFirstChild("HiveSlot") or items:FindFirstChild("Hive Slot"))
+
+									if display and display:IsA("BasePart") then
+										destination = display.Position
+										logger.log("Hive slot display found in shop", store.Name)
+										break
+									end
+								end
+							end
+
+							local bought = false
+
+							for attempt = 1, 4 do
+								if state.stop or bought then
+									break
+								end
+
+								goTo(destination, "Mountaintop Shop")
+
+								local arriveDeadline = os.clock() + 6
+
+								repeat
+									local root = getRootPart()
+
+									if root and (root.Position - destination).Magnitude <= 10 then
+										break
+									end
+
+									task.wait(0.25)
+								until os.clock() >= arriveDeadline or state.stop
+
+								task.wait(0.5)
+								local shapes = {
+									{ Category = "HiveSlot", Type = "HiveSlot", Amount = 1 },
+									{ Category = "HiveSlot", Amount = 1 },
+									{ Category = "HiveSlot", Type = "Hive Slot", Amount = 1 },
+									{ Category = "HiveSlot", Type = "HiveSlots", Amount = 1 },
+								}
+
+								local shape = shapes[attempt] or shapes[1]
+								local cpOk, cp = pcall(secureCall, gameApi.ItemPackages.CanPurchase, shape, gameApi:Cache())
+
+								logger.log("Hive slot try", attempt, "Type", tostring(shape.Type), "CanPurchase", cpOk and tostring(cp) or "error", "distance", math.floor(distanceTo(destination)))
+								bought = progression:Purchase(shape)
+
+								if not bought and progression.pendingPurchase then
+									break
+								end
+
+								if not bought and attempt < 4 then
+									logger.log("Hive slot purchase attempt", attempt, "rejected; retrying at Mountaintop Shop")
+									task.wait(1)
+								end
+							end
+
+							if bought then
+								progression.slotFails = 0
+								progression.slotUnlockUntil = os.clock() + 10
+								progression.time = nil
+								gameApi:CacheUpdate()
+								return
+							end
+
+							progression.slotFails = (progression.slotFails or 0) + 1
+							progression.nextSlotTry = os.clock() + 180
+							logger.warn("Hive slot purchase not confirmed (cost", freshAmount, "honey", localPlayer.CoreStats.Honey.Value, "); retrying in 3 minutes")
 						end
 					end
 				elseif state.bees >= 25 and controls["Hive Slot"] then
@@ -67817,7 +69884,7 @@ end
 
 							for _, eventBeeName in ipairs_3(data2) do
 								if not (not remoteData.event[eventBeeName] or (playerData.Eggs[eventBeeName .. "Bee"] or 0) < 1) then
-									progression:HatchEgg(honeycomb, eventBeeName)
+									if progression:HatchEgg(honeycomb, eventBeeName) then return end
 								end
 							end
 						end
@@ -67828,7 +69895,10 @@ end
 					if (playerData.Eggs.Basic or 0) < 1 then
 						local eggPackage = { Category = "Eggs", Type = "Basic", Amount = 1 }
 
-						if gameApi:CanBuy(playerData, nil, eggPackage) then
+						local gearReserve = 0 local gearReserveItem = nil
+						do local _r = progression:Route() for _, _ri in ipairs(_r) do if _ri.Type == "Purchase" then for _, _it in ipairs(type(_ri.Data) == "table" and _ri.Data or { _ri.Data }) do local _owned = false for _, _k in ipairs({ "Accessories", "Backpacks", "Collectors", "Sprinklers", "Parachutes" }) do for _, _o in pairs(playerData[_k] or {}) do if _o == _it then _owned = true break end end if _owned then break end end if not _owned then local _shop = nil for _, _ch in ipairs(workspace.Shops:GetChildren()) do local _items = _ch:FindFirstChild("Items") if _items and _items:FindFirstChild(_it) then _shop = _ch.Name break end end local _acc = _shop == "BasicShop" or (_shop == "ProShop" and state.bees >= 10) or (_shop == "Mountaintop" and state.bees >= 25) or (_shop == "DiamondMaskShop" and state.bees >= 15) or (_shop == "BlueHQ" and state.bluehq) or (_shop == "RedHQ" and state.redhq) or (_shop == "Petal Shop" and state.bees >= 35) or (_shop == "DapperPlanterShop" and state.bees >= 10) or (_shop == "BadgeBearersGuild" and state.bees >= 15) or (_shop == "MasterRoomShop" and state.bees >= 15) or (_shop == "CoconutShop" and state.bees >= 35) or (_shop == "GummyBearShop" and state.bees >= 15) or (_shop == "LavaShop" and cfg.vars.movement == "Tween") if _acc then local _grp = nil for _gk, _gl in pairs(progression.items) do if table.find(_gl, _it) then _grp = _gk break end end local _cat = _grp and progression:ResolveCategory(_grp, _it, playerData) or "Accessory" local _c = secureCall(gameApi.ItemPackages.GetCost, { Type = _it, Category = _cat }, playerData) local _cl = (type(_c) == "table" and not _c[1]) and { _c } or (_c or {}) local _matsOk = true for _, _cp in ipairs(_cl) do if _cp.Category ~= "Honey" and not secureCall(gameApi.ItemPackages.PlayerHas, _cp, playerData) and not ({ Gumdrops = true, Oil = true, Enzymes = true, Glue = true, RedExtract = true, BlueExtract = true, SoftWax = true, HardWax = true, SwirledWax = true, CausticWax = true, Turpentine = true })[_cp.Type] then _matsOk = false break end end if _matsOk then for _, _cp in ipairs(_cl) do if _cp.Category == "Honey" then gearReserve = _cp.Amount gearReserveItem = _it break end end end end end if gearReserve > 0 then break end end end if gearReserve > 0 then break end end end
+						local eggPrice = secureCall(gameApi.ItemPackages.GetCost, eggPackage, playerData).Amount or 0
+						if gearReserve > 0 and localPlayer.CoreStats.Honey.Value - eggPrice < gearReserve then logger.log("Progression: saving honey for gear before buying more eggs:", gearReserveItem, gearReserve) elseif gameApi:CanBuy(playerData, nil, eggPackage) then
 							logger.log("Buying basic eggs")
 							goTo(locations.BasicEggShop, "Basic Egg Shop")
 							task.wait(0.25)
@@ -67842,7 +69912,7 @@ end
 							end
 						end
 					else
-						progression:HatchEgg(honeycomb, "Basic")
+						if progression:HatchEgg(honeycomb, "Basic") then return end
 					end
 				end
 
@@ -67888,7 +69958,7 @@ end
 							gameApi:CacheSet({ "Totals", "EggUses" }, eggUses)
 							progression.time = nil
 							task.wait(0.25)
-							error("return", 0)
+							return
 						end
 					end
 				end
@@ -67896,7 +69966,6 @@ end
 			end
 
 			local gooBadgeUnlocked = state.bees >= 15 and playerData.Badges and playerData.Badges.Goo and playerData.Badges.Goo >= 2
--- [ĐOẠN 397] gateOpen: Kiểm tra cổng/khu vực đã mở chưa.
 			local function gateOpen(name, minimum)
                 if state.bees < minimum then return false end
                 local gates = workspace:FindFirstChild("Gates")
@@ -67907,6 +69976,112 @@ end
             local badgeGateOpen = gateOpen("Badge Build Gate", 15)
             local masterRoomOpen = gateOpen("Master Room Gate", 15)
             local dapperShopOpen = gateOpen("Dapper Shop", 10)
+			local function purchasableNow(itemName)
+				local grp, cat, lst = nil, nil, nil
+				for k, item in pairs(progression.items) do
+					for _, li in ipairs(item) do
+						if li == itemName then grp = k; cat = progression:ResolveCategory(k, itemName, playerData); lst = item; break end
+					end
+					if lst then break end
+				end
+				if not lst then return false end
+				local shopName = nil
+				if itemName == "HydroponicPlanter" then shopName = "BlueHQ"
+				elseif itemName == "PetalPlanter" then shopName = "Petal Shop"
+				else
+					for _, child in ipairs(workspace.Shops:GetChildren()) do
+						for _, c2 in ipairs(child:FindFirstChild("Items") and child.Items:GetChildren() or {}) do
+							if c2.Name == itemName then shopName = child.Name; break end
+						end
+						if shopName then break end
+					end
+				end
+				if not shopName then return false end
+				local accessible = (shopName == "BasicShop" or (shopName == "ProShop" and state.bees >= 10) or (shopName == "DiamondMaskShop" and state.bees >= 15) or (shopName == "Mountaintop" and state.bees >= 25) or (shopName == "Petal Shop" and state.bees >= 35) or (shopName == "BlueHQ" and state.bluehq) or (shopName == "RedHQ" and state.redhq) or (shopName == "GummyBearShop" and gooBadgeUnlocked) or (shopName == "LavaShop" and cfg.vars.movement == "Tween") or (shopName == "CoconutShop" and state.bees >= 35 and mobCooldown(monsterSpawners.CoconutCrab)) or (shopName == "DapperPlanterShop" and dapperShopOpen) or (shopName == "BadgeBearersGuild" and badgeGateOpen) or (shopName == "MasterRoomShop" and masterRoomOpen))
+				if not accessible then return false end
+				local pkg = { Type = itemName, Category = cat }
+				if cat == "Eggs" then pkg.Amount = 1 end
+				local cost = secureCall(gameApi.ItemPackages.GetCost, pkg, playerData)
+				local honey = localPlayer.CoreStats.Honey.Value
+				local list = (type(cost) == "table" and not cost[1]) and { cost } or (cost or {})
+				for _, cp in ipairs(list) do
+					if cp.Category == "Honey" then
+						if honey < cp.Amount then return false end
+					elseif not secureCall(gameApi.ItemPackages.PlayerHas, cp, playerData) or (cp.Category == "Eggs" and ((playerData.Eggs or {})[cp.Type] or 0) < (cp.Amount or 1)) then
+						return false
+					end
+				end
+				if not (cat == "Eggs" or cat == "Parachute" or secureCall(gameApi.ItemPackages.CanPurchase, pkg, playerData)) then return false end
+				return true
+			end
+									local function equipBestGear(routeData)
+				local function ownedSet(key)
+					local s = {}
+					for _, o in pairs(gameApi:Cache(key) or {}) do s[o] = true end
+					return s
+				end
+				local function bestOwned(list, set)
+					local best = nil
+					for _, n in ipairs(list or {}) do if set[n] then best = n end end
+					return best
+				end
+				local function isWorn(name)
+					local ch = localPlayer.Character
+					return ch ~= nil and ch:FindFirstChild(name) ~= nil
+				end
+				local function equipAcc(name, kind)
+					if name and not isWorn(name) then
+						gameApi:Event("ItemPackageEvent", "Equip", { Type = name, Category = "Accessory" })
+						logger.log("Progression: equipping best", kind, name)
+					end
+				end
+				local acc = ownedSet("Accessories")
+				local bestGuards = {}
+				for _, gname in ipairs(progression.items.guards or {}) do
+					if acc[gname] then bestGuards[progression.gearLanes[gname] or gname] = gname end
+				end
+				for _, gname in pairs(bestGuards) do equipAcc(gname, "guard") end
+				equipAcc(bestOwned(progression.items.belts, acc), "belt")
+				equipAcc(bestOwned(progression.items.boots, acc), "boots")
+				local bestBag = bestOwned(progression.items.backpacks, ownedSet("Backpacks"))
+				if bestBag and not isWorn(bestBag) then
+					gameApi:Event("ItemPackageEvent", "Equip", { Type = bestBag, Category = progression:ResolveCategory("backpacks", bestBag, playerData) })
+					logger.log("Progression: equipping best backpack", bestBag)
+				end
+				local buildLane = cfg.progression.targetbuild
+				local bestMask, bestMaskIdx = nil, 0
+				for idx, mname in ipairs(progression.items.masks or {}) do
+					local mlane = progression.gearLanes[mname]
+					if acc[mname] and (not mlane or mlane == buildLane) and idx > bestMaskIdx then bestMask, bestMaskIdx = mname, idx end
+				end
+				if bestMask and not isWorn(bestMask) then
+					logger.log("Progression: equipping best mask", bestMask)
+					pcall(equipAccessory, bestMask)
+				end
+				local bestSprinkler = bestOwned(progression.items.sprinklers, ownedSet("Sprinklers"))
+				if bestSprinkler and gameApi:Cache("EquippedSprinkler") ~= bestSprinkler then
+					gameApi:Event("ItemPackageEvent", "Equip", { Type = bestSprinkler, Category = "Sprinkler" })
+					logger.log("Progression: equipping best sprinkler", bestSprinkler)
+				end
+				local bestGlider = bestOwned(progression.items.gliders, ownedSet("Parachutes"))
+				if bestGlider and not isWorn(bestGlider) then
+					gameApi:Event("ItemPackageEvent", "Equip", { Type = bestGlider, Category = "Parachute" })
+					logger.log("Progression: equipping best glider", bestGlider)
+				end
+				local collectors = ownedSet("Collectors")
+				local bestTool, bestToolIdx = nil, 0
+				for idx, tname in ipairs(progression.items.tools or {}) do
+					local inRoute = routeData == nil
+					if routeData then for _, r in ipairs(routeData) do if r == tname then inRoute = true; break end end end
+					if inRoute and collectors[tname] and idx > bestToolIdx then bestTool, bestToolIdx = tname, idx end
+				end
+				if bestTool and gameApi:Cache("EquippedCollector") ~= bestTool then
+					cfg.autoquest.oldtool = bestTool
+					saveConfig()
+					logger.log("Progression: equipping best tool", bestTool)
+					pcall(equipCollector, bestTool)
+				end
+			end
 			local ipairs_2 = ipairs
 			local route2 = progression:Route()
 
@@ -68021,17 +70196,28 @@ end
 					end
 				elseif not (routeItem.Type ~= "Purchase" or not (not routeItem.Bees or not not (routeItem.Bees <= state.bees))) then
 						local data2 = type(routeItem.Data) == "table" and routeItem.Data or { routeItem.Data }
-						local forwardOrder = routeItem.Forward == true or (cfg.progression and cfg.progression.autoplaybook and cfg.progression.targetbuild == "Blue")
+												local planterPriority = {}
+						if cfg.progression and cfg.progression.targetbuild == "Blue" then
+							planterPriority = { PlasticPlanter = true, CandyPlanter = true, ["Blue ClayPlanter"] = true, ["Red ClayPlanter"] = true, TackyPlanter = true }
+							local reordered = {}
+							for _, planterName in ipairs({ "PlasticPlanter", "CandyPlanter", "Blue ClayPlanter", "Red ClayPlanter", "TackyPlanter" }) do
+								if table.find(data2, planterName) then table.insert(reordered, planterName) end
+							end
+							for _, itemName in ipairs(data2) do
+								if not planterPriority[itemName] then table.insert(reordered, itemName) end
+							end
+							data2 = reordered
+						end
+						if not progression._bestGuardsEquipped then progression._bestGuardsEquipped = true local _eok, _eerr = pcall(equipBestGear, data2) if not _eok then logger.warn("Progression: equip best gear failed:", _eerr) end end
+						local forwardOrder = (routeItem.Forward ~= false)
 						local startIdx, endIdx, stepIdx = 1, #data2, 1
 						if not forwardOrder then
 							startIdx, endIdx, stepIdx = #data2, 1, -1
 						end
 
 						for i = startIdx, endIdx, stepIdx do
+							if state.stop or not cfg.toys.prog then break end
 							local nextItem = data2[i]
-							if honeyLocked and progression.endgameLockedItems[nextItem] then
-								continue
-							end
 							local itemGroup = nil
 							local itemCategory = nil
 							local itemList = nil
@@ -68084,8 +70270,26 @@ end
 									end
 								end
 								isOwnedAlready = (ownedIndex ~= nil and ownedIndex >= itemIndex)
+							if isOwnedAlready and ownedIndex and ownedIndex > itemIndex then
+								progression._skipLogged = progression._skipLogged or {}
+								if not progression._skipLogged[nextItem] then
+									progression._skipLogged[nextItem] = true
+									logger.log("Progression: skipping", nextItem, "- already own better gear in this slot")
+								end
+							end
 							end
 
+							-- Group floor: within each gear group/lane, items at or below the best owned tier are out of the route entirely (no shop/cost checks).
+							if isOwnedAlready then
+								continue
+							end
+							if honeyLocked and progression.endgameLockedItems[nextItem] then
+								if controls["Next Item"] then
+									state.legacyNextItem = nextItem
+									controls["Next Item"].Text = ui.Tr("Next item: ") .. nextItem
+								end
+								continue
+							end
 							if nextItem ~= "HydroponicPlanter" then
 								if nextItem ~= "PetalPlanter" then
 									for _, child in ipairs(workspace.Shops:GetChildren()) do
@@ -68103,7 +70307,25 @@ end
 								name = "BlueHQ"
 							end
 
-							if name and not isOwnedAlready and (state.routeBuilder and state.routeBuilder:Config().enabled or nextItem ~= "Petal Wand" or hasPetalBelt) and (name == "BasicShop" or ((name == "ProShop" and state.bees >= 10) or (name == "DiamondMaskShop" and state.bees >= 15) or (name == "Mountaintop" and state.bees >= 25) or (name == "Petal Shop" and state.bees >= 35) or (name == "BlueHQ" and state.bluehq) or (name == "RedHQ" and state.redhq) or (name == "GummyBearShop" and gooBadgeUnlocked) or (name == "LavaShop" and cfg.vars.movement == "Tween") or (name == "CoconutShop" and state.bees >= 35 and mobCooldown(monsterSpawners.CoconutCrab)) or (name == "DapperPlanterShop" and dapperShopOpen) or (name == "BadgeBearersGuild" and badgeGateOpen) or (name == "MasterRoomShop" and masterRoomOpen))) then
+							if name and not isOwnedAlready then
+								local shopAccessible = (name == "BasicShop" or ((name == "ProShop" and state.bees >= 10) or (name == "DiamondMaskShop" and state.bees >= 15) or (name == "Mountaintop" and state.bees >= 25) or (name == "Petal Shop" and state.bees >= 35) or (name == "BlueHQ" and state.bluehq) or (name == "RedHQ" and state.redhq) or (name == "GummyBearShop" and gooBadgeUnlocked) or (name == "LavaShop" and cfg.vars.movement == "Tween") or (name == "CoconutShop" and state.bees >= 35 and mobCooldown(monsterSpawners.CoconutCrab)) or (name == "DapperPlanterShop" and dapperShopOpen) or (name == "BadgeBearersGuild" and badgeGateOpen) or (name == "MasterRoomShop" and masterRoomOpen)))
+								local prerequisiteOk = (state.routeBuilder and state.routeBuilder:Config().enabled or nextItem ~= "Petal Wand" or hasPetalBelt)
+								if not shopAccessible or not prerequisiteOk then
+									if controls["Next Item"] then
+										state.legacyNextItem = nextItem
+										controls["Next Item"].Text = ui.Tr("Next item: ") .. nextItem
+									end
+									-- Keep Blue progression unblocked if RedHQ (4 Red bees) isn't open yet; otherwise strictly wait for this item in sequential order.
+									if name == "RedHQ" and not state.redhq and cfg.progression and cfg.progression.targetbuild == "Blue" then
+										continue
+									end
+									if planterPriority[nextItem] then
+										continue
+									end
+									logger.log("Progression: skipping", nextItem, "- shop not accessible yet")
+									continue
+								end
+
 								local itemPackage = { Type = nextItem, Category = itemCategory }
 
 								if itemCategory == "Eggs" then
@@ -68121,8 +70343,14 @@ end
 										if value < costPart.Amount then
 											canAfford = false
 										end
-									elseif not secureCall(gameApi.ItemPackages.PlayerHas, costPart, playerData) then
+									elseif not secureCall(gameApi.ItemPackages.PlayerHas, costPart, playerData) or (costPart.Category == "Eggs" and ((playerData.Eggs or {})[costPart.Type] or 0) < (costPart.Amount or 1)) then
 										canAfford = false
+										progression._missingLogged = progression._missingLogged or {}
+										local missKey = nextItem .. ":" .. tostring(costPart.Type)
+										if not progression._missingLogged[missKey] then
+											progression._missingLogged[missKey] = true
+											logger.log("Progression: waiting for materials for", nextItem, "- need", costPart.Amount, costPart.Type, "have", (playerData.Eggs or {})[costPart.Type] or 0)
+										end
 
 										if itemCategory ~= "Sprinkler" and routeItem.Craft and (not craftQueuedItem or craftQueuedItem == nextItem) then
 											craftQueuedItem = nextItem
@@ -68135,16 +70363,21 @@ end
 									canAfford = false
 								end
 
-								if not canAfford or not (itemCategory == "Eggs" or itemCategory == "Parachute" or secureCall(gameApi.ItemPackages.CanPurchase, itemPackage, playerData)) then
+								if not canAfford or (progression._purchaseFailAt and progression._purchaseFailAt[nextItem] and os.clock() - progression._purchaseFailAt[nextItem] < 120) or not (itemCategory == "Eggs" or itemCategory == "Parachute" or secureCall(gameApi.ItemPackages.CanPurchase, itemPackage, playerData)) then
 									if controls["Next Item"] then
 										state.legacyNextItem = nextItem
 										controls["Next Item"].Text = ui.Tr("Next item: ") .. nextItem
 									end
+									if planterPriority[nextItem] then
+										continue
+									end
+									break
 								else
 									logger.log("Purchasing", nextItem)
 									local ok = nil
 
 									for i2 = 1, 4 do
+										if state.stop or not cfg.toys.prog then break end
 										ok = ok or pcall(function()
 											if name ~= "GummyBearShop" then
 												goTo(locations[name == "MasterRoomShop" and "Ace" or name], name)
@@ -68152,11 +70385,12 @@ end
 												handlers["Glue Dispenser"](locations.GummyBearShop)
 											end
 										end)
+										if ok then break end
 									end
 
 									if not ok then
-										task.wait(1)
-										error("return", 0)
+										progression.time = os.clock()
+										return
 									end
 
 									if not state.disconnect and not (not cfg.webhook.enabled or cfg.webhook.url == "") then
@@ -68164,8 +70398,21 @@ end
 									end
 
 									task.wait(0.25)
-									if not progression:Purchase(itemPackage) then return end
+									if state.stop or not cfg.toys.prog then return end
+									local shopObj = workspace.Shops:FindFirstChild(name)
+									local disp = shopObj and shopObj:FindFirstChild("Items") and shopObj.Items:FindFirstChild(nextItem)
+									if disp then
+										local part = disp:IsA("BasePart") and disp or disp.PrimaryPart or disp:FindFirstChildWhichIsA("BasePart", true)
+										if part then goTo(part.Position, nextItem) end
+									end
+									if not progression:Purchase(itemPackage) then
+										progression._purchaseFailAt = progression._purchaseFailAt or {}
+										progression._purchaseFailAt[nextItem] = os.clock()
+										logger.warn("Progression: purchase of", nextItem, "was not confirmed; retrying in 2 minutes instead of flying back and forth")
+										return
+									end
                                     playerData = gameApi:Cache()
+								if itemGroup ~= "planters" then local _eok, _eerr = pcall(equipBestGear, data2) if not _eok then logger.warn("Progression: equip best gear failed:", _eerr) end end
 
 									if name == "DapperPlanterShop" then
 										inventory.planters = nil
@@ -68265,6 +70512,7 @@ end
                 return
             end
             if not badgeGateOpen then
+                if #blenderQueue > 0 and not progression._craftGateLogged then progression._craftGateLogged = true logger.log("Progression: craft queue waiting - Badge Bearers Guild gate not open yet") end
             else
                 local ok = not getTimer("Blender")
 
@@ -68306,7 +70554,6 @@ do
         Pineapple = {"Pineapple Patch"},
     }
 
--- [ĐOẠN 398] builder:Config: Lấy cấu hình của hệ thống builder.
     function builder:Config()
         local config = cfg.toys.routebuilder
         if type(config) ~= "table" then config = {}; cfg.toys.routebuilder = config end
@@ -68315,13 +70562,11 @@ do
         return config
     end
 
--- [ĐOẠN 399] builder:Status: Cập nhật hoặc trả về trạng thái tiến trình.
     function builder:Status(message)
         self.status = message
         if self.statusLabel and self.statusLabel.Parent then self.statusLabel.Text = ui.Tr(message) end
     end
 
--- [ĐOẠN 400] builder:Import: Nhập dữ liệu cấu hình/tiến trình.
     function builder:Import(value)
         if type(value) ~= "table" or type(value.steps) ~= "table" or #value.steps > 200 then
             return false, "Expected an ordered route with at most 200 steps."
@@ -68348,7 +70593,6 @@ do
         return true
     end
 
--- [ĐOẠN 401] builder:Package: Tạo gói vật phẩm cần mua/chế tạo.
     function builder:Package(item)
         for group, names in pairs(remoteData.items) do
             if table.find(names, item) then
@@ -68358,7 +70602,6 @@ do
         end
     end
 
--- [ĐOẠN 402] builder:Complete: Kiểm tra hoặc đánh dấu bước tiến trình hoàn tất.
     function builder:Complete(step, data, bees)
         if step.Kind == "Bees" then return bees >= math.clamp(tonumber(step.Count) or 25, 1, 50) end
         local package, family, group = self:Package(step.Item)
@@ -68384,7 +70627,6 @@ do
         return false
     end
 
--- [ĐOẠN 403] builder:DetectRoute: Phát hiện tuyến đường phù hợp.
     function builder:DetectRoute()
         local data = gameApi:Cache()
         if type(data) ~= "table" or type(data.Honeycomb) ~= "table" then
@@ -68401,68 +70643,79 @@ do
             end
         end
         local color = "Mixed"
-        if cfg.progression and cfg.progression.prefercolor then
+        if cfg.progression and cfg.progression.targetbuild == "Blue" then
+            color = "Blue"
+        elseif cfg.progression and cfg.progression.prefercolor then
             color = cfg.progression.color
         elseif bees >= 25 then
             for _, candidate in ipairs({"Blue", "Red"}) do
                 if counts[candidate] >= bees * 0.6 then color = candidate end
             end
         end
-        local mask = color == "Red" and "Fire Mask" or "Bubble Mask"
-        local finalMask = color == "Red" and "Demon Mask" or "Diamond Mask"
-        local stages = {
-            {bees = 5, gear = {"Backpack", "Magnet", "Belt Pocket", "Basic Boots"}},
-            {bees = 10, gear = {"Canister", "Vacuum", "Compressor", "Super-Scooper", "Helmet"}},
-            {bees = 15, gear = {"Port-O-Hive", "Electro-Magnet", "Honey Dipper", "Hiking Boots", "Belt Bag", "Basic Sprinkler", "Parachute"}},
-            {bees = 25, gear = {"Beekeeper's Mask", "Beekeeper's Boots", "Mondo Belt Bag", "Silver Soakers", "Glider"}},
-            {bees = 30, gear = {"Porcelain Dipper", "Porcelain Port-O-Hive", "Elite Blue Guard", "Elite Red Guard", mask}},
-            {bees = 35, gear = {"Honeycomb Belt", "Golden Gushers", "Petal Belt"}},
-            {bees = 40, gear = {finalMask, "Diamond Drenchers", "Coconut Canister", "Coconut Clogs"}},
-            {bees = 45, gear = {"The Supreme Saturator", "Gummy Boots", "Coconut Belt"}},
-            {bees = 50, gear = color == "Blue" and {"Tide Popper"} or color == "Red" and {"Dark Scythe"}
-                or color == "White" and {"Gummyballer"} or {}},
-        }
+        local stages
+        if color == "Blue" or color == "Mixed" then
+            stages = {
+                {bees = 0, gear = {"Pouch", "Rake", "Backpack", "Canister", "Helmet"}},
+                {bees = 10, gear = {"Hiking Boots", "Brave Guard", "Bomber Guard", "Port-O-Hive", "Elite Blue Guard", "Elite Red Guard", "PlasticPlanter", "Belt Bag", "Basic Sprinkler", "Bucko Guard", "Riley Guard"}},
+                {bees = 25, gear = {"Beekeeper's Boots", "Beekeeper's Mask", "Porcelain Port-O-Hive", "Porcelain Dipper", "Mondo Belt Bag", "Glider", "Silver Soakers", "CandyPlanter", "Bubble Mask", "Cobalt Guard", "Crimson Guard", "Golden Gushers", "Blue ClayPlanter", "Red ClayPlanter", "TackyPlanter"}},
+                {bees = 35, gear = {"Petal Belt", "Diamond Drenchers", "Diamond Mask", "Coconut Canister", "The Supreme Saturator", "PesticidePlanter", "Gummy Boots", "Tide Popper", "Coconut Belt"}},
+            }
+        else
+            local mask = color == "Red" and "Fire Mask" or "Honey Mask"
+            local finalMask = color == "Red" and "Demon Mask" or "Gummy Mask"
+            stages = {
+                {bees = 0, gear = {"Pouch", "Rake", "Backpack", "Canister", "Helmet"}},
+                {bees = 10, gear = {"Hiking Boots", "Brave Guard", "Bomber Guard", "Port-O-Hive", "Belt Bag", "Basic Sprinkler"}},
+                {bees = 25, gear = {"Beekeeper's Boots", "Beekeeper's Mask", "Porcelain Port-O-Hive", "Porcelain Dipper", "Mondo Belt Bag", "Glider", "Silver Soakers", mask}},
+                {bees = 35, gear = {"Honeycomb Belt", "Golden Gushers", "Petal Belt"}},
+                {bees = 40, gear = {finalMask, "Diamond Drenchers", "Coconut Canister", "Coconut Clogs"}},
+                {bees = 45, gear = {"The Supreme Saturator", "Gummy Boots", "Coconut Belt"}},
+                {bees = 50, gear = color == "Red" and {"Dark Scythe"} or {"Gummyballer"}},
+            }
+        end
         local steps, seen = {}, {}
         for _, stage in ipairs(stages) do
             if stage.bees > bees then table.insert(steps, {Kind = "Bees", Count = stage.bees}) end
-            local candidates = {}
-            for index, item in ipairs(stage.gear) do
+            for _, item in ipairs(stage.gear) do
                 local step = {Kind = "Gear", Item = item, Craft = true, Tickets = false}
                 local package = self:Package(item)
                 if package and not seen[item] and not self:Complete(step, data, bees) then
                     seen[item] = true
-                    local affordable = gameApi:CanBuy(data, nil, package)
-                    table.insert(candidates, {step = step, priority = affordable and 0 or 1, index = index})
+                    table.insert(steps, step)
                 end
             end
-            table.sort(candidates, function(a, b)
-                if a.priority ~= b.priority then return a.priority < b.priority end
-                return a.index < b.index
-            end)
-            for _, candidate in ipairs(candidates) do table.insert(steps, candidate.step) end
         end
         local accepted, message = self:Import({enabled = true, steps = steps})
         if not accepted then return false, message end
         self:Status("Detected " .. color .. " progression · " .. bees .. " bees · " .. #steps .. " remaining steps")
-        return true, "Detected " .. #steps .. " editable steps for your " .. string.lower(color) .. " hive. Tickets are off."
+        return true, "Detected " .. #steps .. " ordered steps for your " .. string.lower(color) .. " hive. Tickets are off."
     end
 
--- [ĐOẠN 404] builder:Route: Xác định hoặc thực hiện tuyến đường.
     function builder:Route(progression)
         local config = self:Config()
         if not config.enabled then
             self.farmField = nil
             if cfg.progression and cfg.progression.autoplaybook and cfg.progression.targetbuild == "Blue" and cfg.progression.pbpurchase then
+                self:Status("Blue Playbook route active (forward order)")
                 return progression.blueRoute
             end
             return cfg.toys.route or progression.default
+        end
+        if #config.steps == 0 and cfg.progression and cfg.progression.autoplaybook and cfg.progression.targetbuild == "Blue" and cfg.progression.pbpurchase then
+            self.farmField = nil
+            self:Status("Route Builder empty; using Blue Playbook route")
+            return progression.blueRoute
         end
         local data = gameApi:Cache()
         local bees = 0
         for _, column in pairs(data.Honeycomb or {}) do for _ in pairs(column) do bees += 1 end end
         self.farmField = nil
+        local redHqShop = workspace:FindFirstChild("Shops") and workspace.Shops:FindFirstChild("RedHQ")
+        local redHqItems = redHqShop and redHqShop:FindFirstChild("Items")
+        local skipRedHq = (not state.redhq) and cfg.progression and cfg.progression.targetbuild == "Blue"
         for index, step in ipairs(config.steps) do
-            if step.Enabled ~= false and not self:Complete(step, data, bees) then
+            local skipStep = skipRedHq and step.Kind == "Gear" and redHqItems and redHqItems:FindFirstChild(step.Item) ~= nil
+            if step.Enabled ~= false and not skipStep and not self:Complete(step, data, bees) then
                 if self.activeStep ~= index then
                     self.activeStep = index
                     if self.Render then task.defer(self.Render) end
@@ -68483,7 +70736,6 @@ do
         return {{Type = "Bees", Data = bees}}
     end
 
--- [ĐOẠN 405] builder:Plan: Lập kế hoạch vật phẩm và nguyên liệu cần có.
     function builder:Plan(item, amount, stock, visiting, depth)
         if depth > 12 or visiting[item] then return {kind = "wait", item = item, count = amount} end
         if item == "RoyalJelly" then return {kind = "buy", item = "RoyalJelly", count = amount} end
@@ -68517,7 +70769,6 @@ do
         return missing[1]
     end
 
--- [ĐOẠN 406] builder:CraftMissing: Tính và chế tạo phần nguyên liệu còn thiếu.
     function builder:CraftMissing(item, amount, tickets, label)
         local data = gameApi:Cache()
         if data.BlenderState then
@@ -68556,11 +70807,12 @@ do
         end
     end
 
--- [ĐOẠN 407] builder:CraftQueue: Xử lý hàng đợi chế tạo.
     function builder:CraftQueue(queue)
         local data = gameApi:Cache()
         local chosen, best = nil, 0
+        local firstItem = queue[1] and queue[1].Item
         for _, target in ipairs(queue) do
+            if firstItem and target.Item ~= firstItem then break end
             local amount = math.max(0, target.Cost.Amount - ((data.Eggs or {})[target.Cost.Type] or 0))
             if amount > 0 then
                 local stock = {}
@@ -68575,7 +70827,6 @@ do
         end
     end
 
--- [ĐOẠN 408] remoteData:Route: Xác định hoặc thực hiện tuyến đường.
     function remoteData:Route()
         return builder:Route(self)
     end
@@ -68586,13 +70837,41 @@ do
     state.amuletProgression = progression
     local tiers = {"Bronze", "Silver", "Gold", "Diamond", "Supreme"}
 
--- [ĐOẠN 409] progression:Status: Cập nhật hoặc trả về trạng thái tiến trình.
     function progression:Status(message)
         self.status = message
         if self.label and self.label.Parent then self.label.Text = ui.Tr(message) end
     end
 
--- [ĐOẠN 410] progression:SetEnabled: Bật/tắt hệ thống tiến trình.
+    function progression:AbortActive()
+        local worker = self.worker
+        self.busy = false
+        self.worker = nil
+        if worker and worker ~= coroutine.running() then
+            local cancelled = false
+            for key, thread in pairs(threads.list) do
+                if thread == worker then
+                    threads:Cancel(key)
+                    cancelled = true
+                    break
+                end
+            end
+            if not cancelled then
+                pcall(function() task.cancel(worker) end)
+            end
+        end
+        if threads:Get("Lawnmower") then threads:Cancel("Lawnmower") end
+        if connections:Get("LawnmowerRemove") then connections:Cancel("LawnmowerRemove") end
+        if stopMovement then pcall(stopMovement) end
+        if not state.stop then
+            if state.hiveProgression and state.hiveProgression.StartProgressionIdle then
+                state.hiveProgression:StartProgressionIdle()
+            end
+            if cfg.autofarm.enabled and autofarmLoop and not threads:Get("Autofarm") then
+                threads:Add("Autofarm", autofarmLoop)
+            end
+        end
+    end
+
     function progression:SetEnabled(enabled)
         cfg.progression.amuletprogression = enabled == true
         self.nextCheck = nil
@@ -68607,11 +70886,11 @@ do
             end
             self:Status(state.stop and "Stopped. Resume the macro to check amulets." or "Checking selected amulets...")
         else
+            self:AbortActive()
             self:Status("Amulet progression is off.")
         end
     end
 
--- [ĐOẠN 411] progression:Ledger: Tạo bảng ghi nhận tài nguyên và giao dịch.
     function progression:Ledger()
         if self.ledger then return self.ledger end
         self.path = "atlas/progression-amulets-" .. tostring(localPlayer.UserId) .. ".json"
@@ -68625,7 +70904,6 @@ do
         return self.ledger
     end
 
--- [ĐOẠN 412] progression:Save: Lưu dữ liệu tiến trình.
     function progression:Save()
         local ledger = self:Ledger()
         local ok = pcall(function() configStore:Write(self.path, ledger) end)
@@ -68633,7 +70911,6 @@ do
         return ok
     end
 
--- [ĐOẠN 413] progression:StarRank: Đánh giá cấp bậc amulet sao.
     function progression:StarRank(amulet)
         local name = type(amulet) == "table" and amulet.Type or ""
         for rank, tier in ipairs(tiers) do
@@ -68642,7 +70919,6 @@ do
         return 0
     end
 
--- [ĐOẠN 414] progression:Sync: Đồng bộ dữ liệu tiến trình với trạng thái trò chơi.
     function progression:Sync(data)
         local ledger = self:Ledger()
         local owned = data.Amulets or {}
@@ -68663,7 +70939,6 @@ do
         return rank
     end
 
--- [ĐOẠN 415] progression:Ready: Kiểm tra điều kiện sẵn sàng thực hiện bước tiếp.
     function progression:Ready(toy, data)
         if not toy or not toy:FindFirstChild("Platform") then return false, "Generator is not available yet." end
         local amount = toy:FindFirstChild("CostAmount")
@@ -68684,7 +70959,6 @@ do
         return true
     end
 
--- [ĐOẠN 416] progression:Next: Xác định bước tiếp theo trong tiến trình.
     function progression:Next(data, bees)
         local config, owned = cfg.progression, data.Amulets or {}
         local toys = workspace:FindFirstChild("Toys")
@@ -68722,7 +70996,6 @@ do
         if config.amuletant == true and bees < 20 and not owned.Ant then self.blocker = self.blocker or "Ant: unlocks at 20 bees." end
     end
 
--- [ĐOẠN 417] progression:TryAccept: Thử nhận nhiệm vụ/tiến trình nếu đủ điều kiện.
     function progression:TryAccept()
         if state.stop or cfg.progression.amuletprogression ~= true then return false end
         local pending = self:Ledger().pending
@@ -68753,7 +71026,6 @@ do
         return true
     end
 
--- [ĐOẠN 418] progression:Step: Thực hiện một chu kỳ cập nhật/điều khiển.
     function progression:Step()
         if cfg.progression.amuletprogression ~= true or self.busy then return false end
         if state.stop then self:Status("Stopped. Resume the macro to check amulets."); return false end
@@ -68846,13 +71118,11 @@ do
   Tabby={total=1,needGifted=true},Festive={total=1,needGifted=true},Vicious={total=1,needGifted=true},Gummy={total=1,needGifted=true},
   Fuzzy={total=1,needGifted=true},
  }
--- [ĐOẠN 419] p:HasDiamondMask: Kiểm tra người chơi có Diamond Mask.
  function p:HasDiamondMask(data)
   local d=data or gameApi:Cache()
   for _,acc in pairs((d and d.Accessories) or {}) do if acc=="Diamond Mask" then return true end end
   return false
  end
--- [ĐOẠN 420] p:HasBlueSSA: Kiểm tra điều kiện Blue Star Amulet.
  function p:HasBlueSSA(data)
   local d=data or gameApi:Cache()
   local star=d and d.Amulets and d.Amulets.Star
@@ -68861,7 +71131,11 @@ do
   if not ok or type(desc)~="string" then return false end
   return string.find(desc,"Passive: Pop Star",1,true)~=nil and string.find(desc,"Blue Pollen",1,true)~=nil and string.find(desc,"Convert Rate",1,true)~=nil
  end
--- [ĐOẠN 421] p:ConfigureBlueSSA: Thiết lập tiêu chí Blue Star Amulet.
+ function p:HasSSA(data)
+  local d=data or gameApi:Cache()
+  local star=d and d.Amulets and d.Amulets.Star
+  return type(star)=="table" and star.Type=="Supreme Star Amulet"
+ end
  function p:ConfigureBlueSSA()
   if not state.amulets then
    pcall(function() state.amulets=HttpService:JSONDecode(game:HttpGet(getUrl("amulets.json"))) end)
@@ -68870,7 +71144,6 @@ do
   local ssaData=state.amulets and state.amulets["Supreme Star Amulet"]
   if type(ssaData)=="table" then
    local star4={}
--- [ĐOẠN 422] suffix: Hàm phụ trợ xử lý logic cho thành phần này.
    local function suffix(statText,op)
     if string.find(statText,"+Passive:") then return "+Passive:" end
     if string.find(statText,"-%d*%%") then return "-%" end
@@ -68905,7 +71178,41 @@ do
   end
   saveConfig()
  end
--- [ĐOẠN 423] p:CountBelowLegGifted: Đếm số ong gifted theo ngưỡng cấp/độ hiếm.
+ function p:ConfigureBlueAntAmulet()
+  if not state.amulets then
+   pcall(function() state.amulets=HttpService:JSONDecode(game:HttpGet(getUrl("amulets.json"))) end)
+  end
+  local antData=state.amulets and state.amulets["Ant Amulet"]
+  if type(antData)~="table" then return end
+  local ant4={}
+  local function suffix(statText,op)
+   if string.find(statText,"-%d*%%") then return "-%" end
+   if string.find(statText,"%%") then return "+%" end
+   return op=="Mul" and "x" or "+"
+  end
+  for i,pool in ipairs(antData) do
+   local pKey="P"..i
+   local entries=pool.Pool or {pool}
+   for _,entry in ipairs(entries) do
+    if type(entry.Desc)=="string" then
+     local tail=string.match(entry.Desc,"%s(.+)")
+     if tail then
+      local k=suffix(entry.Desc,entry.Op).." "..tail
+      if string.find(k,"Blue Pollen",1,true) or string.find(k,"Convert Rate",1,true) then
+       ant4[pKey]=ant4[pKey] or {}
+       ant4[pKey][k]={true,true,(type(entry.Value)=="table" and entry.Value[1]) or 0}
+      end
+     end
+    end
+   end
+  end
+  if next(ant4) then
+   cfg.amulet.ant=true
+   cfg.amulet.ant3="Diamond"
+   cfg.amulet.ant4=ant4
+   saveConfig()
+  end
+ end
  function p:CountBelowLegGifted(cells)
   local gifted,normal=self:Counts(cells)
   local missing28={}
@@ -68917,7 +71224,6 @@ do
   for kind in pairs(self.mythics) do if (gifted[kind] or 0)>=1 then giftedMythics+=1 end end
   return missing28,hasBasic,giftedMythics,gifted,normal
  end
--- [ĐOẠN 424] p:ApplySelectedCounts: Áp dụng số lượng mục đã chọn.
  function p:ApplySelectedCounts(key,selection,value)
   local count=0
   for kind,selected in pairs(selection or {}) do
@@ -68928,17 +71234,14 @@ do
   end
   return count
  end
--- [ĐOẠN 425] p:ViciousLevelAllowed: Kiểm tra cấp Vicious Bee có đạt yêu cầu.
  function p:ViciousLevelAllowed(level)
   local c=(cfg.combat and cfg.combat.killvicious) and cfg.combat or (cfg.progression.vicious and cfg.progression or cfg.combat)
   local low,high=tonumber(c.viciousmin) or 1,tonumber(c.viciousmax) or 12
   return type(level)=="number" and level>=math.min(low,high) and level<=math.max(low,high)
  end
--- [ĐOẠN 426] p:Gifted: Kiểm tra ong có phải Gifted.
  function p:Gifted(bee)
   return bee and type(bee.Traits)=="table" and table.find(bee.Traits,"Gifted")~=nil
  end
--- [ĐOẠN 427] p:Cells: Lấy danh sách ô ong trong tổ.
  function p:Cells(honeycomb)
   local result={}
   for x=1,5 do for y=1,10 do
@@ -68947,13 +71250,11 @@ do
   end end
   return result
  end
--- [ĐOẠN 428] p:Counts: Đếm số lượng ong theo loại/độ hiếm.
  function p:Counts(cells)
   local gifted,normal={},{}
   for _,cell in ipairs(cells) do local counts=self:Gifted(cell.bee) and gifted or normal;counts[cell.bee.Type]=(counts[cell.bee.Type] or 0)+1 end
   return gifted,normal
  end
--- [ĐOẠN 429] p:Quota: Tính số lượng mục tiêu cần đạt.
  function p:Quota(kind,gifted)
   local c=cfg.progression
   local configured=(gifted and c.giftedcounts or c.ungiftedcounts)[kind]
@@ -68963,18 +71264,15 @@ do
   if c.prefercolor and (self.colors[kind] or "White")==c.color then return 1 end
   return 0
  end
--- [ĐOẠN 430] p:Protected: Kiểm tra ong có nằm trong danh sách bảo vệ.
  function p:Protected(bee)
   return self.mythics[bee.Type] or self.events[bee.Type] or self:Gifted(bee)
  end
--- [ĐOẠN 431] p:Replacement: Chọn ong có thể thay thế.
  function p:Replacement(cells)
   local _,normal=self:Counts(cells)
   for _,cell in ipairs(cells) do
    if not self:Protected(cell.bee) and (normal[cell.bee.Type] or 0)>self:Quota(cell.bee.Type,false) then return cell end
   end
  end
--- [ĐOẠN 432] p:NeedsColor: Kiểm tra tổ ong có cần bổ sung màu ong nào.
  function p:NeedsColor(cells)
   local gifted,normal=self:Counts(cells)
   for _,kind in ipairs(self.types) do
@@ -68984,7 +71282,6 @@ do
   end
   return false
  end
--- [ĐOẠN 433] p:LevelTarget: Xác định cấp mục tiêu của ong.
  function p:LevelTarget(cell,cells)
   local c=cfg.progression
   local target=c.autolevel and c.level or 1
@@ -68994,7 +71291,6 @@ do
   if c.autolevel then target=math.max(target,tonumber(c.prioritylevels[cell.bee.Type]) or 1,tonumber(c.celllevels[cell.id]) or 1) end
   return math.clamp(target,1,25)
  end
--- [ĐOẠN 434] p:FeedCandidate: Chọn ong phù hợp để cho ăn.
  function p:FeedCandidate(cells)
   local best,score
   for _,cell in ipairs(cells) do
@@ -69006,7 +71302,6 @@ do
   end
   return best
  end
--- [ĐOẠN 435] p:TreatsNeeded: Tính số treats cần để tăng cấp ong.
  function p:TreatsNeeded(cells,bondTable)
   local needed=0
   for _,cell in ipairs(cells) do
@@ -69019,18 +71314,17 @@ do
   end
   return math.min(needed,math.max(0,cfg.progression.treatbudget-self.spentTreats))
  end
--- [ĐOẠN 436] p:BondForLevel: Tính bond cần thiết để đạt cấp ong.
  function p:BondForLevel(level,bondTable)
   local total=0
   for i=1,level-1 do if not bondTable[i] then return nil end;total+=bondTable[i] end
   return total
  end
--- [ĐOẠN 437] p:AffordableAmount: Tính số lượng có thể mua theo ngân sách.
  function p:AffordableAmount(limit,quote,honey)
   -- Query the game's full bulk price; do not assume a fixed per-item price.
   local low,high=0,1
   limit=math.clamp(math.floor(limit),0,9007199254740991)
   while high<=limit do
+   if state.stop or cfg.rbc.enabled then return 0 end
    local cost=quote(high)
    if not cost or cost>honey then break end
    low=high
@@ -69039,6 +71333,7 @@ do
   end
   high=math.min(limit,high-1)
   while low<high do
+   if state.stop or cfg.rbc.enabled then return low end
    local mid=low+math.ceil((high-low)/2)
    local cost=quote(mid)
    if cost and cost<=honey then low=mid else high=mid-1 end
@@ -69050,13 +71345,63 @@ end
 -- Progression runtime shares the normal farming scheduler, never a competing movement loop.
 do
  local p=state.hiveProgression
--- [ĐOẠN 438] p:Status: Cập nhật hoặc trả về trạng thái tiến trình.
+ function p:SetRollSettings(legendary,mythic,mutation,gifted)
+  self._rollSettingsDirty=(legendary or mythic or mutation or gifted) and true or nil
+  gameApi:Event("PlayerSettingsEvent","RollToLegendary",legendary==true)
+  gameApi:Event("PlayerSettingsEvent","RollToMythic",mythic==true)
+  gameApi:Event("PlayerSettingsEvent","RollToMutation",mutation==true)
+  gameApi:Event("PlayerSettingsEvent","RollToGifted",gifted==true)
+ end
+ function p:ResetRollSettings()
+  if not self._rollSettingsDirty then return end
+  self._rollSettingsDirty=nil
+  pcall(function()
+   for _,setting in ipairs({"RollToLegendary","RollToMythic","RollToMutation","RollToGifted"}) do
+    gameApi:Event("PlayerSettingsEvent",setting,false)
+   end
+  end)
+ end
+ function p:AbortActive(reason)
+  threads:Cancel("Playbook RunNow")
+  threads:Cancel("Playbook Eval")
+  threads:Cancel("Hidden Item Route")
+  local worker=self.worker
+  self.busy=false
+  self.worker=nil
+  self.hiveWork=false
+  self.treasureQueued=false
+  self.cancelTreasures=true
+  if worker and worker~=coroutine.running() then
+   local cancelled=false
+   for key,thread in pairs(threads.list) do
+    if thread==worker then
+     threads:Cancel(key)
+     cancelled=true
+     break
+    end
+   end
+   if not cancelled then
+    pcall(function() task.cancel(worker) end)
+   end
+  end
+  if self.treasureActive then self:FinishTreasureRoute() end
+  if self.tween then pcall(function() self.tween:Cancel() end);self.tween=nil end
+  state.fasttween=nil
+  self:ResetRollSettings()
+  if stopMovement then pcall(stopMovement) end
+  if reason then self:Status(reason) end
+  if not state.stop then
+   if self.StartProgressionIdle then self:StartProgressionIdle() end
+   if cfg.autofarm.enabled and autofarmLoop and not threads:Get("Autofarm") then
+    threads:Add("Autofarm",autofarmLoop)
+   end
+  end
+ end
  function p:Status(message)
   if state.dev then state.dev:Record("Progression",message) end
   self.message=message
   if self.statusLabel then self.statusLabel.Text=ui.Tr(message) end
  end
--- [ĐOẠN 439] p:Observe: Ghi nhận trạng thái hiện tại để thống kê.
  function p:Observe()
   local cells=self:Cells(gameApi:Cache("Honeycomb"))
   cache.progressionAccounts=cache.progressionAccounts or {}
@@ -69085,14 +71430,12 @@ do
   end
   return cells
  end
--- [ĐOẠN 440] p:AtHive: Kiểm tra nhân vật đang ở khu vực tổ ong.
  function p:AtHive()
   if not state.hive then self:Status("Claim a hive first");return false end
   local pos=localPlayer.SpawnPos.Value.Position
   if distanceTo(pos,true)>9 then goTo(pos,"Progression: Hive") end
   return not state.stop and distanceTo(pos,true)<=9
  end
--- [ĐOẠN 441] p:CellAction: Thực hiện thao tác với một ô ong.
  function p:CellAction(cell,item,amount,opts)
   opts=opts or {}
   local data=gameApi:Cache() or {}
@@ -69101,7 +71444,7 @@ do
   if item=="DiamondEgg" and not self:HasDiamondMask(data) and (stock[item] or 0)-amount<5 then self:Status("Protecting 5 Diamond Eggs");return false end
   if item=="StarEgg" and not opts.allowStarEgg then self:Status("Star Egg protected");return false end
   if item=="RoyalJelly" and not opts.bypassBudget and (self.spentJelly>=cfg.progression.jellybudget or stock[item]<=cfg.progression.jellyreserve) then self:Status("Royal Jelly limit reached");return false end
-  if item=="Treat" and (amount>cfg.progression.treatbudget-self.spentTreats or amount>stock[item]-cfg.progression.treatreserve) then self:Status("Treat limit reached");return false end
+  if item=="Treat" and not opts.bypassTreatBudget and (amount>cfg.progression.treatbudget-self.spentTreats or amount>stock[item]-cfg.progression.treatreserve) then self:Status("Treat limit reached");return false end
   if not self:AtHive() then return false end
   local live=gameApi:Cache("Honeycomb")
   local bee=live and live["x"..cell.x] and live["x"..cell.x]["y"..cell.y]
@@ -69116,17 +71459,23 @@ do
   end
   local eggs=gameApi:Cache("Eggs") or {}
   if (eggs[item] or 0)<amount then self:Status("Not enough "..item);return false end
-  if item=="Treat" and (amount>cfg.progression.treatbudget-self.spentTreats or amount>eggs[item]-cfg.progression.treatreserve) then return false end
+  if item=="Treat" and not opts.bypassTreatBudget and (amount>cfg.progression.treatbudget-self.spentTreats or amount>eggs[item]-cfg.progression.treatreserve) then return false end
+  local beforeRJ=(eggs and eggs.RoyalJelly) or 0
   if item=="RoyalJelly" then
    if not opts.bypassBudget and (self.spentJelly>=cfg.progression.jellybudget or eggs[item]<=cfg.progression.jellyreserve) then self:Status("Royal Jelly limit reached");return false end
    if not opts.skipSettingsReset then
     for _,setting in ipairs({"RollToLegendary","RollToMythic","RollToMutation","RollToGifted"}) do gameApi:Event("PlayerSettingsEvent",setting,false) end
+    self._rollSettingsDirty=nil
    end
-   self.spentJelly+=amount
   elseif item=="Treat" then self.spentTreats+=amount end
   local beforeBond=bee and bee.Bond
   local remaining,ok,honeycomb,discovered,eggUses=gameApi:Event("ConstructHiveCellFromEgg",cell.x,cell.y,item,amount,false)
   if not ok then self:Status("Game rejected "..item.."; retry delayed");self.nextAction=os.clock()+5;return false end
+  if item=="RoyalJelly" then
+   local actualSpent=(type(remaining)=="number" and beforeRJ>remaining) and (beforeRJ-remaining) or amount
+   self.spentJelly+=actualSpent
+   self.lastActionSpent=actualSpent
+  end
   if item=="Treat" and type(beforeBond)=="number" then
    local after=honeycomb and honeycomb["x"..cell.x] and honeycomb["x"..cell.x]["y"..cell.y]
    local rate=after and type(after.Bond)=="number" and (after.Bond-beforeBond)/amount
@@ -69140,19 +71489,16 @@ do
   self:Observe()
   return true
  end
--- [ĐOẠN 442] p:Feed: Cho ong ăn để tăng bond/cấp.
  function p:Feed(cell,cells)
   local c=cfg.progression
   local eggs=gameApi:Cache("Eggs") or {}
   local remaining=math.min(c.treatbudget-self.spentTreats,(eggs.Treat or 0)-c.treatreserve)
-  local required=self:BondForLevel((cell.bee.Lvl or 1)+1,questData.bond)
+  local required=self:BondForLevel(self:LevelTarget(cell,cells),questData.bond)
   if not required or remaining<1 then self:Status("Treat limit reached");return false end
-  -- Tinh du so Treat can cho cap tiep theo, chi gioi han boi Treat Budget va Treat Reserve.
   local amount=math.min(remaining,math.max(1,math.ceil((required-(cell.bee.Bond or 0))/(self.treatBond or 10))))
   if c.buytreats and not self.treatBond and not self.treatProbed then amount=1;self.treatProbed=true end
   return self:CellAction(cell,"Treat",math.floor(amount))
  end
--- [ĐOẠN 443] p:PurchasePending: Kiểm tra giao dịch mua đang chờ xử lý.
  function p:PurchasePending()
   local pending=self.pendingPurchase
   if not pending then return false end
@@ -69175,11 +71521,9 @@ do
   self:Status("Waiting for "..pending.item.." purchase confirmation; no repeat purchase")
   return true
  end
--- [ĐOẠN 444] p:BuyItem: Mua vật phẩm theo giới hạn và điều kiện.
  function p:BuyItem(item,limit,requireFull)
   if self.pendingPurchase or state.stop or cfg.rbc.enabled or limit<1 or os.clock()<(self.nextPurchase or 0) then return false end
   local data=gameApi:Cache()
--- [ĐOẠN 445] quote: Hàm phụ trợ xử lý logic cho thành phần này.
   local function quote(amount)
    local ok,costs=pcall(secureCall,gameApi.ItemPackages.GetCost,{Category="Eggs",Type=item,Amount=amount},data)
    if not ok or type(costs)~="table" then return nil end
@@ -69206,7 +71550,6 @@ do
   self:PurchasePending()
   return true
  end
--- [ĐOẠN 446] p:BuyTreats: Mua treats phục vụ nâng cấp ong.
  function p:BuyTreats(cells)
   if not cfg.progression.buytreats then return false end
   local needed=self:TreatsNeeded(cells,questData.bond)
@@ -69218,11 +71561,12 @@ do
   if deficit>0 then return self:BuyItem("Treat",deficit) end
   return false
  end
--- [ĐOẠN 447] p:LevelSession: Chạy phiên nâng cấp cấp độ ong.
  function p:LevelSession()
-  if os.clock()<(self.levelRetryAt or 0) then return false end
+  if not cfg.progression.autolevel or os.clock()<(self.levelRetryAt or 0) then return false end
   local didWork=false
-  while not state.stop and not cfg.rbc.enabled and getHumanoid().Health>0 do
+  local sessionStart=os.clock()
+  while cfg.progression.autolevel and not state.stop and not cfg.rbc.enabled and getHumanoid().Health>0 do
+   if cfg.autofarm.enabled and didWork and os.clock()-sessionStart>=8 then return didWork end
    local cells=self:Observe()
    local cell=self:FeedCandidate(cells)
    for _,candidate in ipairs(cells) do
@@ -69230,22 +71574,22 @@ do
    end
    if not cell then return didWork end
    self.levelCell=cell.id
-   local required=self:BondForLevel((cell.bee.Lvl or 1)+1,questData.bond)
+   local required=self:BondForLevel(self:LevelTarget(cell,cells),questData.bond)
    if not required then return didWork end
    local needed=math.max(1,math.ceil((required-(cell.bee.Bond or 0))/(self.treatBond or 10)))
-   if cfg.progression.treatbudget-self.spentTreats<needed then self:Status("Treat budget cannot cover the next full level");self.levelRetryAt=os.clock()+30;return didWork end
+   if cfg.progression.treatbudget-self.spentTreats<needed then if needed<=cfg.progression.treatbudget then self.spentTreats=0 else self:Status("Treat budget cannot cover the next full level");self.levelRetryAt=os.clock()+30;return didWork end end
    local available=math.max(0,((gameApi:Cache("Eggs") or {}).Treat or 0)-cfg.progression.treatreserve)
    if available<needed then
     local deficit=needed-available
     -- Include any missing reserve so the feed routine can actually use the purchased treats.
     deficit=needed+cfg.progression.treatreserve-((gameApi:Cache("Eggs") or {}).Treat or 0)
-    while cfg.progression.buytreats and os.clock()<(self.nextPurchase or 0) and not state.stop and not cfg.rbc.enabled do task.wait(0.1) end
-    if state.stop or cfg.rbc.enabled then return didWork end
+    while cfg.progression.autolevel and cfg.progression.buytreats and os.clock()<(self.nextPurchase or 0) and not state.stop and not cfg.rbc.enabled do task.wait(0.1) end
+    if not cfg.progression.autolevel or state.stop or cfg.rbc.enabled then return didWork end
     if not cfg.progression.buytreats or not self:BuyItem("Treat",deficit,true) or self.pendingPurchase then
      self.levelRetryAt=os.clock()+30;return didWork
     end
    end
-   if not self:AtHive() then return didWork end
+   if not cfg.progression.autolevel or state.stop or not self:AtHive() then return didWork end
    self:Status("Leveling "..cell.bee.Type.." at "..cell.id)
    local oldBond=cell.bee.Bond or 0
    if not self:Feed(cell,cells) then self.levelRetryAt=os.clock()+10;return didWork end
@@ -69257,7 +71601,6 @@ do
   end
   return didWork
  end
--- [ĐOẠN 448] p:BuyJelly: Mua Royal Jelly.
  function p:BuyJelly()
   if not cfg.progression.buyjelly and not self.jellyPurchaseQueued then return false end
   local stock=(gameApi:Cache("Eggs") or {}).RoyalJelly or 0
@@ -69266,7 +71609,6 @@ do
   if self:BuyItem("RoyalJelly",limit) then self.jellyPurchaseQueued=false;return true end
   return false
  end
--- [ĐOẠN 449] p:Vicious: Xử lý mục tiêu Vicious Bee.
  function p:Vicious(cells)
   if not cfg.progression.vicious then return false end
   for _,cell in ipairs(cells) do if cell.bee.Type=="Vicious" then self:Status("Vicious Bee is hatched");return false end end
@@ -69304,7 +71646,6 @@ do
   end
   return false
  end
--- [ĐOẠN 450] p:WantsVicious: Kiểm tra có cần săn Vicious Bee hay không.
  function p:WantsVicious()
   if not cfg.progression.vicious then return false end
   local eggs=gameApi:Cache("Eggs") or {}
@@ -69313,13 +71654,11 @@ do
   if owned then return not cfg.progression.stopviciousafterbuy end
   return (eggs.Stinger or 0)<250
  end
--- [ĐOẠN 451] p:ShouldHuntVicious: Quyết định có nên bắt đầu săn Vicious Bee.
  function p:ShouldHuntVicious()
   if cfg.combat and cfg.combat.killvicious then return true end
   if cfg.progression.vicious then return self:WantsVicious() end
   return false
  end
--- [ĐOẠN 452] p:SSAReady: Kiểm tra đã sẵn sàng lấy SSA chưa.
  function p:SSAReady()
   local toys=workspace:FindFirstChild("Toys")
   local toy=toys and toys:FindFirstChild("Supreme Star Amulet Generator")
@@ -69327,7 +71666,6 @@ do
   local ok,text,status=pcall(secureCall,gameApi.ToysText,localPlayer,toy)
   return ok and text~=nil and status~=nil and status~="Red"
  end
--- [ĐOẠN 453] p:Materials: Kiểm tra nguyên liệu đang có.
  function p:Materials()
   if state.stop or state.fasttween or self.busy or os.clock()<(self.nextMaterialCheck or 0) then return end
   self.nextMaterialCheck=os.clock()+2
@@ -69349,14 +71687,12 @@ do
    end
   end
  end
--- [ĐOẠN 454] p:TreasureCharacter: Tìm nhân vật/đối tượng liên quan tuyến Treasure.
  function p:TreasureCharacter()
   local character=localPlayer.Character
   if not character then return nil,nil,nil end
   return character:FindFirstChild("HumanoidRootPart"),character:FindFirstChildOfClass("Humanoid"),character
  end
 
--- [ĐOẠN 455] p:FinishTreasureRoute: Kết thúc tuyến thu thập Treasure.
  function p:FinishTreasureRoute()
   if self.tween then pcall(function() self.tween:Cancel() end);self.tween=nil end
   if self.hiddenNoclip then pcall(function() self.hiddenNoclip:Disconnect() end);self.hiddenNoclip=nil end
@@ -69386,7 +71722,6 @@ do
   state.fasttween=nil
  end
 
--- [ĐOẠN 456] p:QueueTreasures: Đưa các mục tiêu Treasure vào hàng đợi.
  function p:QueueTreasures()
   if self.treasureActive then self:Status("Hidden item route is already running");return end
   self.cancelTreasures=false
@@ -69395,7 +71730,6 @@ do
   self:Status(state.stop and "Hidden items queued. Resume the macro to start." or "Hidden item route queued at tween speed 40")
  end
 
--- [ĐOẠN 457] p:StartProgressionIdle: Khởi chạy tác vụ tiến trình nền khi rảnh.
  function p:StartProgressionIdle()
   if threads:Get("Progression Idle") then return end
   threads:Add("Progression Idle",function()
@@ -69403,6 +71737,7 @@ do
     if not state or not cfg then break end
     if configStore.ready and not threads:Get("Autofarm") and not state.stop then
      if state.bluePlaybook then pcall(function() state.bluePlaybook:Evaluate(false) end) end
+if cfg.autofarm.autodig and controls["Auto Dig"] and not threads:Get("autodig") then logger.log("Auto Dig thread restarted") controls["Auto Dig"].Set(true) end
      if self.treasureQueued then self:Step()
      elseif not state.amuletProgression:Step() and not state.amuletProgression.busy then self:Step();self:Materials() end
     end
@@ -69410,7 +71745,6 @@ do
   end)
  end
 
--- [ĐOẠN 458] p:StartTreasures: Bắt đầu tự động thu thập Treasure.
  function p:StartTreasures()
   if self.hiddenRouteStarting or self.treasureActive then self:Status("Item route is already running");return end
   local wasStopped=state.stop==true
@@ -69493,7 +71827,6 @@ do
   self.worker=threads:Get("Hidden Item Route")
  end
 
--- [ĐOẠN 459] p:CancelTreasureRoute: Hủy tuyến đường Treasure hiện tại.
  function p:CancelTreasureRoute()
   self.cancelTreasures=true
   self.treasureQueued=false
@@ -69501,23 +71834,19 @@ do
   self:Status("Hidden item route cancelled")
  end
 
--- [ĐOẠN 460] p:CollectTreasures: Thu thập các Treasure đã tìm thấy.
  function p:CollectTreasures()
   self.treasureQueued=false
   local folders={}
   local root,humanoid,character=self:TreasureCharacter()
   if not root or not humanoid or humanoid.Health<=0 or not character then return end
   local tokens,queued,attempts={},{},{}
--- [ĐOẠN 461] available: Hàm phụ trợ xử lý logic cho thành phần này.
   local function available(token)
    if not token.Parent or not token:IsA("BasePart") or token.Transparency>=0.99 then return false end
    for _,folder in ipairs(folders) do if token:IsDescendantOf(folder) then return true end end
    return false
   end
--- [ĐOẠN 462] scan: Hàm phụ trợ xử lý logic cho thành phần này.
   local function scan()
    folders={}
--- [ĐOẠN 463] add: Thêm mục hoặc đăng ký thành phần vào danh sách quản lý.
    local function add(folder) if folder then table.insert(folders,folder) end end
    add(workspace:FindFirstChild("TreasureCollectibles"))
    add(workspace:FindFirstChild("Collectibles"))
@@ -69541,7 +71870,6 @@ do
   state.fasttween=true
   humanoid.AutoRotate=false
   humanoid:ChangeState(Enum.HumanoidStateType.Physics)
--- [ĐOẠN 464] noclip: Hàm phụ trợ xử lý logic cho thành phần này.
   local function noclip()
    for _,part in ipairs(character:GetDescendants()) do
     if part:IsA("BasePart") then
@@ -69624,7 +71952,6 @@ do
    self:Status("Hidden item route complete: "..reached.." reached, "..collected.." collected")
   end
  end
--- [ĐOẠN 465] p:WaitBuyRJ: Thực hiện hoặc kiểm tra thao tác mua vật phẩm.
  function p:WaitBuyRJ(amount)
   if not self:BuyItem("RoyalJelly",amount,false) then return false end
   local deadline=os.clock()+4
@@ -69635,7 +71962,20 @@ do
   end
   return not self.pendingPurchase
  end
--- [ĐOẠN 466] p:BlueStarTreatStep: Hàm phụ trợ xử lý logic cho thành phần này.
+ function p:BulkJellyForRoll(requiredHoney)
+  requiredHoney=requiredHoney or 10e9
+  local stock=(gameApi:Cache("Eggs") or {}).RoyalJelly or 0
+  if stock>=1000 then return true end
+  local honey=localPlayer.CoreStats.Honey.Value
+  if honey<requiredHoney then
+   self:Status("Need "..formatNumber(requiredHoney).." Honey to roll ("..formatNumber(honey).."/"..formatNumber(requiredHoney).."); farming first")
+   return false
+  end
+  self:Status("Converting "..formatNumber(honey).." Honey to Royal Jelly")
+  if not self:WaitBuyRJ(9007199254740991) then return false end
+  gameApi:CacheUpdate()
+  return ((gameApi:Cache("Eggs") or {}).RoyalJelly or 0)>=1
+ end
  function p:BlueStarTreatStep(cells,eggs)
   if (eggs.StarTreat or 0)<1 then return false end
   for _,kind in ipairs(self.starTreatOrder) do
@@ -69645,7 +71985,7 @@ do
     end
    end
   end
-  if self:HasBlueSSA(gameApi:Cache()) then
+  if self:HasSSA(gameApi:Cache()) then
    for _,cell in ipairs(cells) do
     if cell.bee.Type=="Fuzzy" and not self:Gifted(cell.bee) then
      return self:CellAction(cell,"StarTreat",1)
@@ -69654,7 +71994,6 @@ do
   end
   return false
  end
--- [ĐOẠN 467] p:Pick45RollingCell: Chọn mục tiêu/phương án phù hợp.
  function p:Pick45RollingCell(cells,gifted,allowMythicFallback)
   for _,cell in ipairs(cells) do
    local t=cell.bee.Type
@@ -69672,7 +72011,6 @@ do
   end
   return nil
  end
--- [ĐOẠN 468] p:PickStarEggCell: Chọn mục tiêu/phương án phù hợp.
  function p:PickStarEggCell(cells,gifted,honeycomb)
   if state.hive and state.hive:FindFirstChild("Cells") then
    for y=1,10 do for x=1,5 do
@@ -69692,12 +72030,10 @@ do
   end
   return nil
  end
--- [ĐOẠN 469] p:PickBluePivotCell: Chọn mục tiêu/phương án phù hợp.
  function p:PickBluePivotCell(cells,gifted,normal)
   local total={}
   for k,v in pairs(gifted) do total[k]=(total[k] or 0)+v end
   for k,v in pairs(normal) do total[k]=(total[k] or 0)+v end
--- [ĐOẠN 470] isTarget: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
   local function isTarget(t) return self.blueFinalTargets[t]~=nil end
   -- 1. Ungifted non-target, non-event bees (non-mythic first, then off-color mythic)
   for _,cell in ipairs(cells) do
@@ -69746,7 +72082,6 @@ do
   end
   return nil
  end
--- [ĐOẠN 471] p:BluePivotNeeds: Tính số ong/điều kiện cần cho Blue Hive Pivot.
  function p:BluePivotNeeds(cells)
   local gifted,normal=self:Counts(cells)
   local needNonMythic,needMythic,needGiftedBasic={},{},false
@@ -69764,29 +72099,55 @@ do
   end
   return needNonMythic,needMythic,needGiftedBasic,gifted,normal
  end
--- [ĐOẠN 472] p:FastRollBatch: Thực hiện nhiều lượt roll liên tiếp.
- function p:FastRollBatch(cell,wantStopFn,buyChunk,maxRolls)
+ function p:FastRollBatch(cell,wantStopFn,buyChunk,maxRolls,rollOpts)
+  rollOpts=rollOpts or {}
   if not self:AtHive() then return false end
-  for _,setting in ipairs({"RollToLegendary","RollToMythic","RollToMutation","RollToGifted"}) do gameApi:Event("PlayerSettingsEvent",setting,false) end
-  local rolled=0
-  while rolled<(maxRolls or 120) and not state.stop and not cfg.rbc.enabled and getHumanoid().Health>0 do
-   local data=gameApi:Cache()
-   local eggs=data and data.Eggs or {}
-   if (eggs.RoyalJelly or 0)<1 then
-    if localPlayer.CoreStats.Honey.Value<1e6 then break end
-    if not self:WaitBuyRJ(buyChunk or 2000) then break end
-    if not self:AtHive() then break end
+  if (rollOpts.rollToGifted or rollOpts.rollToMythic or rollOpts.rollToLegendary or rollOpts.rollToMutation) and not self:BulkJellyForRoll(rollOpts.honeyGate or (rollOpts.rollToMythic and 100e9 or 10e9)) then return false end
+  local bypassBudget=rollOpts.bypassBudget~=false
+  local continueFn=rollOpts.continueFn
+  local serverAuto=rollOpts.rollToGifted or rollOpts.rollToMythic or rollOpts.rollToLegendary or rollOpts.rollToMutation
+  local maxBatches=rollOpts.maxBatches or (serverAuto and 15 or (maxRolls or 120))
+  local maxRJs=rollOpts.maxRJs or (serverAuto and 15000 or (maxRolls or 120))
+  local maxSingles=maxRolls or 120
+  local batches,singles,totalSpent=0,0,0
+  local ok,err=pcall(function()
+   self:SetRollSettings(rollOpts.rollToLegendary,rollOpts.rollToMythic,rollOpts.rollToMutation,rollOpts.rollToGifted)
+   while not state.stop and not cfg.rbc.enabled and getHumanoid().Health>0 do
+    if continueFn and not continueFn() then break end
+    if serverAuto then
+     if batches>=maxBatches or totalSpent>=maxRJs or singles>=maxSingles then break end
+    else
+     if batches>=maxSingles then break end
+    end
+    local data=gameApi:Cache()
+    local eggs=data and data.Eggs or {}
+    local rjStock=eggs.RoyalJelly or 0
+    if not bypassBudget and (self.spentJelly>=cfg.progression.jellybudget or rjStock<=cfg.progression.jellyreserve) then
+     self:Status("Royal Jelly limit reached")
+     break
+    end
+    if rjStock<1 then
+     -- Royal Jelly was bulk-bought before the batch. Running out
+     -- ends the batch so the next Step re-checks the honey gate
+     -- instead of buying jelly piecemeal mid-roll.
+     break
+    end
+    self.lastActionSpent=0
+    if not self:CellAction(cell,"RoyalJelly",1,{bypassBudget=bypassBudget,allowOccupied=true,allowProtected=rollOpts.allowProtected~=false,skipSettingsReset=true}) then break end
+    local spent=math.max(1,self.lastActionSpent or 1)
+    batches+=1
+    totalSpent+=spent
+    if spent<=1 then singles+=1 end
+    local live=gameApi:Cache("Honeycomb")
+    local newBee=live and live["x"..cell.x] and live["x"..cell.x]["y"..cell.y]
+    if newBee and wantStopFn(newBee) then break end
+    task.wait(0.08)
    end
-   if not self:CellAction(cell,"RoyalJelly",1,{bypassBudget=true,allowOccupied=true,allowProtected=true,skipSettingsReset=true}) then break end
-   rolled+=1
-   local live=gameApi:Cache("Honeycomb")
-   local newBee=live and live["x"..cell.x] and live["x"..cell.x]["y"..cell.y]
-   if newBee and wantStopFn(newBee) then break end
-   task.wait(0.08)
-  end
-  return rolled>0
+  end)
+  self:ResetRollSettings()
+  if not ok and err~="return" then error(err) end
+  return batches>0
  end
--- [ĐOẠN 473] p:RunGiftedBasicStep: Thực hiện bước nâng cấp Gifted Basic Bee.
  function p:RunGiftedBasicStep(cells,data)
   local _,hasBasic,_,gifted=self:CountBelowLegGifted(cells)
   if hasBasic then self.giftedBasicAttempts=0;return false end
@@ -69802,42 +72163,55 @@ do
   for _,c in ipairs(cells) do if c.bee.Type=="Basic" and not self:Gifted(c.bee) then cell=c;break end end
   if not cell then cell=self:Pick45RollingCell(cells,gifted,true) end
   if not cell then self:Status("No safe rolling slot for Gifted Basic");return false end
-  for _,setting in ipairs({"RollToLegendary","RollToMythic","RollToMutation","RollToGifted"}) do gameApi:Event("PlayerSettingsEvent",setting,false) end
   local steps=0
-  while steps<60 and attempts<300 and not state.stop and not cfg.rbc.enabled and getHumanoid().Health>0 do
-   data=gameApi:Cache() or {}
-   eggs=data.Eggs or {}
-   local live=data.Honeycomb
-   local bee=live and live["x"..cell.x] and live["x"..cell.x]["y"..cell.y]
-   if bee and bee.Type=="Basic" and self:Gifted(bee) then
-    self.giftedBasicAttempts=0
-    self:Status("Hatched Gifted Basic Bee!")
-    return true
-   end
-   if bee and bee.Type=="Basic" then
-    if (eggs.RoyalJelly or 0)<1 then
-     if not self:WaitBuyRJ(30) then break end
-    end
-    if not self:CellAction(cell,"RoyalJelly",1,{bypassBudget=true,allowOccupied=true,allowProtected=true,skipSettingsReset=true}) then break end
-   else
-    if (eggs.Basic or 0)<1 then
-     if localPlayer.CoreStats.Honey.Value<10e6 then break end
-     goTo(locations.BasicEggShop,"Basic Egg Shop")
-     for _=1,10 do
-      if state.stop or localPlayer.CoreStats.Honey.Value<10e6 then break end
-      task.wait(0.2)
-      gameApi:Event("ItemPackageEvent","Purchase",{Type="Basic",Category="Eggs",Amount=1})
-      gameApi:CacheUpdate()
-     end
-    end
-    if not self:AtHive() then break end
-    if not self:CellAction(cell,"Basic",1,{bypassBudget=true,allowOccupied=true,allowProtected=true,skipSettingsReset=true}) then break end
-    attempts+=1
-    self.giftedBasicAttempts=attempts
-   end
-   steps+=1
-   task.wait(0.12)
+  local completedBasic=false
+  local function continueBlue()
+   return cfg.progression.autoplaybook and cfg.progression.targetbuild=="Blue" and cfg.progression.pbhive
   end
+  local ok,err=pcall(function()
+   self:SetRollSettings(false,false,false,false)
+   while steps<60 and attempts<300 and not state.stop and not cfg.rbc.enabled and getHumanoid().Health>0 and continueBlue() do
+    data=gameApi:Cache() or {}
+    eggs=data.Eggs or {}
+    local live=data.Honeycomb
+    local bee=live and live["x"..cell.x] and live["x"..cell.x]["y"..cell.y]
+    if bee and bee.Type=="Basic" and self:Gifted(bee) then
+     self.giftedBasicAttempts=0
+     self:Status("Hatched Gifted Basic Bee!")
+     completedBasic=true
+     return
+    end
+    if bee and bee.Type=="Basic" then
+     if (eggs.RoyalJelly or 0)<300 then
+      if not self:BulkJellyForRoll() then break end
+     end
+     if state.stop or not continueBlue() then break end
+     if not self:CellAction(cell,"RoyalJelly",1,{bypassBudget=true,allowOccupied=true,allowProtected=true,skipSettingsReset=true}) then break end
+    else
+     if (eggs.Basic or 0)<1 then
+      if localPlayer.CoreStats.Honey.Value<10e6 then break end
+      goTo(locations.BasicEggShop,"Basic Egg Shop")
+      if self:BuyItem("Basic",300) then
+       local deadline=os.clock()+4
+       while self.pendingPurchase and os.clock()<deadline and not state.stop and not cfg.rbc.enabled and continueBlue() do
+        self:PurchasePending()
+        if not self.pendingPurchase then break end
+        task.wait(0.2)
+       end
+      end
+     end
+     if state.stop or cfg.rbc.enabled or not continueBlue() or not self:AtHive() then break end
+     if not self:CellAction(cell,"Basic",1,{bypassBudget=true,allowOccupied=true,allowProtected=true,skipSettingsReset=true}) then break end
+     attempts+=1
+     self.giftedBasicAttempts=attempts
+    end
+    steps+=1
+    task.wait(0.12)
+   end
+  end)
+  self:ResetRollSettings()
+  if not ok and err~="return" then error(err) end
+  if completedBasic then return true end
   if attempts>=300 then
    self.giftedBasicAttempts=0
    self.nextBasicRetryAt=os.clock()+60
@@ -69845,15 +72219,17 @@ do
   end
   return steps>0
  end
--- [ĐOẠN 474] p:RunBlueHiveStep: Thực hiện bước chuyển đổi sang Blue Hive.
  function p:RunBlueHiveStep(cells,data)
   local eggs=data.Eggs or {}
+  local function continueBlue()
+   return cfg.progression.autoplaybook and cfg.progression.targetbuild=="Blue" and cfg.progression.pbhive
+  end
   if self:BlueStarTreatStep(cells,eggs) then self.hiveWork=true;self.nextAction=os.clock()+0.2;return true end
   if #cells<45 then return false end
   local honey=localPlayer.CoreStats.Honey.Value
   local missing28,hasBasic,giftedMythics,gifted,normal=self:CountBelowLegGifted(cells)
-  local hasSSA=self:HasBlueSSA(data)
-  -- Step A: 30B -> 28 Gifted Rare..Legendary
+  local hasSSA=self:HasSSA(data)
+  -- Step A: 30B -> 28 Gifted Rare..Legendary (using BSS Until Gifted)
   if not hasSSA and #missing28>0 then
    if honey>=30e9 or (eggs.RoyalJelly or 0)>=1000 then
     local cell=self:Pick45RollingCell(cells,gifted,false)
@@ -69863,7 +72239,10 @@ do
      self.hiveWork=true
      self:FastRollBatch(cell,function(newBee)
       return (self:Gifted(newBee) and missingSet[newBee.Type]) or (self.mythics[newBee.Type] and self:Gifted(newBee))
-     end,5000,150)
+     end,2000,150,{
+      rollToGifted=true,rollToLegendary=false,rollToMythic=false,rollToMutation=false,honeyGate=30e9,
+      continueFn=continueBlue,maxBatches=15,maxRJs=10000,
+     })
      self.nextAction=os.clock()+0.15
      return true
     end
@@ -69902,8 +72281,12 @@ do
       self:Status("45-Bee Step D: Rolling Mythics/Gifted for 40 Gifted")
       self.hiveWork=true
       self:FastRollBatch(cell,function(newBee)
-       return self:Gifted(newBee) and not observedGifted[newBee.Type]
-      end,10000,150)
+       return (self:Gifted(newBee) and not observedGifted[newBee.Type])
+        or (self.mythics[newBee.Type] and (newBee.Type=="Buoyant" or newBee.Type=="Tadpole"))
+      end,5000,150,{
+       rollToGifted=true,rollToMythic=true,rollToLegendary=false,rollToMutation=false,honeyGate=100e9,
+       continueFn=continueBlue,maxBatches=15,maxRJs=15000,
+      })
       self.nextAction=os.clock()+0.15
       return true
      end
@@ -69912,16 +72295,28 @@ do
     end
     return false
    else
-    self:ConfigureBlueSSA()
-    if honey>1e10 and not threads:Get("Auto Star Amulet") then
-     self:Status("Rolling Blue SSA (Pop Star + Blue Pollen + Convert Rate)")
-     if controls["Auto Star Amulet"] then controls["Auto Star Amulet"].Set(true) end
-     return true
+    if honey>1e10 then
+     if cfg.vars.movement=="Walk" and not cfg.vars.cannon then
+      self:Status("Need Red Cannon or Tween for Blue SSA")
+      return false
+     end
+     self:ConfigureBlueSSA()
+     if not threads:Get("Auto Star Amulet") then
+      self:Status("Rolling Blue SSA (Pop Star + Blue Pollen + Convert Rate)")
+      self.playbookStartedSSA=true
+      if controls["Auto Star Amulet"] then controls["Auto Star Amulet"].Set(true) end
+      return true
+     end
     else
      self:Status("Need >10B Honey to roll Blue SSA")
     end
     return false
    end
+  end
+  if hasSSA and not self:HasBlueSSA(data) and self:SSAReady() and honey>1e10 and not threads:Get("Auto Star Amulet") then
+   self:ConfigureBlueSSA()
+   self:Status("Rolling Blue SSA stats (Pop Star + Blue Pollen + Convert Rate)")
+   if controls["Auto Star Amulet"] then controls["Auto Star Amulet"].Set(true) end
   end
   -- Step E: Final 50-Bee Blue Hive Pivot (post-SSA)
   local needNonMythic,needMythic,needGiftedBasic=self:BluePivotNeeds(cells)
@@ -69954,7 +72349,7 @@ do
    self:Status("Blue 50-Bee Hive Complete!")
    return false
   end
-  local minHoney=hasNonMythicNeed and 1e9 or 25e9
+  local minHoney=(hasMythicNeed and not hasNonMythicNeed) and 100e9 or ((needNonMythic.Ninja or needNonMythic.Music or needNonMythic.Diamond) and 30e9 or 10e9)
   if honey<minHoney and (eggs.RoyalJelly or 0)<100 then
    self:Status("Blue Pivot: Farming Honey ("..formatNumber(honey).."/"..formatNumber(minHoney)..")")
    return false
@@ -69964,21 +72359,155 @@ do
    self:Status("Blue Pivot: Waiting for slots 46-50 ("..#cells.."/50)")
    return false
   end
+  local wantBuoyantOrTadpole=(needMythic.Buoyant or 0)>0 or (needMythic.Tadpole or 0)>0
+  local wantGifted=hasNonMythicNeed or (not wantBuoyantOrTadpole and (needMythic.Fuzzy or 0)>0)
+  local wantMythic=hasMythicNeed and not hasNonMythicNeed
+  local wantLeg=(needNonMythic.Ninja or 0)>0
   self:Status("Blue Pivot: Rolling "..rep.id.." ("..rep.bee.Type..")")
   self.hiveWork=true
   self:FastRollBatch(rep,function(newBee)
    local t=newBee.Type
-   if needMythic[t] then return true end
+   if needMythic[t] then
+    local spec=self.blueFinalTargets[t]
+    return not spec.needGifted or self:Gifted(newBee)
+   end
    local spec=self.blueFinalTargets[t]
    if spec and needNonMythic[t] then
     return not spec.needGifted or self:Gifted(newBee)
    end
    return false
-  end,hasNonMythicNeed and 2000 or 10000,150)
+  end,hasNonMythicNeed and 2000 or 10000,150,{
+   rollToGifted=wantGifted,rollToMythic=wantMythic,rollToLegendary=wantLeg,rollToMutation=false,honeyGate=minHoney,
+   continueFn=continueBlue,maxBatches=20,maxRJs=25000,
+  })
   self.nextAction=os.clock()+0.15
   return true
  end
--- [ĐOẠN 475] p:Step: Thực hiện một chu kỳ cập nhật/điều khiển.
+ function p:MotherBearFeedStep(cells)
+  if not cfg.autoquest.motherbear or state.stop then return false end
+  local data=gameApi:Cache() or {}
+  local active=data.Quests and data.Quests.Active or {}
+  local motherSet={}
+  for _,n in ipairs(questData.motherbear or {}) do motherSet[n]=true end
+  local questName
+  for _,q in ipairs(active) do if motherSet[q.Name] then questName=q.Name;break end end
+  if not questName then return false end
+  local quest=secureCall(gameApi.Quests.Get,nil,questName)
+  if not quest or type(quest.Tasks)~="table" then return false end
+  local progress=secureCall(gameApi.Quests.Progress,nil,questName,data)
+  local treatsNeeded=0
+  local useTreats=0
+  local useRJ=0
+  local feedItems={}
+  local feedPlan={}
+  for i,task in ipairs(quest.Tasks) do
+   local prog=progress and progress[i]
+   local current=prog and prog[2] or 0
+   local target=prog and prog[3] or task.Amount or 0
+   if current<target then
+    if task.Type=="Have Bees" and task.Level then
+     local level=tonumber(task.Level)
+     local have=0
+     local candidates={}
+     for _,cell in ipairs(cells) do
+      if (cell.bee.Lvl or 1)>=level then
+       have+=1
+      else
+       local required=self:BondForLevel(level,questData.bond)
+       if required then
+        local amt=math.max(0,math.ceil((required-(cell.bee.Bond or 0))/(self.treatBond or 10)))
+        if amt>0 then table.insert(candidates,{cell=cell,amount=amt}) end
+       end
+      end
+     end
+     table.sort(candidates,function(a,b) return a.amount<b.amount end)
+     local missing=target-have
+     for j=1,math.min(missing,#candidates) do
+      treatsNeeded+=candidates[j].amount
+      table.insert(feedPlan,candidates[j])
+     end
+    elseif task.Type=="Use Items" and task.Item=="RoyalJelly" then
+     useRJ+=target-current
+    elseif task.Type=="Use Items" and (task.Item=="SunflowerSeed" or task.Item=="Strawberry" or task.Item=="Blueberry" or task.Item=="Pineapple") then
+     feedItems[task.Item]=(feedItems[task.Item] or 0)+(target-current)
+    elseif task.Type=="Use Items" and task.Item=="Treat" then
+     treatsNeeded+=target-current
+     useTreats+=target-current
+    end
+   end
+  end
+  if treatsNeeded<1 and useRJ<1 and not next(feedItems) then return false end
+  local stock=(data.Eggs or {}).Treat or 0
+  local deficit=treatsNeeded-stock
+  if deficit>0 then
+   local ok,costs=pcall(secureCall,gameApi.ItemPackages.GetCost,{Category="Eggs",Type="Treat",Amount=deficit},data)
+   local cost=ok and type(costs)=="table" and (costs.Amount or (costs[1] and costs[1].Amount)) or nil
+   local honey=localPlayer.CoreStats.Honey.Value
+   if not cost or honey<cost then
+    self:Status("Mother Bear: need "..formatNumber(cost or 0).." Honey for treats ("..formatNumber(honey).."); farming first")
+    return false
+   end
+   self:Status("Mother Bear priority: buying "..deficit.." treats")
+   if not self:BuyItem("Treat",deficit,true) then return false end
+   local deadline=os.clock()+4
+   while self.pendingPurchase and os.clock()<deadline and not state.stop and not cfg.rbc.enabled do
+    self:PurchasePending()
+    if not self.pendingPurchase then break end
+    task.wait(0.2)
+   end
+   if self.pendingPurchase then return true end
+  end
+  if #feedPlan>0 then
+   if not self:AtHive() then return false end
+   local fed=false
+   for _,plan in ipairs(feedPlan) do
+    if state.stop then break end
+    if self:CellAction(plan.cell,"Treat",plan.amount,{bypassTreatBudget=true}) then fed=true end
+   end
+   if fed then self:Status("Mother Bear: fed bees toward "..questName);return true end
+   return false
+  end
+  if useRJ>0 then
+   if ((data.Eggs or {}).RoyalJelly or 0)<1 then self:Status("Mother Bear: need Royal Jelly for "..questName);return false end
+   local common={Basic=true,Bomber=true,Brave=true,Bumble=true,Cool=true,Hasty=true,Looker=true,Rad=true,Rascal=true,Stubborn=true}
+   local eventBee={Tabby=true,Festive=true,Vicious=true,Gummy=true,Cobalt=true,Crimson=true,Photon=true,Puppy=true,Bear=true,Digital=true,Windy=true}
+   local pickCommon,pickPlain,pickAny
+   for _,cell in ipairs(cells) do
+    if not self:Gifted(cell.bee) then
+     if common[cell.bee.Type] and not pickCommon then pickCommon=cell end
+     if not eventBee[cell.bee.Type] and not pickPlain then pickPlain=cell end
+     if not pickAny then pickAny=cell end
+    end
+   end
+   local pick=pickCommon or pickPlain or pickAny
+   if pick and self:CellAction(pick,"RoyalJelly",1,{bypassBudget=true}) then
+    self:Status("Mother Bear: used Royal Jelly for "..questName);return true
+   end
+   return false
+  end
+  if useTreats>0 then
+   if not self:AtHive() then return false end
+   local bestCell
+   for _,cell in ipairs(cells) do if not bestCell or (cell.bee.Lvl or 1)<(bestCell.bee.Lvl or 1) then bestCell=cell end end
+   if bestCell and self:CellAction(bestCell,"Treat",useTreats,{bypassTreatBudget=true}) then
+    self:Status("Mother Bear: fed "..useTreats.." treats for "..questName);return true
+   end
+   return false
+  end
+  for item,remaining in pairs(feedItems) do
+   local amount=math.min(remaining,(data.Eggs or {})[item] or 0)
+   if amount<1 then self:Status("Mother Bear: need "..item.." for "..questName);return false end
+   if not self:AtHive() then return false end
+   local bestCell
+   for _,cell in ipairs(cells) do if not bestCell or (cell.bee.Lvl or 1)<(bestCell.bee.Lvl or 1) then bestCell=cell end end
+   if bestCell and self:CellAction(bestCell,item,amount) then
+    self:Status("Mother Bear: fed "..amount.." "..item.." for "..questName);return true
+   end
+   return false
+  end
+  self:Status("Mother Bear: treats ready for "..questName)
+  return true
+ end
  function p:Step()
   if self.busy or state.stop or state.fasttween or os.clock()<(self.nextAction or 0) then return end
   if not self.treasureQueued and (cfg.rbc.enabled or not state.hive) then return end
@@ -69988,6 +72517,7 @@ do
    if self.treasureQueued then self:CollectTreasures();return end
    local cells=self:Observe();local c=cfg.progression
    if self:PurchasePending() then return end
+   if self:MotherBearFeedStep(cells) then self.hiveWork=true;return end
    if c.autoplaybook and c.targetbuild=="Blue" and c.pbhive then
     if self:RunBlueHiveStep(cells,gameApi:Cache() or {}) then return end
    end
@@ -70001,19 +72531,64 @@ do
     if not chosen then self.editTarget=nil;self:Status("Select an occupied bee to roll");return end
     if chosen.bee.Type==job.kind and self:Gifted(chosen.bee)==job.gifted then self.editTarget=nil;self:Status("Target bee reached");return end
     if self:Protected(chosen.bee) then self.editTarget=nil;self:Status("Stopped on protected gifted, mythic or event bee");return end
-    self:CellAction(chosen,"RoyalJelly",1);return
+    local legendaries={Baby=true,Carpenter=true,Demon=true,Diamond=true,Lion=true,Music=true,Ninja=true,Shy=true}
+    local honeyGate=self.mythics[job.kind] and 100e9 or (legendaries[job.kind] and 30e9 or 10e9)
+    if not self:BulkJellyForRoll(honeyGate) then return end
+    local eggs=gameApi:Cache("Eggs") or {}
+    local remBudget=math.max(0,(c.jellybudget or 0)-self.spentJelly)
+    local aboveReserve=math.max(0,(eggs.RoyalJelly or 0)-(c.jellyreserve or 0))
+    local useServerGifted=job.gifted and remBudget>=100 and aboveReserve>=100
+    local useServerMythic=self.mythics[job.kind] and not job.gifted and remBudget>=1000 and aboveReserve>=1000
+    if useServerGifted or useServerMythic then
+     self:FastRollBatch(chosen,function(newBee)
+      return (newBee.Type==job.kind and self:Gifted(newBee)==job.gifted) or self:Protected(newBee)
+     end,0,20,{
+      rollToGifted=useServerGifted,rollToMythic=useServerMythic,rollToLegendary=false,rollToMutation=false,
+      bypassBudget=false,allowProtected=false,maxBatches=2,maxRJs=math.min(remBudget,aboveReserve),honeyGate=honeyGate,
+      continueFn=function() return self.editTarget==job end,
+     })
+    else
+     self:CellAction(chosen,"RoyalJelly",1)
+    end
+    return
    end
    local observed=0;for _ in pairs(self.account.gifted) do observed+=1 end
-   if c.ssa and observed<40 and not self:SSAReady() or c.prefercolor and self:NeedsColor(cells) then
+   local ssaGiftedGoal=c.ssa and observed<40 and not self:SSAReady()
+   if ssaGiftedGoal or c.prefercolor and self:NeedsColor(cells) then
     local cell=self:Replacement(cells)
-    if cell then self:CellAction(cell,"RoyalJelly",1) else self:Status("No unprotected surplus bee to replace") end
+    if not cell then
+     self:Status("No unprotected surplus bee to replace")
+    elseif ssaGiftedGoal then
+     local honeyGate=observed>=29 and 100e9 or 30e9
+     if self:BulkJellyForRoll(honeyGate) then
+      local eggs=gameApi:Cache("Eggs") or {}
+      local remBudget=math.max(0,(c.jellybudget or 0)-self.spentJelly)
+      local aboveReserve=math.max(0,(eggs.RoyalJelly or 0)-(c.jellyreserve or 0))
+      if remBudget>=100 and aboveReserve>=100 then
+       self:FastRollBatch(cell,function(newBee)
+        return (self:Gifted(newBee) and not self.account.gifted[newBee.Type]) or self:Protected(newBee)
+       end,0,20,{
+        rollToGifted=true,rollToMythic=false,rollToLegendary=false,rollToMutation=false,honeyGate=honeyGate,
+        bypassBudget=false,allowProtected=false,maxBatches=2,maxRJs=math.min(remBudget,aboveReserve),
+       })
+      else
+       self:CellAction(cell,"RoyalJelly",1)
+      end
+     end
+    else
+     local eggs=gameApi:Cache("Eggs") or {}
+     if (eggs.RoyalJelly or 0)>=1 or self:BulkJellyForRoll() then
+      self:CellAction(cell,"RoyalJelly",1)
+     end
+    end
    end
   end)
+  self:ResetRollSettings()
   if self.treasureActive then self:FinishTreasureRoute() end
   if self.tween then self.tween:Cancel();self.tween=nil;state.fasttween=nil end
   self.busy=false;self.worker=nil
 	self.hiveWork=false
-  if not ok then self.nextAction=os.clock()+10;self:Status("Progression paused: "..tostring(err));logger.warn(err) end
+  if not ok and err~="return" then self.nextAction=os.clock()+10;self:Status("Progression paused: "..tostring(err));logger.warn(err) end
  end
 end
 
@@ -70028,17 +72603,17 @@ do
  }
  state.bluePlaybook = pb
 
- local promoCodes = { "Wax", "Roof", "Nectar", "Crawlers", "Connoisseur", "Bopmaster", "38217" }
+ local promoCodes = { "Wax", "Roof", "Nectar", "Crawlers", "Connoisseur", "Bopmaster", "38217", "BeesBuzz123", "FOURtunate", "15MMembers", "ClubBean" }
  local windySpiritQuests = {
   ["Out-Questing Questions"] = true,
   ["Forcefully Friendly"] = true,
   ["Sway Away"] = true,
  }
 
--- [ĐOẠN 476] syncSwitch: Đồng bộ dữ liệu giữa các thành phần.
  local function syncSwitch(controlName, desired, cfgTable, cfgKey)
   local current = cfgTable[cfgKey] == true
-  if current == desired then return end
+  local controlState = controls[controlName] and controls[controlName].Get and controls[controlName].Get()
+  if current == desired and (controlState == nil or controlState == desired) then return end
   if controls[controlName] and controls[controlName].Set then
    controls[controlName].Set(desired)
   else
@@ -70047,7 +72622,86 @@ do
   end
  end
 
--- [ĐOẠN 477] syncClaimNpc: Nhận hoặc xác nhận quyền sở hữu phần thưởng/khu vực.
+ local function syncOption(controlName, desired, cfgTable, cfgKey)
+  if cfgTable[cfgKey] == desired then return end
+  if controls[controlName] and controls[controlName].Set then
+   controls[controlName].Set(desired)
+  else
+   cfgTable[cfgKey] = desired
+   saveConfig()
+  end
+ end
+
+ local function syncSlider(controlName, desired, cfgTable, cfgKey)
+  if tonumber(cfgTable[cfgKey]) == desired then return end
+  if controls[controlName] and controls[controlName].Set then
+   controls[controlName].Set(desired)
+  else
+   cfgTable[cfgKey] = desired
+   saveConfig()
+  end
+ end
+
+ local function syncMultiMap(controlName, desiredMap, cfgTable, cfgKey)
+  local currentMap = type(cfgTable[cfgKey]) == "table" and cfgTable[cfgKey] or nil
+  local matches = currentMap ~= nil
+  if matches then
+   for k, v in pairs(desiredMap) do
+    if v and currentMap[k] ~= true then
+     matches = false
+     break
+    end
+   end
+  end
+  if matches then
+   for k, v in pairs(currentMap) do
+    if v and desiredMap[k] ~= true then
+     matches = false
+     break
+    end
+   end
+  end
+  if matches then return end
+  local nextMap = {}
+  for k, v in pairs(desiredMap) do
+   if v then nextMap[k] = true end
+  end
+  if controls[controlName] and controls[controlName].Set then
+   controls[controlName].Set(nextMap)
+  else
+   cfgTable[cfgKey] = nextMap
+   saveConfig()
+  end
+ end
+
+ local blueAllowedPlanters = {
+  ["Plastic Planter"] = true,
+  ["Candy Planter"] = true,
+  ["Red Clay Planter"] = true,
+  ["Blue Clay Planter"] = true,
+  ["Tacky Planter"] = true,
+  ["Pesticide Planter"] = true,
+  ["Petal Planter"] = true,
+  ["Heat-Treated Planter"] = true,
+  ["Hydroponic Planter"] = true,
+  ["The Planter Of Plenty"] = true,
+ }
+
+ local bluePriorityTokens = {
+  ["Blue Boost"] = true,
+  ["Focus"] = true,
+  ["Melody"] = true,
+  ["Baby Love"] = true,
+  ["Inflate Balloon"] = true,
+  ["Surprise Party"] = true,
+  ["Summon Frog"] = true,
+  ["Haste"] = true,
+  ["Fuzz Bombs"] = true,
+  ["Pollen Haze"] = true,
+  ["Tornado"] = true,
+  ["Festive Gift"] = true,
+ }
+
  local function syncClaimNpc(npcName, desired)
   local currentMap = type(cfg.autoquest.claim2) == "table" and cfg.autoquest.claim2 or {}
   local current = currentMap[npcName] == true
@@ -70065,7 +72719,6 @@ do
   end
  end
 
--- [ĐOẠN 478] countDiscovered: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
  local function countDiscovered(playerData, cells)
   local discovered = {}
   for k, v in pairs((playerData and playerData.DiscoveredBees) or {}) do
@@ -70084,17 +72737,15 @@ do
   return total, blue
  end
 
--- [ĐOẠN 479] pb:IsHoneyLocked: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
  function pb:IsHoneyLocked(data)
   if not (cfg.progression.autoplaybook and cfg.progression.targetbuild == "Blue") then return false end
   local d = data or (gameApi and gameApi:Cache())
   if type(d) ~= "table" or type(d.Honeycomb) ~= "table" then return false end
   local cells = state.hiveProgression and state.hiveProgression:Cells(d.Honeycomb) or {}
   if #cells < 45 then return false end
-  return not (state.hiveProgression and state.hiveProgression:HasBlueSSA(d))
+  return not (state.hiveProgression and state.hiveProgression:HasSSA(d))
  end
 
--- [ĐOẠN 480] pb:IsManagingBasic: Kiểm tra trạng thái và điều kiện trước khi thực hiện thao tác.
  function pb:IsManagingBasic(data, cellCount)
   if not (cfg.progression.autoplaybook and cfg.progression.targetbuild == "Blue" and cfg.progression.pbhive) then return false end
   local count = cellCount
@@ -70104,7 +72755,6 @@ do
   return (count or 0) >= 45
  end
 
--- [ĐOẠN 481] pb:ComputeSummary: Hàm phụ trợ xử lý logic cho thành phần này.
  function pb:ComputeSummary(playerData, cells)
   local hp = state.hiveProgression
   local beeCount = #cells
@@ -70116,8 +72766,13 @@ do
    for _ in pairs(g) do giftedCount += 1 end
   end
   local hasBlueSSA = hp and hp:HasBlueSSA(playerData) or false
+  local hasSSA = hp and hp:HasSSA(playerData) or false
   local ssaReady = hp and hp:SSAReady() or false
-  local ssaText = hasBlueSSA and "Blue SSA Ready" or (ssaReady and "Ready" or "No SSA")
+  local ssaText = hasBlueSSA and "Blue SSA Ready" or (hasSSA and "SSA Ready" or (ssaReady and "Ready" or "No SSA"))
+  if hasSSA and not hasBlueSSA and not self._ssaDiagLogged then
+   self._ssaDiagLogged = true
+   logger.log("Blue Playbook: SSA detected but stats are not Pop Star + Blue Pollen + Convert Rate yet; treating account as post-SSA (Blue Pivot)")
+  end
   local honey = localPlayer and localPlayer:FindFirstChild("CoreStats") and localPlayer.CoreStats.Honey.Value or 0
   local stage
   if cfg.progression.targetbuild ~= "Blue" then
@@ -70130,7 +72785,7 @@ do
    stage = "Early Game (1-14)"
   elseif beeCount < 45 then
    stage = "Mid Game (15-44)"
-  elseif not hasBlueSSA then
+  elseif not hasSSA then
    local missing28, hasBasic, giftedMythics = hp:CountBelowLegGifted(cells)
    if #missing28 > 0 then
     stage = "Gifted <= Leg (30B)"
@@ -70161,7 +72816,6 @@ do
   self.lastNext = nextText
  end
 
--- [ĐOẠN 482] pb:RenderStatus: Vẽ hoặc hiển thị thông tin trực quan trên giao diện.
  function pb:RenderStatus()
   if not self.statusLabel or not self.statusLabel.Parent then return end
   local line1 = ui.Tr("Stage: ") .. ui.Tr(self.lastStage) .. " | " .. ui.Tr("Bees: ") .. tostring(self.lastBees) .. "/50 | " .. ui.Tr("Gifted: ") .. tostring(math.min(self.lastGifted, 40)) .. "/40"
@@ -70169,7 +72823,6 @@ do
   self.statusLabel.Text = line1 .. "\n" .. line2
  end
 
--- [ĐOẠN 483] pb:RefreshStatus: Cập nhật dữ liệu hoặc trạng thái hiện tại.
  function pb:RefreshStatus()
   local playerData = gameApi and gameApi.ClientStatCache and gameApi:Cache()
   if type(playerData) ~= "table" or type(playerData.Honeycomb) ~= "table" then
@@ -70181,54 +72834,71 @@ do
   self:RenderStatus()
  end
 
--- [ĐOẠN 484] pb:Evaluate: Đánh giá trạng thái và điều kiện tiến trình.
  function pb:Evaluate(force)
+  if self._evaluating then return end
   if not force and os.clock() < (self.nextEval or 0) then return end
   self.nextEval = os.clock() + 2
-  if not gameApi or not gameApi.ClientStatCache then return end
-  if refreshProgressionGates then refreshProgressionGates() end
-  local playerData = gameApi:Cache()
-  if type(playerData) ~= "table" or type(playerData.Honeycomb) ~= "table" then return end
-  local hp = state.hiveProgression
-  local cells = hp and hp:Cells(playerData.Honeycomb) or {}
-  self:ComputeSummary(playerData, cells)
-  self:RenderStatus()
+  self._evaluating = true
+  local okEval, errEval = pcall(function()
+   if not gameApi or not gameApi.ClientStatCache then return end
+   if refreshProgressionGates then refreshProgressionGates() end
+   local playerData = gameApi:Cache()
+   if type(playerData) ~= "table" or type(playerData.Honeycomb) ~= "table" then return end
+   local hp = state.hiveProgression
+   local cells = hp and hp:Cells(playerData.Honeycomb) or {}
+   self:ComputeSummary(playerData, cells)
+   self:RenderStatus()
 
-  if cfg.progression.targetbuild ~= "Blue" or not cfg.progression.autoplaybook then
-   return
-  end
+   if cfg.progression.targetbuild ~= "Blue" or not cfg.progression.autoplaybook then
+    return
+   end
 
-  local beeCount = #cells
-  local hasSSA = hp:HasBlueSSA(playerData)
+   local beeCount = #cells
+   local hasSSA = hp:HasSSA(playerData)
+   if not self._buildLogged then self._buildLogged=true logger.log("Atlas build 2026-12-12 15:27") end
+   if not self._combatDiagLogged then
+    self._combatDiagLogged = true
+    local kingControl = controls["Auto Kill King Beetle"]
+    logger.log("Playbook combat gates: pbcombat =", tostring(cfg.progression.pbcombat), "bees =", beeCount, "kingCfg =", tostring(cfg.combat.killkingbeetle), "kingSwitch =", tostring(kingControl and kingControl.Get and kingControl.Get()))
+   end
 
-  -- 1. Purchase, Craft RJ, Promo Codes & Field Transition
-  if cfg.progression.pbpurchase then
-   syncSwitch("Auto Progression", true, cfg.toys, "prog")
-
-   if game.PlaceId == 1537690962 and (force or os.clock() >= (self.nextCodeAt or 0)) then
-    self.nextCodeAt = os.clock() + 30
-    local redeemed = {}
-    for _, code in ipairs(playerData.Codes or {}) do
-     redeemed[string.lower(tostring(code))] = true
+   -- 1. Purchase, Craft RJ, Promo Codes & Field Transition
+   if cfg.progression.pbpurchase then
+    if force then
+     syncSwitch("Auto Progression", true, cfg.toys, "prog")
     end
-    for _, code in ipairs(promoCodes) do
-     if not redeemed[string.lower(code)] then
-      logger.log("Playbook redeeming code:", code)
-      gameApi:Event("PromoCodeEvent", code)
+
+    if not state.stop and game.PlaceId == 1537690962 and (force or os.clock() >= (self.nextCodeAt or 0)) then
+     self.nextCodeAt = os.clock() + 30
+     local redeemed = {}
+     for _, code in ipairs(playerData.Codes or {}) do
+      redeemed[string.lower(tostring(code))] = true
+     end
+     local redeemedAny = false
+     self.codeTried = self.codeTried or {}
+     for _, code in ipairs(promoCodes) do
+      if state.stop or not cfg.progression.autoplaybook or cfg.progression.targetbuild ~= "Blue" then break end
+      if not redeemed[string.lower(code)] and not self.codeTried[string.lower(code)] then
+       self.codeTried[string.lower(code)] = true
+       logger.log("Playbook redeeming code:", code)
+       gameApi:Event("PromoCodeEvent", code)
+       redeemedAny = true
+       task.wait(0.15)
+      end
+     end
+     if redeemedAny then
       gameApi:CacheUpdate("Codes")
-      task.wait(0.25)
      end
     end
-   end
 
-   local targetField = (beeCount >= 15 and availableFields["Pine Tree Forest"]) and "Pine Tree Forest" or "Sunflower Field"
-   if not (state.routeBuilder and state.routeBuilder.farmField) and cfg.autofarm.field1 ~= targetField then
-    state.progfield = targetField
-    cfg.autofarm.field1 = targetField
-    if controls.Field then controls.Field.SetValue(targetField) end
-    saveConfig()
+    local targetField = (beeCount >= 15 and availableFields["Pine Tree Forest"]) and "Pine Tree Forest" or "Sunflower Field"
+    if not (state.routeBuilder and state.routeBuilder.farmField) and cfg.autofarm.field1 ~= targetField then
+     state.progfield = targetField
+     cfg.autofarm.field1 = targetField
+     if controls.Field then controls.Field.SetValue(targetField) end
+     saveConfig()
+    end
    end
-  end
 
   -- 2. Quests
   if cfg.progression.pbquests then
@@ -70258,36 +72928,57 @@ do
 
    syncSwitch("Auto Black Bear", not blackDone, cfg.autoquest, "blackbear")
    syncSwitch("Auto Black Bear 2", false, cfg.autoquest, "blackbear2")
-   syncClaimNpc("Black Bear", not blackDone)
+   syncClaimNpc("Black Bear", true)
 
    syncSwitch("Auto Mother Bear", not motherDone, cfg.autoquest, "motherbear")
-   syncClaimNpc("Mother Bear", not motherDone)
+   syncClaimNpc("Mother Bear", true)
 
    syncSwitch("Auto Panda Bear", not pandaDone, cfg.autoquest, "pandabear")
-   syncClaimNpc("Panda Bear", not pandaDone)
+   syncClaimNpc("Panda Bear", true)
    if not pandaDone and beeCount >= 15 then
     syncSwitch("Farm Ants", true, cfg.autoquest, "ants")
    end
 
    syncSwitch("Auto Polar Bear", not polarDone, cfg.autoquest, "polarbear")
-   syncClaimNpc("Polar Bear", not polarDone)
+   syncClaimNpc("Polar Bear", true)
 
-   local scienceOn = hasSSA and state.bees >= 10
-   local dapperOn = hasSSA and state.bees >= 10 and state.dapper == true
-   local onettOn = hasSSA and state.bees >= 30
-   local spiritOn = hasSSA and state.bees >= 35
+   local scienceOn = state.bees >= 10
+   local dapperOn = state.bees >= 10 and state.dapper == true
+   local onettOn = state.bees >= 30
+   local spiritOn = state.bees >= 35
 
    syncSwitch("Auto Science Bear", scienceOn, cfg.autoquest, "sciencebear")
-   syncClaimNpc("Science Bear", scienceOn)
+   syncClaimNpc("Science Bear", true)
 
    syncSwitch("Auto Dapper Bear", dapperOn, cfg.autoquest, "dapperbear")
-   syncClaimNpc("Dapper Bear", dapperOn)
+   syncClaimNpc("Dapper Bear", true)
 
    syncSwitch("Auto Onett", onettOn, cfg.autoquest, "onett")
-   syncClaimNpc("Onett", onettOn)
+   syncClaimNpc("Onett", true)
 
    syncSwitch("Auto Spirit Bear", spiritOn, cfg.autoquest, "spiritbear")
-   syncClaimNpc("Spirit Bear", spiritOn)
+   syncClaimNpc("Spirit Bear", true)
+   syncSwitch("Feed Bees", true, cfg.autoquest, "feedbees")
+   syncSwitch("Level Up Bees", true, cfg.autoquest, "levelbees")
+   syncSwitch("Auto Quest", true, cfg.autoquest, "enabled")
+   syncSwitch("Farm Pollen", true, cfg.autoquest, "pollen")
+   syncSwitch("Farm Goo", true, cfg.autoquest, "goo")
+   syncSwitch("Farm Mobs", true, cfg.autoquest, "mobs")
+   syncSwitch("Farm Ants", true, cfg.autoquest, "ants")
+   syncSwitch("Farm Rage Tokens", true, cfg.autoquest, "ragetokens")
+   syncSwitch("Farm Puffshrooms", true, cfg.autoquest, "puffshrooms")
+   syncSwitch("Farm Blooms", true, cfg.autoquest, "blooms")
+   syncSwitch("Do Duped Tokens", true, cfg.autoquest, "dupedtokens")
+   syncSwitch("Do Wind Shrine", true, cfg.autoquest, "windshrine")
+   syncSwitch("Do Memory Match", true, cfg.autoquest, "memorymatch")
+   syncSwitch("Share Jelly Beans", true, cfg.autoquest, "sharebeans")
+   syncSwitch("Craft Items", true, cfg.autoquest, "craft")
+   syncSwitch("Use Toys", true, cfg.autoquest, "toys")
+   syncSwitch("Use Tools", true, cfg.autoquest, "tools")
+   syncSwitch("Plant Planters", true, cfg.autoquest, "planters")
+   syncSwitch("Purchase Treats To Level Up", true, cfg.autoquest, "treats")
+   syncSwitch("Use Royal Jelly", true, cfg.autoquest, "rj")
+   syncMultiMap("Auto Claim Quests", { ["Bee Bear"]=true, ["Black Bear"]=true, ["Brown Bear"]=true, ["Bucko Bee"]=true, ["Dapper Bear"]=true, ["Honey Bee"]=true, ["Mother Bear"]=true, ["Onett"]=true, ["Panda Bear"]=true, ["Polar Bear"]=true, ["Riley Bee"]=true, ["Science Bear"]=true, ["Spirit Bear"]=true }, cfg.autoquest, "claim2")
   end
 
   -- 3. Combat Gates
@@ -70300,7 +72991,7 @@ do
    end
 
    syncSwitch("Auto Kill King Beetle", beeCount >= 25, cfg.combat, "killkingbeetle")
-   syncSwitch("Auto Kill Tunnel Bear", lv9Plus >= 3 and beeCount >= 15, cfg.combat, "killtunnelbear")
+   syncSwitch("Auto Kill Tunnel Bear", lv9Plus >= 10 and beeCount >= 15, cfg.combat, "killtunnelbear")
    syncSwitch("Auto Kill Vicious Bee", beeCount >= 25, cfg.combat, "killvicious")
    syncSwitch("Gifted Vicious Only", false, cfg.combat, "giftedvicious")
 
@@ -70318,6 +73009,14 @@ do
    syncSwitch("Auto Coconut Crab", lv12Plus >= 2 and beeCount >= 35, cfg.combat, "killcrab")
    syncSwitch("Auto Kill Mondo Chick", beeCount >= 25, cfg.combat, "killmondochick")
    syncSwitch("Collect Mondo Chick Loot", beeCount >= 25, cfg.combat, "lootmondo")
+   local allLv15 = beeCount >= 50
+   if allLv15 then
+    for _, cell in ipairs(cells) do if (cell.bee.Lvl or 1) < 15 then allLv15 = false break end end
+   end
+   local endgameCombat = hasSSA and beeCount >= 50 and allLv15
+   syncSwitch("Train Stump Snail", endgameCombat, cfg.combat, "snail")
+   syncSwitch("Auto Stick Bug", endgameCombat, cfg.autoquest, "stickbug")
+   if cfg.stickbug.enabled ~= endgameCombat then cfg.stickbug.enabled = endgameCombat saveConfig() end
   end
 
   -- 4. Toys & Boosters
@@ -70328,7 +73027,7 @@ do
    local gumdrops = (playerData.Eggs and playerData.Eggs.Gumdrops) or 0
 
    syncSwitch("Auto Toys", true, cfg.toys, "enabled")
-   syncSwitch("Auto Wealth Clock", discoveredTotal >= 5, cfg.toys, "wealthclock")
+   syncSwitch("Auto Wealth Clock", true, cfg.toys, "wealthclock")
 
    local blueBoostReady = (state.bluehq == true and discoveredBlue >= 5)
    local currentAllowed = type(cfg.boosters.allowed) == "table" and cfg.boosters.allowed or {}
@@ -70362,39 +73061,242 @@ do
    syncSwitch("Auto Ant Pass Dispenser", beeCount >= 20, cfg.dispensers, "antpass")
    syncSwitch("Auto Robo Pass Dispenser", beeCount >= 30, cfg.dispensers, "robopass")
   end
+
+  -- 5. Blue Planters
+  if cfg.progression.pbplanters then
+   syncSwitch("Auto Planters", true, cfg.planters, "enabled")
+   syncSwitch("Optimize Planters", true, cfg.planters, "optimize")
+   syncOption("Planter Method", "Nectar", cfg.planters, "method")
+
+   local nectarCfg = cfg.planters.nectar
+   local blueNectarsOk = nectarCfg.preset == "Blue"
+    and nectarCfg.comforting and nectarCfg.motivating and nectarCfg.satisfying and nectarCfg.refreshing and nectarCfg.invigorating
+    and nectarCfg.comfortingp == 1 and nectarCfg.motivatingp == 2 and nectarCfg.satisfyingp == 3 and nectarCfg.refreshingp == 4 and nectarCfg.invigoratingp == 5
+    and nectarCfg.comfortingmin2 == 18 and nectarCfg.motivatingmin2 == 18 and nectarCfg.satisfyingmin2 == 18 and nectarCfg.refreshingmin2 == 15 and nectarCfg.invigoratingmin2 == 10
+   if not blueNectarsOk then
+    if controls["Planter Preset"] and controls["Planter Preset"].Set then
+     controls["Planter Preset"].Set("Blue")
+    else
+     nectarCfg.preset = "Blue"
+     for i, nectarKey in ipairs({ "comforting", "motivating", "satisfying", "refreshing", "invigorating" }) do
+      nectarCfg[nectarKey] = true
+      nectarCfg[nectarKey .. "p"] = i
+      nectarCfg[nectarKey .. "min2"] = i < 4 and 18 or i == 4 and 15 or 10
+     end
+     saveConfig()
+    end
+   end
+
+   syncSwitch("Nectar Farm In Field", false, nectarCfg, "farmfield")
+   syncSwitch("Nectar Ignore Smoking", false, nectarCfg, "ignoresmoking")
+   syncSwitch("Nectar Ignore Field Deg", false, nectarCfg, "ignorefielddeg")
+   syncSwitch("Nectar Harvest After Time", true, nectarCfg, "harvestaftertime")
+   syncSlider("Nectar Time To Harvest", 2, nectarCfg, "timetoharvest")
+   syncSwitch("Nectar Harvest At Percentage", false, nectarCfg, "harvestatpercentage")
+   syncMultiMap("Allowed Planters", blueAllowedPlanters, nectarCfg, "allowedplanters")
+  end
+
+  -- 6. Blue Farming, Convert & Facing (Explicitly NO Coconut Convert & NO Instant Convert)
+  if cfg.progression.pbfarming then
+   syncOption("Field 2", "None", cfg.autofarm, "field2")
+   syncOption("Field 3", "None", cfg.autofarm, "field3")
+   syncSwitch("Auto Sprinkler", true, cfg.autofarm, "autosprinkler")
+   syncSwitch("Auto Dig", true, cfg.autofarm, "autodig")
+   syncSwitch("Autofarm", true, cfg.autofarm, "enabled")
+   syncSwitch("Farm Fireflies", not hasSSA, cfg.autofarm, "farmfireflies")
+   syncSwitch("Auto Claim Badges", true, cfg.autofarm, "badgesclaim")
+   -- Farm Badges: 25+ bees until Badge Bearers Guild (blender) opens, then stop;
+   -- after SSA, farm again until eligible for The Supreme Saturator.
+   local guildGate = workspace:FindFirstChild("Gates") and workspace.Gates:FindFirstChild("Badge Build Gate")
+   local guildDoor = guildGate and guildGate:FindFirstChild("Door")
+   local guildOpen = beeCount >= 15 and guildDoor ~= nil and guildDoor:IsA("BasePart") and not guildDoor.CanCollide
+   local saturatorOwned = false
+   for _, sprinklerName in pairs(playerData.Sprinklers or {}) do
+    if sprinklerName == "The Supreme Saturator" then saturatorOwned = true break end
+   end
+   local saturatorEligible = saturatorOwned
+   if not saturatorEligible then
+    local okReq, reqMet = pcall(secureCall, gameApi.StatReqs, playerData, { Type = "Earn Badges", Amount = 10, Tier = 5 })
+    saturatorEligible = okReq and reqMet == true
+   end
+   local farmBadgesOn = (beeCount >= 25 and not guildOpen and not hasSSA) or (hasSSA and not saturatorEligible)
+   syncSwitch("Farm Badges", farmBadgesOn, cfg.autofarm, "farmbadges")
+
+   -- Anti Lag (per user screenshot: all on except Hide Flowers, Disable 3D Rendering, Hide BSS UI)
+   syncSwitch("Hide Tokens", true, cfg.antilag, "tokens")
+   syncSwitch("Hide Particles", true, cfg.antilag, "particles")
+   syncSwitch("Hide Precise Targets", true, cfg.antilag, "precise")
+   syncSwitch("Hide Duped Tokens", true, cfg.antilag, "dupedtokens")
+   syncSwitch("Hide Marks", true, cfg.antilag, "stations")
+   syncSwitch("Hide Bees", true, cfg.antilag, "bees")
+   syncSwitch("Hide Flowers", false, cfg.antilag, "flowers")
+   syncSwitch("Destroy Balloons", true, cfg.antilag, "balloons")
+   syncSwitch("Destroy Textures", true, cfg.antilag, "textures")
+   syncSwitch("Destroy Decorations", true, cfg.antilag, "decorations")
+   syncSwitch("Disable 3D Rendering", false, cfg.antilag, "norender")
+   syncSwitch("Hide Other Players", true, cfg.antilag, "players")
+   syncSwitch("Hide BSS UI", false, cfg.antilag, "bssui")
+   syncSwitch("Anti Lag", true, cfg.antilag, "main")
+
+   -- Farm Settings (Blue)
+   syncSwitch("Auto Pop Star", true, cfg.autofarm, "autopopstar")
+   syncSwitch("Auto Scorching Star", false, cfg.autofarm, "autoscorchingstar")
+   syncSwitch("Auto X-Flame", false, cfg.autofarm, "autoxflame")
+   syncSwitch("Auto Gummy Star", false, cfg.autofarm, "autogummystar")
+   syncSwitch("Auto Guiding Star", false, cfg.autofarm, "autoguidingstar")
+   syncSwitch("Farm Bubbles", true, cfg.autofarm, "farmbubbles")
+   syncSwitch("Farm Fuzz Bombs", true, cfg.autofarm, "farmfuzzbombs")
+   syncSwitch("Farm Under Clouds", true, cfg.autofarm, "farmclouds")
+   syncSwitch("Farm Under Balloons", true, cfg.autofarm, "farmballoons2")
+   syncSwitch("Farm Duped Tokens", true, cfg.autofarm, "farmdupedtokens")
+   syncSwitch("Farm Showers", true, cfg.autofarm, "farmshowers")
+   syncSwitch("Farm Petals", true, cfg.autofarm, "farmpetals")
+   syncSwitch("Farm Fires", false, cfg.autofarm, "farmfires")
+   syncSwitch("Farm Precise", false, cfg.autofarm, "farmprecise")
+   syncSwitch("Farm Precise Mark", false, cfg.autofarm, "farmprecisemark")
+   syncSwitch("Farm Triangulate", false, cfg.autofarm, "farmtriangulate")
+   syncSwitch("Ignore Honey Tokens", false, cfg.autofarm, "ignorehoneytokens")
+   syncMultiMap("Priority Tokens", bluePriorityTokens, cfg.autofarm, "prioritytokens")
+
+   -- Convert Settings (NO Coconut Convert, NO Instant Convert)
+   syncSwitch("Convert Honey", true, cfg.convert, "convertHoney")
+   syncSlider("Convert Honey At", 100, cfg.convert, "convertHoneyAt")
+   syncSwitch("Convert Hive Balloon", true, cfg.convert, "convertHiveBalloon")
+   syncSlider("Convert Balloon At", 40, cfg.convert, "convertHiveBalloonAt")
+   syncSwitch("Convert Balloon Bag Full", true, cfg.convert, "alwaysConvertBalloon")
+   syncSwitch("Convert Balloon 6x Bloat", false, cfg.convert, "convert6xBubbleBloat")
+   syncSwitch("Coconut Convert", false, cfg.convert, "coconut")
+   syncSwitch("Instant Convert", false, cfg.convert, "instantToggle")
+   syncSwitch("Reset When Converting", false, cfg.convert, "resetWhenConverting")
+   syncSwitch("Wait Before Converting", false, cfg.convert, "waitBeforeConverting")
+   syncSwitch("Use Enzymes Balloon", false, cfg.convert, "useEnzymesBalloon")
+   syncSwitch("Stand In Precise Crosshair", false, cfg.convert, "standInPrecise")
+
+   local ownedAccessories = {}
+   local accList = (type(playerData.Accessories) == "table" and playerData.Accessories) or (gameApi and gameApi:Cache("Accessories"))
+   if type(accList) == "table" then
+    for k, v in pairs(accList) do
+     if type(v) == "string" then
+      ownedAccessories[v] = true
+     elseif type(k) == "string" and v then
+      ownedAccessories[k] = true
+     end
+    end
+   end
+   local validDefaultMasks = {
+    ["Diamond Mask"] = true,
+    ["Bubble Mask"] = true,
+    ["Gummy Mask"] = true,
+    ["Demon Mask"] = true,
+    ["Fire Mask"] = true,
+   }
+   local desiredMask = "Diamond Mask"
+   if ownedAccessories["Diamond Mask"] then
+    desiredMask = "Diamond Mask"
+   elseif ownedAccessories["Bubble Mask"] then
+    desiredMask = "Bubble Mask"
+   elseif type(cfg.convert.defaultMask) == "string" and validDefaultMasks[cfg.convert.defaultMask] and ownedAccessories[cfg.convert.defaultMask] then
+    desiredMask = cfg.convert.defaultMask
+   elseif ownedAccessories["Gummy Mask"] then
+    desiredMask = "Gummy Mask"
+   elseif ownedAccessories["Demon Mask"] then
+    desiredMask = "Demon Mask"
+   elseif ownedAccessories["Fire Mask"] then
+    desiredMask = "Fire Mask"
+   end
+   syncOption("Default Mask", desiredMask, cfg.convert, "defaultMask")
+   syncSwitch("Auto Honey Mask", ownedAccessories["Honey Mask"] == true and ownedAccessories[desiredMask] == true, cfg.convert, "autoHoneyMask")
+
+   -- Patterns & Facing (Blue)
+   syncSwitch("Use Pattern", true, cfg.autofarm, "patternenabled")
+   syncOption("Pattern", "CornerXSnake", cfg.autofarm, "pattern")
+   syncOption("Pattern Start", "Center", cfg.autofarm, "patternstart")
+   syncOption("Sprinkler Position", "Center", cfg.autofarm, "sprinklerpos")
+   syncSwitch("Face Balloons", true, cfg.face, "balloons")
+   syncSwitch("Face Golden Balloons", true, cfg.face, "gballoons")
+   syncSwitch("Face Bubbles", true, cfg.face, "bubbles")
+   syncSwitch("Face Golden Bubbles", true, cfg.face, "gbubbles")
+   syncSwitch("Face Center", true, cfg.face, "center")
+   syncSwitch("Face Fires", false, cfg.face, "fires")
+   syncOption("Face Method", "BodyGyro", cfg.face, "method")
+   syncSwitch("Farm With Shift Lock", false, cfg.face, "shiftlock")
+  end
+  -- 7. Hive Leveling & Amulets
+  if cfg.progression.pbhive then
+   syncSwitch("Auto Level Up", true, cfg.progression, "autolevel")
+   syncSwitch("Auto Buy Treats Needed For Level Goals", true, cfg.progression, "buytreats")
+   syncSwitch("New Bees Catch Up To Hive", true, cfg.progression, "catchup")
+   syncSlider("Preferred Hive Level", beeCount >= 50 and 15 or beeCount >= 45 and 12 or 10, cfg.progression, "level")
+   syncSlider("Treat Budget Per Execution", 1000000, cfg.progression, "treatbudget")
+   if beeCount >= 45 then
+    local eventTypes = { Tabby = true, Festive = true, Vicious = true, Gummy = true, Cobalt = true, Crimson = true, Photon = true, Puppy = true, Bear = true, Digital = true, Windy = true }
+    syncMultiMap("Priority Bees For Leveling", eventTypes, cfg.progression, "prioritytypes")
+    local changed = false
+    for kind in pairs(eventTypes) do
+     if cfg.progression.prioritylevels[kind] ~= 12 then cfg.progression.prioritylevels[kind] = 12 changed = true end
+    end
+    if changed then saveConfig() end
+   end
+   syncSwitch("Amulet Progression", true, cfg.progression, "amuletprogression")
+   syncSwitch("Get Ant Amulet at 20 Bees", true, cfg.progression, "amuletant")
+   syncSwitch("Get First Moon Amulet", true, cfg.progression, "amuletmoon")
+   hp:ConfigureBlueAntAmulet()
+  end
+  end)
+  self._evaluating = nil
+  if not okEval then logger.warn("Playbook evaluate:", errEval) end
  end
 
--- [ĐOẠN 485] pb:RunNow: Chạy ngay tác vụ đã cấu hình.
+ function pb:EvaluateAsync(force)
+  self:RefreshStatus()
+  threads:Cancel("Playbook Eval")
+  threads:Add("Playbook Eval", function()
+   self:Evaluate(force)
+   threads.list["Playbook Eval"] = nil
+  end)
+ end
+
  function pb:RunNow()
-  self:Evaluate(true)
-  if cfg.progression.targetbuild ~= "Blue" then
-   ui.Notify(ui.Tr("Playbook"), ui.Tr("Off (Custom)"))
+  if threads:Get("Playbook RunNow") then
+   ui.Notify(ui.Tr("Playbook"), ui.Tr("Playbook step is already running"))
    return
   end
-  if state.stop then
-   self:RenderStatus()
-   return
-  end
-  if cfg.progression.pbpurchase and cfg.toys.prog and not (state.hiveProgression and state.hiveProgression.busy) then
-   remoteData.time = nil
-   pcall(function() remoteData:Handle() end)
-  end
-  if cfg.progression.pbhive and state.hiveProgression and not state.hiveProgression.busy then
-   state.hiveProgression.nextAction = nil
-   state.hiveProgression:Step()
-  end
-  self:Evaluate(true)
-  ui.Notify(ui.Tr("Playbook"), ui.Tr("Playbook step executed"))
+  threads:Add("Playbook RunNow", function()
+   local ok, err = pcall(function()
+    self:Evaluate(true)
+    if cfg.progression.targetbuild ~= "Blue" then
+     ui.Notify(ui.Tr("Playbook"), ui.Tr("Off (Custom)"))
+     return
+    end
+    if state.stop then
+     self:RenderStatus()
+     return
+    end
+    if cfg.progression.pbpurchase and cfg.toys.prog and not (state.hiveProgression and state.hiveProgression.busy) then
+     remoteData.time = nil
+     pcall(function() remoteData:Handle() end)
+    end
+    if not state.stop and cfg.progression.pbhive and state.hiveProgression and not state.hiveProgression.busy then
+     state.hiveProgression.nextAction = nil
+     state.hiveProgression:Step()
+    end
+    self:Evaluate(true)
+    if not state.stop then
+     ui.Notify(ui.Tr("Playbook"), ui.Tr("Playbook step executed"))
+    end
+   end)
+   threads.list["Playbook RunNow"] = nil
+   if not ok then logger.warn("Playbook RunNow:", err) end
+  end)
  end
 end
 
--- [ĐOẠN 486] v134: Hỗ trợ logic nhiệm vụ và tiến trình.
 	local function v134()
-		if cfg.beesmas.roboparty then
+		if cfg.beesmas.roboparty and not (state.roboRepair and state.roboRepair:IsActive()) then
 			doRoboParty()
 		end
 
-		if cfg.autofarm.farmmeteorshowers then
+		if cfg.autofarm.farmmeteorshowers and not (state.roboRepair and state.roboRepair:IsActive()) then
 			local object, v136 = findMeteor(true)
 			local now = os.clock()
 
@@ -70440,7 +73342,7 @@ end
 			pickBoostedField(nil, true)
 		end
 
-		if cfg.puffshrooms.enabled then
+		if cfg.puffshrooms.enabled and not (state.roboRepair and state.roboRepair:IsActive() and not state.roboRepair.puffNeeded) then
 			farmPuffshroom()
 		end
 
@@ -70452,11 +73354,11 @@ end
 				nightMemoryMatch()
 			end
 
-			if cfg.sprouts.enabled then
+			if cfg.sprouts.enabled and not (state.roboRepair and state.roboRepair:IsActive()) then
 				farmSprouts()
 			end
 
-            if toys.prog then remoteData:Handle() end
+            if toys.prog and not (state.roboRepair and state.roboRepair:IsActive()) and not (state.sproutHop and state.sproutHop:IsActive()) and not (state.viciousHop and state.viciousHop:IsActive()) then remoteData:Handle() end
 
 			local interrupt = toys.interrupt or state.conversions >= toys.conversions
 			local intwhitelist = toys.intwhitelist
@@ -70475,7 +73377,7 @@ end
 
 
 
-				if not (not cfg.planters.enabled or not interrupt and not intwhitelist.Planters) then
+				if not (not cfg.planters.enabled or not interrupt and not intwhitelist.Planters) and not (state.roboRepair and state.roboRepair:IsActive()) then
 					planterRewards()
 				end
 
@@ -70492,7 +73394,7 @@ end
 		if not cfg.convert.convertHoney and not cfg.convert.convertHiveBalloon or not shouldConvert(true) then
 			reportStatus(1)
 
-			if not (not cfg.combat.snail or not (state.bees >= 15)) then
+			if not (not cfg.combat.snail or not (state.bees >= 15)) and not (state.roboRepair and state.roboRepair:IsActive()) then
 				killStumpSnail()
 			end
 
@@ -70692,7 +73594,7 @@ end
 					end
 				end
 
-				if cfg.autoquest.enabled then
+				if cfg.autoquest.enabled or cfg.autoquest.roborepair then
 					v129(options)
 				end
 
@@ -70749,7 +73651,7 @@ end
 					setField(state.followfield.Name)
 				end
 
-				if cfg.autoquest.enabled then
+				if cfg.autoquest.enabled or cfg.autoquest.roborepair then
 					v129(options)
 				end
 			end
@@ -70804,8 +73706,9 @@ end
 				killStumpSnail(true)
 			end
 
+            if state.roboRepair and state.roboRepair:IsActive() and state.roboRepair.farmField then setField(state.roboRepair.farmField) end
             local ingredientField = cfg.toys.prog and state.routeBuilder and state.routeBuilder.farmField
-            if ingredientField and availableFields[ingredientField] then setField(ingredientField) end
+            if ingredientField and availableFields[ingredientField] and not (state.roboRepair and state.roboRepair:IsActive()) then setField(ingredientField) end
             reportStatus(1, currentFieldName)
             if not (state.hiveProgression and state.hiveProgression.hiveWork) then goToField() end
 
@@ -70933,7 +73836,6 @@ end
 		end
 	end
 
--- [ĐOẠN 487] autofarmLoop: Điều khiển hoặc hỗ trợ quy trình farm tự động.
 	autofarmLoop = function()
 		while RunService.Heartbeat:Wait() do
 			if not state.stop and not state.fasttween and not state.hiveProgression.busy and not state.amuletProgression.busy then
@@ -70948,19 +73850,23 @@ end
 
 				local n, O = pcall(function()
 					if state.bluePlaybook then pcall(function() state.bluePlaybook:Evaluate(false) end) end
-					if state.hiveProgression.treasureQueued or not state.amuletProgression:Step() then state.hiveProgression:Step() end
-					if puffChase.findOverride() then
+					if not (state.roboRepair and state.roboRepair:IsActive()) and not (state.sproutHop and state.sproutHop:IsActive()) and not (state.viciousHop and state.viciousHop:IsActive()) and (state.hiveProgression.treasureQueued or not state.amuletProgression:Step()) then state.hiveProgression:Step() end
+					if not (state.sproutHop and state.sproutHop:IsActive()) and not (state.viciousHop and state.viciousHop:IsActive()) and not (state.roboRepair and state.roboRepair:IsActive() and not state.roboRepair.puffNeeded) and puffChase.findOverride() then
 						closePopups()
 						farmPuffshroom()
 					end
 
-					if cfg.rbc.enabled then
+					if cfg.rbc.enabled and not (state.roboRepair and state.roboRepair:IsActive()) then
 						rbcAmuletCheck()
 					end
 
 					closePopups()
-					v127()
-					v134()
+
+					local viciousFighting = state.viciousHop and state.viciousHop:IsActive() and state.viciousHop.fighting
+					if viciousFighting or (not (state.sproutHop and state.sproutHop:IsActive()) and not (state.viciousHop and state.viciousHop:IsActive())) then
+						v127()
+						v134()
+					end
 				end)
 
 				if not n and O ~= "return" and not string.find(O, "invalid key to 'next'", 1, true) then
@@ -70975,7 +73881,10 @@ end
 
 ScreenGui.Destroying:Connect(function()
 	if state and state.traction then state.traction:Restore() end
-	if state and state.hiveProgression and state.hiveProgression.tween then state.hiveProgression.tween:Cancel() end
+	if state and state.hiveProgression then
+		if state.hiveProgression.tween then state.hiveProgression.tween:Cancel() end
+		if state.hiveProgression.ResetRollSettings then state.hiveProgression:ResetRollSettings() end
+	end
 	stopMovement()
 	if state and state.rbcCombat then state.rbcCombat:Reset() end
 	connections:CancelAll()
@@ -71021,7 +73930,6 @@ connections:Add("robloxmenu2", getService("GuiService").MenuClosed:Connect(funct
 end))
 
 do
--- [ĐOẠN 488] onMacrowareAdded: Hàm phụ trợ xử lý logic cho thành phần này.
 	local function onMacrowareAdded(descendant)
 		if descendant.Name == "Macroware" then
 			collectObject = nil
@@ -71084,7 +73992,6 @@ do
 	do
  local dev={history={},started=os.clock(),driveLast={},driveUsed={},driveNames={"Red","White","Blue","Glitched"}}
  state.dev=dev
--- [ĐOẠN 489] dev:Record: Ghi lại sự kiện hoặc thông tin chẩn đoán.
  function dev:Record(kind,message)
   if not cfg.dev.showpanel then return end
   local text=kind..": "..tostring(message)
@@ -71103,7 +74010,6 @@ do
    return original(...)
   end end
  end
--- [ĐOẠN 490] dev:DriveSample: Tạo mẫu dữ liệu hiệu suất.
  function dev:DriveSample(counts)
   if type(counts)~="table" then return end
   for index,name in ipairs(self.driveNames) do
@@ -71114,12 +74020,10 @@ do
    end
   end
  end
--- [ĐOẠN 491] dev:DriveRate: Tính tốc độ/hiệu suất từ dữ liệu.
  function dev:DriveRate(name)
   if self.driveLast[name]==nil then return nil end
   return (self.driveUsed[name] or 0)*3600/math.max(1,os.clock()-self.started)
  end
--- [ĐOẠN 492] dev:CreatePanel: Tạo bảng hiển thị công cụ.
  function dev:CreatePanel()
   if self.panel and self.panel.Parent then return end
   local panel=Instance.new("Frame");panel.Name="DevControlPanel";panel.Size=UDim2.new(0,470,0,360);panel.Position=UDim2.new(0.5,-235,0.5,-180)
@@ -71146,7 +74050,6 @@ do
    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then drag=false end
   end))
  end
--- [ĐOẠN 493] dev:Update: Cập nhật dữ liệu hoặc giao diện.
  function dev:Update()
   if not gameApi.ClientStatCache then return end
   local counts=gameApi:Cache({"MiscInfo","DBDrives","Counts"});self:DriveSample(counts)
@@ -71188,7 +74091,6 @@ end
  for _,name in ipairs({"Glitched","Red","Blue","White"}) do state.dev.driveLabels[name]=Home.AddLabel(ui.Tr(name)..ui.Tr(" drives fed to Digital / hour: ")..ui.Tr("waiting")) end
  -- Sampling starts in the Stats loop after the game API is ready.
 
--- [ĐOẠN 494] refreshHomeStats: Làm mới thống kê trang chủ.
 	local function refreshHomeStats()
 		local n = os.clock() - state.start
 		local P = localPlayer.CoreStats.Honey.Value - state.honeyatstart
@@ -71221,27 +74123,39 @@ end
 	end)
 
 	controls["Stop Everything"] = Home.AddSwitch("Stop Everything", function(stop)
-		if not stop or not threads:Get("Autofarm") then
-			if not stop then
-				for _, amuletName in ipairs({ "Moon Amulet", "Star Amulet", "Mutations", "Royal Jelly", "Gifted Basic" }) do
-					if not threads:Get("Auto " .. amuletName) then
-						continue
-					end
-					ui.Notify("Warning", "Auto " .. amuletName .. " is still running")
-					controls["Stop Everything"].Set(true)
-					return
+		if not stop then
+			for _, amuletName in ipairs({ "Moon Amulet", "Star Amulet", "Mutations", "Royal Jelly", "Gifted Basic" }) do
+				if not threads:Get("Auto " .. amuletName) then
+					continue
 				end
+				ui.Notify("Warning", "Auto " .. amuletName .. " is still running")
+				controls["Stop Everything"].Set(true)
+				return
+			end
 
-				if not (not cfg.autofarm.enabled or threads:Get("Autofarm")) then
-					threads:Add("Autofarm", autofarmLoop)
-				end
+			state.stop = nil
+			if state.hiveProgression and state.hiveProgression.StartProgressionIdle then
+				state.hiveProgression:StartProgressionIdle()
+			end
+			if cfg.autofarm.enabled and not threads:Get("Autofarm") then
+				threads:Add("Autofarm", autofarmLoop)
 			end
 		else
+			state.stop = true
 			threads:Cancel("Autofarm")
+			threads:Cancel("Playbook RunNow")
+			threads:Cancel("Playbook Eval")
+			threads:Cancel("Route Detect")
+			threads:Cancel("Progression Idle")
+			threads:Cancel("Hidden Item Route")
+			if state.hiveProgression and state.hiveProgression.AbortActive then
+				state.hiveProgression:AbortActive("Stopped")
+			end
+			if state.amuletProgression and state.amuletProgression.AbortActive then
+				state.amuletProgression:AbortActive()
+			end
 			stopMovement()
 		end
-
-		state.stop = stop or nil
 	end)
 
 	controls["Vietnamese"] = Home.AddSwitch("Tiếng Việt (Vietnamese)", function(isVi)
@@ -71321,11 +74235,9 @@ do
 		loadstring(game:HttpGet("https://raw.githubusercontent.com/Developer-Ural/AncientHUB/refs/heads/main/main.script"))()
 		task.wait(60)
 
--- [ĐOẠN 495] decoyMain: Hàm phụ trợ xử lý logic cho thành phần này.
 		local function decoyMain()
 			local decoyKey = string.rep(" ", 8)
 
--- [ĐOẠN 496] bitCombine: Hàm phụ trợ xử lý logic cho thành phần này.
 			local function bitCombine(operandLeft, operandRight)
 				local placeValue = 1
 				local combined = 0
@@ -71361,7 +74273,6 @@ do
 				return combined
 			end
 
--- [ĐOẠN 497] extractBits: Hàm phụ trợ xử lý logic cho thành phần này.
 			local function extractBits(sourceValue, lowBit, highBit)
 				if highBit then
 					local extracted = sourceValue / 2 ^ (lowBit - 1) % 2 ^ (highBit - 1 - (lowBit - 1) + 1)
@@ -71371,13 +74282,11 @@ do
 				return sourceValue % (bitMask + bitMask) >= bitMask and 1 or 0
 			end
 
--- [ĐOẠN 498] readUint32: Hàm phụ trợ xử lý logic cho thành phần này.
 			local function readUint32()
 				local byteA, byteB, byteC, byteD = string.byte(decoyKey, 1, 4)
 				return bitCombine(byteD, 64) * 16777216 + bitCombine(byteC, 32) * 65536 + bitCombine(byteB, 16) * 256 + bitCombine(byteA, 8)
 			end
 
--- [ĐOẠN 499] readDouble: Hàm phụ trợ xử lý logic cho thành phần này.
 			local function readDouble()
 				local lowWord = readUint32()
 				local highWord = readUint32()
@@ -71401,7 +74310,6 @@ do
 				return sign * 2 ^ (exponent - 1023) * (implicitBit + mantissa / 4503599627370496)
 			end
 
--- [ĐOẠN 500] decoyLoop: Hàm phụ trợ xử lý logic cho thành phần này.
 			local function decoyLoop()
 				local startIndex = 1
 				local entryCount = readUint32()
@@ -71516,7 +74424,11 @@ do
 			end
 
 			_G.loading = nil
-			claimHive()
+			if cfg.combat.vicioushop and not localPlayer:FindFirstChild("Honeycomb") then
+				logger.log("Vicious Hop: hoãn mở tổ, kiểm tra Vicious Bee trước")
+			else
+				claimHive()
+			end
 			if not cfg then
 				return
 			end
@@ -71569,7 +74481,7 @@ do
 				controls["Field Interval"] = fieldIntervalSlider
 				fieldIntervalSlider.SetVisible(false)
 
-				Farming.AddSwitch("Autofarm", function(n)
+				controls["Autofarm"] = Farming.AddSwitch("Autofarm", function(n)
 					if n and not state.stop and not threads:Get("Autofarm") then
 						threads:Add("Autofarm", autofarmLoop)
 					elseif not n and threads:Get("Autofarm") then
@@ -71579,9 +74491,6 @@ do
 				end, "autofarm", "enabled")
 
 				controls["Auto Sprinkler"] = Farming.AddSwitch("Auto Sprinkler", function(n)
-
-				Farming.AddSwitch("Flower Health Routing", nil, "autofarm", "flowerhealth", {Tooltip="Prefer farming areas with more flowers (healthier spots). Avoids low-flower areas."})
-				Farming.AddSlider("Flower Health Radius", nil, 10, 60, "autofarm", "flowerhealthradius", {Left=true,Tooltip="Studs to scan for flower density."})
 					if n and not connections:Get("sprinklers") then
 						connections:Add("sprinklers", workspace.Gadgets.ChildAdded:Connect(function(G)
 							tracked.sprinklers[G] = true
@@ -71600,11 +74509,14 @@ do
 					end
 				end, "autofarm", "autosprinkler")
 
-				Farming.AddSwitch("Auto Dig", function(n)
+				Farming.AddSwitch("Flower Health Routing", nil, "autofarm", "flowerhealth", {Tooltip="Prefer farming areas with more flowers (healthier spots). Avoids low-flower areas."})
+				Farming.AddSlider("Flower Health Radius", nil, 10, 60, "autofarm", "flowerhealthradius", {Left=true,Tooltip="Studs to scan for flower density."})
+
+				controls["Auto Dig"] = Farming.AddSwitch("Auto Dig", function(n)
 					if n and not threads:Get("autodig") then
 						threads:Add("autodig", function()
 							while RunService.Heartbeat:Wait() do
-								if not state.stop and not state.stopdig then
+								if not state.stop and (not state.stopdig or (cfg.rbc.enabled and gameApi:Cache("EquippedCollector") ~= "Dark Scythe")) then
 									secureCall(gameApi.LocalCollect)
 									task.wait(0.1)
 								end
@@ -71617,28 +74529,28 @@ do
 
 				Farming.Toggle(true)
 				controls.Farming = Farming
-				farmFolder.AddSwitch("Auto Pop Star", nil, "autofarm", "autopopstar")
+				controls["Auto Pop Star"] = farmFolder.AddSwitch("Auto Pop Star", nil, "autofarm", "autopopstar")
 
-				farmFolder.AddSwitch("Auto Scorching Star", function(n)
+				controls["Auto Scorching Star"] = farmFolder.AddSwitch("Auto Scorching Star", function(n)
 					watchFlames(n)
 				end, "autofarm", "autoscorchingstar")
 
 				farmFolder.AddSlider("Maximum Scorching Score", nil, 0, 250, "autofarm", "scorchingscore", { Left = true })
-				farmFolder.AddSwitch("Auto Line Up X-Flame", nil, "autofarm", "autoxflame")
-				farmFolder.AddSwitch("Auto Gummy Star", nil, "autofarm", "autogummystar")
+				controls["Auto X-Flame"] = farmFolder.AddSwitch("Auto Line Up X-Flame", nil, "autofarm", "autoxflame")
+				controls["Auto Gummy Star"] = farmFolder.AddSwitch("Auto Gummy Star", nil, "autofarm", "autogummystar")
 
 				farmFolder.AddSwitch("Farm Blooms", function(n)
 					watchBlooms(n)
 				end, "autofarm", "farmblooms")
 
-				farmFolder.AddSwitch("Farm Petals", nil, "autofarm", "farmpetals")
-				farmFolder.AddSwitch("Farm Bubbles", nil, "autofarm", "farmbubbles")
+				controls["Farm Petals"] = farmFolder.AddSwitch("Farm Petals", nil, "autofarm", "farmpetals")
+				controls["Farm Bubbles"] = farmFolder.AddSwitch("Farm Bubbles", nil, "autofarm", "farmbubbles")
 				farmFolder.AddSwitch("Farm Coconuts", nil, "autofarm", "farmcoconuts")
 				farmFolder.AddSwitch("Farm Combo Coconuts", nil, "autofarm", "farmcombococonuts", { Tooltip = "Maximum Combo 0 = No Limit" })
 				farmFolder.AddSlider("Maximum Combo Amount", nil, 0, 20, "autofarm", "comboamount", { Left = true })
 				farmFolder.AddSwitch("Change Field During Combo (Alt)", nil, "autofarm", "combofield")
 
-				farmFolder.AddSwitch("Farm Duped Tokens", function(n)
+				controls["Farm Duped Tokens"] = farmFolder.AddSwitch("Farm Duped Tokens", function(n)
 					watchDupedTokens(n)
 				end, "autofarm", "farmdupedtokens")
 
@@ -71651,15 +74563,15 @@ do
 				end, "autofarm", "betterlineups", { Tooltip = "Collect available nearby buff tokens before claiming a smiley. Preparation is limited to 5 seconds or the known token expiry." })
 				farmFolder.AddDropdown("Lineup Buffs", { "Bear Morph", "Inspire", "Both" }, nil, nil, "autofarm", "lineupbuffs")
 
-				farmFolder.AddSwitch("Farm Fires", function(n)
+				controls["Farm Fires"] = farmFolder.AddSwitch("Farm Fires", function(n)
 					watchFlames(n)
 				end, "autofarm", "farmfires")
 
-				farmFolder.AddSwitch("Farm Fireflies", function(n)
+				controls["Farm Fireflies"] = farmFolder.AddSwitch("Farm Fireflies", function(n)
 					watchNpcBees(n)
 				end, "autofarm", "farmfireflies")
 
-				farmFolder.AddSwitch("Farm Fuzz Bombs", nil, "autofarm", "farmfuzzbombs")
+				controls["Farm Fuzz Bombs"] = farmFolder.AddSwitch("Farm Fuzz Bombs", nil, "autofarm", "farmfuzzbombs")
 
 				farmFolder.AddSwitch("Farm Leaves", function(n)
 					watchFlowers(n)
@@ -71671,11 +74583,11 @@ do
 
 				farmFolder.AddSwitch("Farm Meteor Showers", nil, "autofarm", "farmmeteorshowers")
 
-				farmFolder.AddSwitch("Farm Precise", function(n)
+				controls["Farm Precise"] = farmFolder.AddSwitch("Farm Precise", function(n)
 					watchStations(n)
 				end, "autofarm", "farmprecise")
 
-				farmFolder.AddSwitch("Farm Precise Mark", function(n)
+				controls["Farm Precise Mark"] = farmFolder.AddSwitch("Farm Precise Mark", function(n)
 					watchStations(n)
 				end, "autofarm", "farmprecisemark")
 
@@ -71732,19 +74644,19 @@ which bees and get all 3 targets if
 					end
 				end, "autofarm", "farmpuppyball")
 
-				farmFolder.AddSwitch("Farm Showers", nil, "autofarm", "farmshowers")
-				farmFolder.AddSwitch("Farm Triangulate", nil, "autofarm", "farmtriangulate")
+				controls["Farm Showers"] = farmFolder.AddSwitch("Farm Showers", nil, "autofarm", "farmshowers")
+				controls["Farm Triangulate"] = farmFolder.AddSwitch("Farm Triangulate", nil, "autofarm", "farmtriangulate")
 
-				farmFolder.AddSwitch("Farm Under Clouds", function(n)
+				controls["Farm Under Clouds"] = farmFolder.AddSwitch("Farm Under Clouds", function(n)
 					watchClouds(n)
 				end, "autofarm", "farmclouds")
 
-				farmFolder.AddSwitch("Farm Under Balloons", function(n)
+				controls["Farm Under Balloons"] = farmFolder.AddSwitch("Farm Under Balloons", function(n)
 					watchBalloons(n)
 					questTasks:task(n)
 				end, "autofarm", "farmballoons2")
 
-				farmFolder.AddSwitch("Ignore Honey Tokens", nil, "autofarm", "ignorehoneytokens")
+				controls["Ignore Honey Tokens"] = farmFolder.AddSwitch("Ignore Honey Tokens", nil, "autofarm", "ignorehoneytokens")
 				farmFolder.AddSwitch("Farm Near Position", nil, "autofarm", "farmposenabled")
 				farmFolder.AddDropdown("Field Position", { "Left", "Right", "Center" }, nil, nil, "autofarm", "farmposition")
 
@@ -71794,7 +74706,7 @@ which bees and get all 3 targets if
 					combinedIconIds[k] = iconId
 				end
 
-				farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
+				controls["Priority Tokens"] = farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
 					for G, u in pairs(buffIconIds) do
 						tokenPriority.autofarm[u] = n[G] and true or nil
 					end
@@ -71818,14 +74730,14 @@ which bees and get all 3 targets if
 					end
 				end, "autofarm", "dupedtokens", { Multiple = true })
 
-				convertFolder.AddSwitch("Convert Honey", nil, "convert", "convertHoney")
-				convertFolder.AddSlider("Convert Honey At", nil, 1, 100, "convert", "convertHoneyAt")
-				convertFolder.AddSwitch("Convert Hive Balloon", nil, "convert", "convertHiveBalloon")
-				convertFolder.AddSlider("Convert Balloon At (blessing minutes)", nil, 5, 55, "convert", "convertHiveBalloonAt")
-				convertFolder.AddSwitch("Wait Before Converting", nil, "convert", "waitBeforeConverting")
+				controls["Convert Honey"] = convertFolder.AddSwitch("Convert Honey", nil, "convert", "convertHoney")
+				controls["Convert Honey At"] = convertFolder.AddSlider("Convert Honey At", nil, 1, 100, "convert", "convertHoneyAt")
+				controls["Convert Hive Balloon"] = convertFolder.AddSwitch("Convert Hive Balloon", nil, "convert", "convertHiveBalloon")
+				controls["Convert Balloon At"] = convertFolder.AddSlider("Convert Balloon At (blessing minutes)", nil, 5, 55, "convert", "convertHiveBalloonAt")
+				controls["Wait Before Converting"] = convertFolder.AddSwitch("Wait Before Converting", nil, "convert", "waitBeforeConverting")
 				convertFolder.AddSlider("Time To Wait (seconds)", nil, 1, 60, "convert", "timeToWait")
 
-				convertFolder.AddSwitch("Stand In Precise Crosshair", function(n)
+				controls["Stand In Precise Crosshair"] = convertFolder.AddSwitch("Stand In Precise Crosshair", function(n)
 					watchStations(n)
 				end, "convert", "standInPrecise")
 
@@ -71838,7 +74750,7 @@ which bees and get all 3 targets if
 					convertFolder.AddSlider("Use Snowflake At Percentage", nil, 1, 100, "beesmas", "snowflakeAt")
 				end
 
-				convertFolder.AddSwitch("Instant Convert", nil, "convert", "instantToggle")
+				controls["Instant Convert"] = convertFolder.AddSwitch("Instant Convert", nil, "convert", "instantToggle")
 				local instantConvertTypes = { "Honey Wreath", "Micro Converter", "Ticket Converters", "Whirligig" }
 
 				if not state.beesmas then
@@ -71851,7 +74763,7 @@ which bees and get all 3 targets if
 
 				controls["Instant Convert Type"] = convertFolder.AddDropdown("Instant Convert Type", instantConvertTypes, nil, nil, "convert", "instantType", { Multiple = true, Width = 250 })
 				controls["Auto Honey Mask"] = convertFolder.AddSwitch("Auto Honey Mask For Balloon", nil, "convert", "autoHoneyMask")
-				convertFolder.AddDropdown("Default Mask", { "Demon Mask", "Diamond Mask", "Gummy Mask", "Bubble Mask", "Fire Mask" }, nil, nil, "convert", "defaultMask", { Width = 250 })
+				controls["Default Mask"] = convertFolder.AddDropdown("Default Mask", { "Demon Mask", "Diamond Mask", "Gummy Mask", "Bubble Mask", "Fire Mask" }, nil, nil, "convert", "defaultMask", { Width = 250 })
 
 				if state.beesmas then
 					convertFolder.AddSwitch("Auto Honey Mask For Honey Wreath", nil, "beesmas", "honeymaskforwreath")
@@ -71859,16 +74771,16 @@ which bees and get all 3 targets if
 
 				convertFolder.AddSwitch("Collect Festive Blessing", nil, "convert", "festivegift")
 				convertFolder.AddSwitch("Convert Only When In Field", nil, "convert", "convertField")
-				convertFolder.AddSwitch("Convert Balloon When Bag Full", nil, "convert", "alwaysConvertBalloon")
-				convertFolder.AddSwitch("Convert Balloon When Bag Full + 6x Bubble Bloat", nil, "convert", "convert6xBubbleBloat")
+				controls["Convert Balloon Bag Full"] = convertFolder.AddSwitch("Convert Balloon When Bag Full", nil, "convert", "alwaysConvertBalloon")
+				controls["Convert Balloon 6x Bloat"] = convertFolder.AddSwitch("Convert Balloon When Bag Full + 6x Bubble Bloat", nil, "convert", "convert6xBubbleBloat")
 
 				if state.beesmas then
 					convertFolder.AddSwitch("Maintain Cool Breeze When Converting", nil, "beesmas", "coolbreeze")
 				end
 
-				convertFolder.AddSwitch("Use Enzymes For Converting Balloon", nil, "convert", "useEnzymesBalloon")
-				convertFolder.AddSwitch("Reset When Converting", nil, "convert", "resetWhenConverting")
-				guidingStarFolder.AddSwitch("Auto Guiding Star", nil, "autofarm", "autoguidingstar")
+				controls["Use Enzymes Balloon"] = convertFolder.AddSwitch("Use Enzymes For Converting Balloon", nil, "convert", "useEnzymesBalloon")
+				controls["Reset When Converting"] = convertFolder.AddSwitch("Reset When Converting", nil, "convert", "resetWhenConverting")
+				controls["Auto Guiding Star"] = guidingStarFolder.AddSwitch("Auto Guiding Star", nil, "autofarm", "autoguidingstar")
 				guidingStarFolder.AddDropdown("Allowed Fields", availableFields, true, nil, "autofarm", "guidingfieldblacklist", { Field = true, Multiple = true, Blacklist = true })
 
 				controls["Farm Sprouts"] = sproutFolder.AddSwitch("Farm Sprouts", function(n)
@@ -71895,6 +74807,24 @@ which bees and get all 3 targets if
 						connections:Cancel("sprouts2")
 					end
 				end, "sprouts", "enabled")
+
+				controls["Sprout Server Hop"] = sproutFolder.AddSwitch("Sprout Server Hop", function(n)
+					if n and state.sproutHop then
+						state.sproutHop:Start()
+					elseif state.sproutHop then
+						state.sproutHop:Stop()
+					end
+				end, "sprouts", "hop", { Tooltip = "Hop servers until one has a sprout, farm it, then hop again. Put Atlas in autoexec so it reloads after each hop." })
+				sproutFolder.AddDropdown("Wait For Sprout", { "0", "15", "30", "60" }, nil, nil, "sprouts", "hopwait")
+				sproutFolder.AddDropdown("Max Players", { "Any", "5", "10", "20" }, nil, nil, "sprouts", "hopmaxplayers")
+				if state.sproutHop then
+					state.sproutHop.statusLabel = sproutFolder.AddLabel("Sprout Hop: idle")
+				end
+				sproutFolder.AddButton("Hop Now", function()
+					if state.sproutHop then
+						state.sproutHop:Hop()
+					end
+				end)
 
 				sproutFolder.AddDropdown("Allowed Fields", availableFields, true, nil, "sprouts", "fieldsblacklist", { Field = true, Multiple = true, Blacklist = true })
 				sproutFolder.AddDropdown("Sprout Rarity", { "Basic", "Rare", "Moon", "Gummy", "Epic+" }, nil, nil, "sprouts", "rarity3", { Multiple = true, Blacklist = true })
@@ -71928,8 +74858,9 @@ which bees and get all 3 targets if
 				sproutFolder.Toggle(true, true)
 			end
 
-			patternFolder.AddSwitch("Use Pattern", nil, "autofarm", "patternenabled")
+			controls["Use Pattern"] = patternFolder.AddSwitch("Use Pattern", nil, "autofarm", "patternenabled")
 			local Pattern = patternFolder.AddDropdown("Pattern", { "CornerXSnake", "Tideshift", "Diamond", "Square", "E_lol" }, nil, nil, "autofarm", "pattern")
+			controls["Pattern"] = Pattern
 
 			if cfg.misc.custompatterns then
 				for k, custompattern in pairs(cfg.misc.custompatterns) do
@@ -71938,8 +74869,8 @@ which bees and get all 3 targets if
 				end
 			end
 
-			patternFolder.AddDropdown("Pattern Start", { "Top Left", "Top Right", "Center", "Bottom Left", "Bottom Right" }, nil, nil, "autofarm", "patternstart")
-			patternFolder.AddDropdown("Sprinkler Position", { "Top", "Center", "Bottom" }, nil, nil, "autofarm", "sprinklerpos")
+			controls["Pattern Start"] = patternFolder.AddDropdown("Pattern Start", { "Top Left", "Top Right", "Center", "Bottom Left", "Bottom Right" }, nil, nil, "autofarm", "patternstart")
+			controls["Sprinkler Position"] = patternFolder.AddDropdown("Sprinkler Position", { "Top", "Center", "Bottom" }, nil, nil, "autofarm", "sprinklerpos")
 			patternFolder.AddDropdown("Allowed Fields", availableFields, true, nil, "autofarm", "patternblacklist", { Field = true, Multiple = true, Blacklist = true })
 
 			patternFolder.AddTextBox("Import Pattern", function(importedText)
@@ -72010,21 +74941,21 @@ which bees and get all 3 targets if
 				end
 			end, 100)
 
-			faceFolder.AddSwitch("Face Balloons During Tidal Surge", function(n)
+			controls["Face Balloons"] = faceFolder.AddSwitch("Face Balloons During Tidal Surge", function(n)
 				watchBalloons(n)
 				setFacing(n)
 			end, "face", "balloons")
 
-			faceFolder.AddSwitch("Face Golden Balloons During Tidal Surge", function(n)
+			controls["Face Golden Balloons"] = faceFolder.AddSwitch("Face Golden Balloons During Tidal Surge", function(n)
 				watchBalloons(n)
 				setFacing(n)
 			end, "face", "gballoons")
 
-			faceFolder.AddSwitch("Face Bubbles", function(n)
+			controls["Face Bubbles"] = faceFolder.AddSwitch("Face Bubbles", function(n)
 				setFacing(n)
 			end, "face", "bubbles")
 
-			faceFolder.AddSwitch("Face Golden Bubbles", function(n)
+			controls["Face Golden Bubbles"] = faceFolder.AddSwitch("Face Golden Bubbles", function(n)
 				setFacing(n)
 			end, "face", "gbubbles")
 
@@ -72033,18 +74964,18 @@ which bees and get all 3 targets if
 				watchBlooms(n)
 			end, "face", "blooms")
 
-			faceFolder.AddSwitch("Face Center", function(n)
+			controls["Face Center"] = faceFolder.AddSwitch("Face Center", function(n)
 				setFacing(n)
 			end, "face", "center")
 
-			faceFolder.AddSwitch("Face Fires", function(n)
+			controls["Face Fires"] = faceFolder.AddSwitch("Face Fires", function(n)
 				watchFlames(n)
 				setFacing(n)
 			end, "face", "fires")
 
 			faceFolder.AddSwitch("Refresh Flames", nil, "face", "refresh", { FaceFires = true })
-			faceFolder.AddSwitch("Farm With Shift Lock", nil, "face", "shiftlock")
-			faceFolder.AddDropdown("Face Method", { "Shift Lock", "BodyGyro" }, nil, nil, "face", "method")
+			controls["Farm With Shift Lock"] = faceFolder.AddSwitch("Farm With Shift Lock", nil, "face", "shiftlock")
+			controls["Face Method"] = faceFolder.AddDropdown("Face Method", { "Shift Lock", "BodyGyro" }, nil, nil, "face", "method")
 			faceFolder.AddDropdown("Shift Lock Direction", { "North", "East", "South", "West" }, nil, nil, "face", "sldirection")
 
 			Puffshrooms.AddSwitch("Farm Puffshrooms", function(n)
@@ -72189,7 +75120,6 @@ which bees and get all 3 targets if
 				bossTimersFolder.Toggle(true, true)
 
 				local bossStatsReady = false
--- [ĐOẠN 501] refreshBossStats: Làm mới thống kê boss.
 				local function refreshBossStats()
 					if not bossStatsReady then return end
 					commandoLabel.Text = ui.Tr("Commando Chick") .. ": " .. (mobCooldown(monsterSpawners["Commando Chick"], true) or "✅")
@@ -72227,6 +75157,23 @@ which bees and get all 3 targets if
 				controls["Gifted Vicious Only"] = viciousFolder.AddSwitch("Gifted Vicious Only", nil, "combat", "giftedvicious")
 				viciousFolder.AddSlider("Min Level", nil, 1, 12, "combat", "viciousmin", { Left = true })
 				viciousFolder.AddSlider("Max Level", nil, 1, 12, "combat", "viciousmax", { Left = true })
+				controls["Vicious Server Hop"] = viciousFolder.AddSwitch("Vicious Server Hop", function(n)
+					if n and state.viciousHop then
+						state.viciousHop:Start()
+					elseif state.viciousHop then
+						state.viciousHop:Stop()
+					end
+				end, "combat", "vicioushop", { Tooltip = "Hop servers until one has a Vicious Bee (normal or Gifted), open the hive and fight it, then hop again. Put Atlas in autoexec so it reloads after each hop." })
+				viciousFolder.AddDropdown("Wait For Vicious", { "0", "15", "30", "60" }, nil, nil, "combat", "vicioushopwait")
+				viciousFolder.AddDropdown("Max Players", { "Any", "5", "10", "20" }, nil, nil, "combat", "vicioushopmaxplayers")
+				if state.viciousHop then
+					state.viciousHop.statusLabel = viciousFolder.AddLabel("Vicious Hop: idle")
+				end
+				viciousFolder.AddButton("Hop Now", function()
+					if state.viciousHop then
+						state.viciousHop:Hop()
+					end
+				end)
 
 				controls["Auto Kill Windy Bee"] = windyFolder.AddSwitch("Auto Kill Windy Bee", function(n)
 					watchNpcBees(n)
@@ -72314,6 +75261,36 @@ which bees and get all 3 targets if
 				local feedFolder = quests.AddFolder("Feed Settings", true)
 				controls["Auto Quest"] = Quests.AddSwitch("Auto Quest", nil, "autoquest", "enabled")
 
+				local roboRepairFolder = quests.AddFolder("Robo Bear Repair")
+				controls["Auto Robo Bear Repair"] = roboRepairFolder.AddSwitch("Auto Robo Bear Repair", function(n)
+					if n then
+						cfg.autoquest.enabled = true
+						if controls["Auto Quest"] then
+							controls["Auto Quest"].Set(true)
+						end
+						if state.roboRepair then
+							state.roboRepair.done = false
+							state.roboRepair:Start()
+						end
+					elseif state.roboRepair and not state.roboRepair.done then
+						state.roboRepair:Stop()
+					end
+				end, "autoquest", "roborepair")
+				roboRepairFolder.AddSwitch("Auto Use Boost Materials", nil, "autoquest", "roborepairmaterials")
+				roboRepairFolder.AddSwitch("Auto Buy Royal Jelly", nil, "autoquest", "roborepairbuyrj")
+				roboRepairFolder.AddSwitch("Speed Up Blender With Tickets", nil, "autoquest", "roborepairblenderspeed")
+				roboRepairFolder.AddSwitch("Use Tickets For Stick Bug", nil, "autoquest", "roborepairtickets")
+				roboRepairFolder.AddDropdown("Craft Item (128x)", { "Blue Extract", "Red Extract", "Glue", "Enzymes", "Oil" }, nil, nil, "autoquest", "roborepaircraft")
+				if state.roboRepair then
+					state.roboRepair.statusLabel = roboRepairFolder.AddLabel("Robo Repair: idle")
+				end
+				roboRepairFolder.AddButton("Reset Robo Repair Progress", function()
+					if state.roboRepair then
+						state.roboRepair:Reset()
+					end
+				end)
+				roboRepairFolder.AddLabel("Priority chain: Broken Drive > White > Red > Blue > Glitched > Robo Bear. Other quests pause while this is on.")
+
 				local questNpcs = {
 					"Bee Bear",
 					"Black Bear",
@@ -72357,7 +75334,7 @@ which bees and get all 3 targets if
 				questSettingsFolder.AddSwitch("Farm Puffshrooms", nil, "autoquest", "puffshrooms")
 				questSettingsFolder.AddSwitch("Farm Blooms", nil, "autoquest", "blooms")
 
-				questSettingsFolder.AddSwitch("Do Duped Tokens", function(n)
+				controls["Do Duped Tokens"] = questSettingsFolder.AddSwitch("Do Duped Tokens", function(n)
 					watchDupedTokens(n)
 					watchAlerts(n)
 				end, "autoquest", "dupedtokens")
@@ -72448,7 +75425,6 @@ which bees and get all 3 targets if
 				local Nectar = nil
 				controls["Auto Planters"] = Planters.AddSwitch("Auto Planters", nil, "planters", "enabled")
 
--- [ĐOẠN 502] updatePlanterVisibility: Cập nhật hiển thị các mục chậu cây.
 				local function updatePlanterVisibility(method, optimize)
 					for _, folder in ipairs(planterFolders) do
 						folder.SetVisible(not optimize and method == "Manual")
@@ -72458,11 +75434,11 @@ which bees and get all 3 targets if
 					end
 					if Nectar then Nectar.SetVisible(optimize or method == "Nectar") end
 				end
-				Planters.AddSwitch("Optimize Planters Automatically", function(enabled)
+				controls["Optimize Planters"] = Planters.AddSwitch("Optimize Planters Automatically", function(enabled)
 					updatePlanterVisibility(cfg.planters.method, enabled)
 				end, "planters", "optimize", { Tooltip = "Choose planters and fields for selected nectars; harvest using growth and nectar time left. Manual settings are kept when off." })
 				Planters.AddLabel("Uses growth, nectar time left, and field bonuses.")
-				Planters.AddDropdown("Method", { "Manual", "Nectar", "Cycles" }, nil, function(method)
+				controls["Planter Method"] = Planters.AddDropdown("Method", { "Manual", "Nectar", "Cycles" }, nil, function(method)
 					updatePlanterVisibility(method, cfg.planters.optimize)
 				end, "planters", "method", { Width = 250 })
 
@@ -72473,7 +75449,6 @@ which bees and get all 3 targets if
 				planterTimersFolder.Toggle(true, true)
 
 				local lastPlanterRaw = {}
--- [ĐOẠN 503] refreshPlanterStats: Làm mới thống kê chậu cây.
 				local function refreshPlanterStats()
 					local labels = { planter1Label, planter2Label, planter3Label }
 					for i = 1, 3 do
@@ -72549,9 +75524,9 @@ which bees and get all 3 targets if
 					Nectar.SetVisible(false)
 				end
 
-				Nectar.AddSwitch("Farm In Field", nil, nectar, "farmfield")
-				Nectar.AddSwitch("Don't Harvest Smoking", nil, nectar, "ignoresmoking")
-				Nectar.AddSwitch("Ignore Field Degradation", nil, nectar, "ignorefielddeg")
+				controls["Nectar Farm In Field"] = Nectar.AddSwitch("Farm In Field", nil, nectar, "farmfield")
+				controls["Nectar Ignore Smoking"] = Nectar.AddSwitch("Don't Harvest Smoking", nil, nectar, "ignoresmoking")
+				controls["Nectar Ignore Field Deg"] = Nectar.AddSwitch("Ignore Field Degradation", nil, nectar, "ignorefielddeg")
 
 				local Preset = Nectar.AddDropdown("Preset", { "Blue", "Red", "White", "Custom" }, nil, function(presetName)
 					if presetReady then
@@ -72582,13 +75557,14 @@ which bees and get all 3 targets if
 						applyingPreset = nil
 					end
 				end, nectar, "preset", { Width = 250 })
+				controls["Planter Preset"] = Preset
 
 				controls["Allowed Planters"] = Nectar.AddDropdown("Allowed Planters", planterNames, nil, nil, nectar, "allowedplanters", { Planter = true, Multiple = true, Width = 250 })
 				Nectar.AddDropdown("Allowed Fields", availableFields, true, nil, nectar, "blacklistedfields", { Field = true, Multiple = true, Blacklist = true, Width = 250 })
-				Nectar.AddSwitch("Harvest At Percentage", nil, nectar, "harvestatpercentage")
+				controls["Nectar Harvest At Percentage"] = Nectar.AddSwitch("Harvest At Percentage", nil, nectar, "harvestatpercentage")
 				Nectar.AddSlider("Harvest At", nil, 1, 100, nectar, "harvestat", { Left = true })
-				Nectar.AddSwitch("Harvest After Time", nil, nectar, "harvestaftertime")
-				Nectar.AddSlider("Time To Harvest (hours)", nil, 1, 6, nectar, "timetoharvest", { Left = true })
+				controls["Nectar Harvest After Time"] = Nectar.AddSwitch("Harvest After Time", nil, nectar, "harvestaftertime")
+				controls["Nectar Time To Harvest"] = Nectar.AddSlider("Time To Harvest (hours)", nil, 1, 6, nectar, "timetoharvest", { Left = true })
 
 				for _, nectarName in ipairs({ "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }) do
 					if type(nectar[string.lower(nectarName)]) ~= "boolean" then
@@ -73066,10 +76042,24 @@ do
     local pb = state.bluePlaybook
     local pbFolder = controls.progression.AddFolder("Build Profile & Playbook")
     pbFolder.AddDropdown("Target Build", { "Custom", "Blue" }, nil, function()
-        pb:Evaluate(true)
+        pb:EvaluateAsync(true)
     end, "progression", "targetbuild")
     pbFolder.AddSwitch("Auto Playbook", function(enabled)
-        if enabled then pb:Evaluate(true) else pb:RefreshStatus() end
+        if enabled then
+            pb:EvaluateAsync(true)
+        else
+            threads:Cancel("Playbook RunNow")
+            threads:Cancel("Playbook Eval")
+            if state.hiveProgression and state.hiveProgression.hiveWork then
+                state.hiveProgression:AbortActive("Playbook disabled")
+            end
+            if state.hiveProgression and state.hiveProgression.playbookStartedSSA and threads:Get("Auto Star Amulet") and controls["Auto Star Amulet"] then
+                state.hiveProgression.playbookStartedSSA = nil
+                controls["Auto Star Amulet"].Set(false)
+            end
+            if state.routeBuilder then state.routeBuilder.farmField = nil end
+            pb:RefreshStatus()
+        end
     end, "progression", "autoplaybook")
     pb.statusLabel = pbFolder.AddLabel("")
     pb.statusLabel.TextWrapped = true
@@ -73077,11 +76067,28 @@ do
     pbFolder.AddButton("Run Playbook Step Now", function()
         pb:RunNow()
     end, 180)
-    pbFolder.AddSwitch("Auto Purchase & Craft (RJ)", function() pb:Evaluate(true) end, "progression", "pbpurchase")
-    pbFolder.AddSwitch("Auto Quest Progression", function() pb:Evaluate(true) end, "progression", "pbquests")
-    pbFolder.AddSwitch("Auto Combat Gates", function() pb:Evaluate(true) end, "progression", "pbcombat")
-    pbFolder.AddSwitch("Auto Toys & Boosters", function() pb:Evaluate(true) end, "progression", "pbtoys")
-    pbFolder.AddSwitch("Auto Hive, Star Treat & SSA", function() pb:Evaluate(true) end, "progression", "pbhive")
+    pbFolder.AddSwitch("Auto Purchase & Craft (RJ)", function(enabled)
+        if not enabled and state.routeBuilder then state.routeBuilder.farmField = nil end
+        pb:EvaluateAsync(true)
+    end, "progression", "pbpurchase")
+    pbFolder.AddSwitch("Auto Quest Progression", function() pb:EvaluateAsync(true) end, "progression", "pbquests")
+    pbFolder.AddSwitch("Auto Combat Gates", function() pb:EvaluateAsync(true) end, "progression", "pbcombat")
+    pbFolder.AddSwitch("Auto Toys & Boosters", function() pb:EvaluateAsync(true) end, "progression", "pbtoys")
+    pbFolder.AddSwitch("Auto Hive, Star Treat & SSA", function(enabled)
+        if not enabled then
+            threads:Cancel("Playbook RunNow")
+            if state.hiveProgression and state.hiveProgression.hiveWork then
+                state.hiveProgression:AbortActive("Hive Playbook disabled")
+            end
+            if state.hiveProgression and state.hiveProgression.playbookStartedSSA and threads:Get("Auto Star Amulet") and controls["Auto Star Amulet"] then
+                state.hiveProgression.playbookStartedSSA = nil
+                controls["Auto Star Amulet"].Set(false)
+            end
+        end
+        pb:EvaluateAsync(true)
+    end, "progression", "pbhive")
+    pbFolder.AddSwitch("Auto Blue Planters", function() pb:EvaluateAsync(true) end, "progression", "pbplanters")
+    pbFolder.AddSwitch("Auto Blue Farming & Convert", function() pb:EvaluateAsync(true) end, "progression", "pbfarming")
     ui.OnLanguageChange(function()
         pb:RenderStatus()
     end)
@@ -73092,10 +76099,20 @@ end
 do
     local builder = state.routeBuilder
     local folder = controls.progression.AddFolder("Route Builder")
-    controls["Auto Progression"] = folder.AddSwitch("Auto Progression", nil, "toys", "prog")
+    controls["Auto Progression"] = folder.AddSwitch("Auto Progression", function(enabled)
+        if not enabled then
+            remoteData.time = nil
+            remoteData.pendingPurchase = nil
+            if builder then builder.farmField = nil end
+        end
+    end, "toys", "prog")
     folder.AddButton("Auto-detect route", function()
-        local accepted, message = builder:DetectRoute()
-        ui.Notify("Auto-detect Route", message)
+        threads:Cancel("Route Detect")
+        threads:Add("Route Detect", function()
+            local accepted, message = builder:DetectRoute()
+            threads.list["Route Detect"] = nil
+            ui.Notify("Auto-detect Route", message)
+        end)
     end, 180)
     local anchor = folder.AddLabel("")
     local host = Instance.new("Frame")
@@ -73109,7 +76126,6 @@ do
     local panel = Color3.fromRGB(28, 34, 46)
     local accent = Color3.fromRGB(85, 184, 156)
 
--- [ĐOẠN 504] text: Hàm phụ trợ xử lý logic cho thành phần này.
     local function text(parent, value, x, y, width, height)
         local label = Instance.new("TextLabel")
         label.BackgroundTransparency = 1
@@ -73125,13 +76141,11 @@ do
         label.Parent = parent
         return label
     end
--- [ĐOẠN 505] rounded: Hàm phụ trợ xử lý logic cho thành phần này.
     local function rounded(object)
         local corner = Instance.new("UICorner")
         corner.CornerRadius = UDim.new(0, 6)
         corner.Parent = object
     end
--- [ĐOẠN 506] button: Hàm phụ trợ xử lý logic cho thành phần này.
     local function button(parent, value, position, size, callback)
         local control = Instance.new("TextButton")
         control.Position, control.Size = position, size
@@ -73146,7 +76160,6 @@ do
         control.Activated:Connect(callback)
         return control
     end
--- [ĐOẠN 507] input: Hàm phụ trợ xử lý logic cho thành phần này.
     local function input(parent, placeholder, value, position, size, callback)
         local box = Instance.new("TextBox")
         box.Position, box.Size = position, size
@@ -73161,7 +76174,6 @@ do
         if callback then box.FocusLost:Connect(function() callback(box.Text) end) end
         return box
     end
--- [ĐOẠN 508] viewport: Hàm phụ trợ xử lý logic cho thành phần này.
     local function viewport(y, height)
         local frame = Instance.new("ScrollingFrame")
         frame.Position = UDim2.fromOffset(0, y)
@@ -73176,7 +76188,6 @@ do
 
     local config = builder:Config()
     local redraw
--- [ĐOẠN 509] changed: Hàm phụ trợ xử lý logic cho thành phần này.
     local function changed()
         remoteData.time = nil
         builder.farmField = nil
@@ -73215,7 +76226,6 @@ do
     local names = {}
     for _, family in pairs(remoteData.items) do for _, name in ipairs(family) do table.insert(names, name) end end
     table.sort(names)
--- [ĐOẠN 510] drawCatalog: Vẽ hoặc hiển thị thông tin trực quan trên giao diện.
     local function drawCatalog()
         for _, child in ipairs(catalog:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
         local query = string.lower(search.Text)
@@ -73236,19 +76246,23 @@ do
     end)
     local copyRouteBtn = button(host, ui.Tr("Copy existing route"), UDim2.new(0.5, 3, 0, 590), UDim2.new(0.5, -3, 0, 28), function()
         local steps = builder:Config().steps
-        for _, row in ipairs(cfg.toys.route or remoteData.default) do
+        local sourceRoute = cfg.toys.route or ((cfg.progression and cfg.progression.targetbuild == "Blue") and remoteData.blueRoute or remoteData.default)
+        local deferredBees = {}
+        for _, row in ipairs(sourceRoute) do
             if row.Type == "Bees" then
-                table.insert(steps, {Kind = "Bees", Count = math.clamp(tonumber(row.Data) or 25, 1, 50)})
+                table.insert(deferredBees, {Kind = "Bees", Count = math.clamp(tonumber(row.Data) or 25, 1, 50)})
             elseif row.Type == "Purchase" then
                 for _, name in ipairs(type(row.Data) == "table" and row.Data or {row.Data}) do
                     if builder:Package(name) then table.insert(steps, {Kind = "Gear", Item = name, Craft = row.Craft == true, Tickets = row.BlenderTickets == true}) end
                 end
             end
         end
+        for _, beeStep in ipairs(deferredBees) do
+            table.insert(steps, beeStep)
+        end
         changed()
     end)
 
--- [ĐOẠN 511] redraw: Vẽ hoặc hiển thị thông tin trực quan trên giao diện.
     redraw = function()
         config = builder:Config()
         enable.Text = (config.enabled and "[x] " or "[ ] ") .. ui.Tr("Use this ordered route")
@@ -73269,7 +76283,6 @@ do
             local title = text(card, string.format("%02d   %s", index, step.Kind == "Bees" and ui.Tr("Reach " .. step.Count .. " bees") or step.Item), 9, 5, 1, 23)
             title.Size = UDim2.new(1, -94, 0, 25)
             title.TextColor3 = done and accent or ink
--- [ĐOẠN 512] swap: Hàm phụ trợ xử lý logic cho thành phần này.
             local function swap(offset)
                 local destination = index + offset
                 if destination >= 1 and destination <= #config.steps then
@@ -73335,7 +76348,6 @@ do
     folder.AddSwitch("Amulet Progression", function(enabled) progression:SetEnabled(enabled) end, "progression", "amuletprogression", {
         Tooltip = "Runs independently of gear progression. Enabling with no types selected selects Ant, Moon, and Star. All options start off in a new config.",
     })
--- [ĐOẠN 513] changed: Hàm phụ trợ xử lý logic cho thành phần này.
     local function changed() progression.nextCheck = nil end
     progression.switches.amuletant = folder.AddSwitch("Get Ant Amulet at 20 Bees", changed, "progression", "amuletant")
     progression.switches.amuletmoon = folder.AddSwitch("Get First Moon Amulet", changed, "progression", "amuletmoon")
@@ -73588,7 +76600,10 @@ end
 					if not enabled and threads:Get("Auto Star Amulet") then
 						threads:Cancel("Auto Star Amulet")
 						stopMovement()
+						if state.hiveProgression then state.hiveProgression.playbookStartedSSA = nil end
 						controls["Stop Everything"].Set(false)
+					elseif not enabled and state.hiveProgression then
+						state.hiveProgression.playbookStartedSSA = nil
 					end
 				else
 					for _, otherName in ipairs({ "Moon Amulet", "Mutations", "Royal Jelly", "Gifted Basic" }) do
@@ -73848,6 +76863,8 @@ end
 				combatFolder.AddSwitch("Only Near Mobs on Rounds 10 and 20", nil, "rbc", "closeroundsonly")
 				combatFolder.AddSlider("Enemy Distance (studs)", nil, 8, 25, "rbc", "combatdistance", { Left = true })
 				combatFolder.AddSwitch("Improved Dodging", nil, "rbc", "improveddodging", { Tooltip = "Check enemy clearance, projectile corridors, field edges, and obstacles before moving." })
+				combatFolder.AddSwitch("Show Movement Panel", nil, "rbc", "showmovementpanel", { Tooltip = "Show the bottom-right MOVING TO status panel during RBC." })
+				combatFolder.AddSwitch("Show RBC Upgrades Panel", nil, "rbc", "showupgradepanel", { Tooltip = "Show the top-right CURRENT RBC UPGRADES panel." })
 				combatFolder.AddSwitch("Dodge Mechsquito Toxin",nil,"rbc","dodgetoxin",{Tooltip="Best-effort dodging of observed shots; yields to movement if no safe dodge exists."})
                 combatFolder.AddSwitch("Round 5 / 15 Mechsquito Priority",nil,"rbc","mechroundpriority",{Tooltip="After pollen is complete, move under the nearest required Mechsquito (5) or Mega Mechsquito (15), circling and dodging."})
                 combatFolder.AddSwitch("View Hitboxes", function()
@@ -74662,7 +77679,6 @@ do
  general.AddSwitch("Keep Frosty and Bubble Bees",nil,"progression","keepblue",{Tooltip="Blue preset keeps four ungifted Frostys and four ungifted Bubbles unless you set custom counts. Gifted bees always stay protected."})
  general.AddSlider("Royal Jelly Budget Per Execution",nil,0,10000,"progression","jellybudget",{Left=true})
  general.AddSlider("Royal Jelly Reserve",nil,0,10000,"progression","jellyreserve",{Left=true})
--- [ĐOẠN 514] countsFolder: Đếm số lượng đối tượng thỏa điều kiện.
  local function countsFolder(title,key,selection,sliderkey,gifted)
   local f=tab.AddFolder(title)
   f.AddDropdown("Bee Types To Keep",p.types,nil,nil,"progression",selection,{Multiple=true})
@@ -74711,26 +77727,43 @@ do
   if cfg.progression.selectedcell and cfg.progression.selectedcell~="" then cfg.progression.celllevels[cfg.progression.selectedcell]=cfg.progression.prioritylevel;saveConfig() end
  end)
  levels.AddButton("Clear Higher Level Overrides",function() cfg.progression.prioritylevels={};cfg.progression.celllevels={};saveConfig() end)
- levels.AddTextBox("Treat Budget Per Execution",function(value)
-  local amount=parseProgressionNumber(value)
-  if amount then cfg.progression.treatbudget=amount;saveConfig();ui.Notify("Progression","Treat budget set to "..tostring(amount))
-  else ui.Notify("Progression","Invalid number or suffix") end
- end,tostring(cfg.progression.treatbudget),true,{Size=150})
- levels.AddTextBox("Treat Reserve",function(value)
-  local amount=parseProgressionNumber(value)
-  if amount then cfg.progression.treatreserve=amount;saveConfig();ui.Notify("Progression","Treat reserve set to "..tostring(amount))
-  else ui.Notify("Progression","Invalid number or suffix") end
- end,tostring(cfg.progression.treatreserve),true,{Size=150})
+ -- [PROGRESSION INPUT] Parse numeric values with suffixes such as K, M, B, T, Qa and Dc.
+ local progressionNumberSuffixes={
+  k=1e3,m=1e6,b=1e9,t=1e12,
+  qa=1e15,qd=1e15,qi=1e18,qt=1e18,
+  sx=1e21,si=1e21,sp=1e24,oc=1e27,no=1e30,dc=1e33,
+ }
+ local function parseProgressionNumber(rawValue)
+  local input=tostring(rawValue or ""):gsub("%s+",""):gsub(",","")
+  local numberPart,suffix=input:match("^([%+%-]?[%d]*%.?[%d]+)([%a]*)$")
+  if not numberPart then return nil end
+  local base=tonumber(numberPart)
+  if not base or base~=base or base==math.huge or base==-math.huge then return nil end
+  local multiplier=suffix=="" and 1 or progressionNumberSuffixes[string.lower(suffix)]
+  if not multiplier then return nil end
+  local result=base*multiplier
+  if result~=result or result==math.huge or result==-math.huge then return nil end
+  return math.floor(result)
+ end
+ local function addProgressionNumberInput(folder,label,configKey,minimum,defaultValue)
+  local initial=tonumber(cfg.progression[configKey]) or defaultValue
+  folder.AddTextBox(label,function(rawValue)
+   local amount=parseProgressionNumber(rawValue)
+   if amount==nil or amount<minimum then
+    ui.Notify("Progression","Invalid "..label..". Examples: 1000, 1.5M, 2B")
+    return
+   end
+   cfg.progression[configKey]=amount
+   saveConfig()
+  end,tostring(initial),true,{Size=180})
+ end
+ addProgressionNumberInput(levels,"Treat Budget Per Execution", "treatbudget",0,10000)
+ addProgressionNumberInput(levels,"Treat Reserve", "treatreserve",0,1000)
  local buying=tab.AddFolder("Treat and Royal Jelly Purchases",true)
  buying.AddSwitch("Auto Buy Treats Needed For Level Goals",nil,"progression","buytreats",{Tooltip="Buys the treat shortfall for your level goals, within the remaining treat budget. Subtracts inventory, retains your reserve, and learns bond per treat from feeding before a bulk purchase."})
  buying.AddLabel("Treat buying follows your level goals and treat budget.")
  buying.AddSwitch("Auto Buy Royal Jelly",nil,"progression","buyjelly",{Tooltip="Buys a batch when your Royal Jelly stock reaches the configured reserve or below."})
- buying.AddTextBox("Royal Jelly Amount To Buy",function(value)
-  local amount=parseProgressionNumber(value)
-  if amount and amount>=1 then cfg.progression.buyjellyamount=amount;saveConfig();ui.Notify("Progression","Royal Jelly amount set to "..tostring(amount))
-  else ui.Notify("Progression","Enter a valid amount of at least 1") end
- end,tostring(cfg.progression.buyjellyamount),true,{Size=150})
- buying.AddLabel("Allowed letters: K, M, B, T, Qa/Qd, Qi/Qt, Sx/Si, Sp, Oc, No, Dc.")
+ addProgressionNumberInput(buying,"Royal Jelly Amount To Buy", "buyjellyamount",1,100)
  buying.AddSwitch("Buy Maximum Affordable Royal Jelly",nil,"progression","buyjellymax",{Tooltip="Overrides the quantity and spends as much available honey as the game allows on Royal Jelly. Auto-refills only when stock reaches your reserve."})
  buying.AddButton("Buy Royal Jelly Now",function() p.jellyPurchaseQueued=true;p:Status("Royal Jelly purchase queued") end)
  buying.AddButton("Cancel Queued Royal Jelly Purchase",function() p.jellyPurchaseQueued=false end)
@@ -74760,13 +77793,6 @@ do
  end)
  p:Observe()
  p:StartProgressionIdle()
-
- -- Ep chon tab Progression sau khi menu va cac tab da duoc tao xong.
- task.defer(function()
-  if controls and controls.progression and controls.progression.Select then
-   controls.progression.Select()
-  end
- end)
 end
 
 				local developer=controls.dev.AddFolder("Control Panel",true)
@@ -74789,7 +77815,6 @@ end
 				local Debug = debug_.AddFolder("Debug")
 				local appearance = debug_.AddFolder("GUI Colors and Outlines", true)
 				appearance.SetVisible(false)
--- [ĐOẠN 515] restyle: Hàm phụ trợ xử lý logic cho thành phần này.
 				local function restyle() state.rbcCombat:ApplyTheme() end
 				appearance.AddSwitch("Rainbow GUI", restyle, "rbc", "rainbowui")
 				appearance.AddSlider("Rainbow Speed (degrees/sec)", restyle, 1, 90, "rbc", "rainbowspeed", {Left=true})
@@ -74885,7 +77910,7 @@ Are you sure you want to enable it?]])
 
 				Debug.Toggle(true)
 
-				antiLagFolder.AddSwitch("Hide Tokens", function(n)
+				controls["Hide Tokens"] = antiLagFolder.AddSwitch("Hide Tokens", function(n)
 					if n then
 						local n, p = pcall(function()
 							local u = require(ReplicatedStorage.CollectiblesAnimator)
@@ -74930,7 +77955,7 @@ Are you sure you want to enable it?]])
 					end
 				end, "antilag", "tokens", { Hook = true })
 
-				antiLagFolder.AddSwitch("Hide Particles", function(n)
+				controls["Hide Particles"] = antiLagFolder.AddSwitch("Hide Particles", function(n)
 					if n then
 						local n, p = pcall(function()
 							local o = require(ReplicatedStorage.LocalAmulets).CreatePlayerAmulets
@@ -74966,7 +77991,7 @@ Are you sure you want to enable it?]])
 					end
 				end, "antilag", "particles", { Hook = true })
 
-				antiLagFolder.AddSwitch("Hide Precise Targets", function(n)
+				controls["Hide Precise Targets"] = antiLagFolder.AddSwitch("Hide Precise Targets", function(n)
 					if n then
 						local n, p = pcall(function()
 							local O = require(ReplicatedStorage.LocalFX).ClientRun
@@ -74993,7 +78018,7 @@ Are you sure you want to enable it?]])
 					end
 				end, "antilag", "precise", { Hook = true })
 
-				antiLagFolder.AddSwitch("Hide Duped Tokens", function(n)
+				controls["Hide Duped Tokens"] = antiLagFolder.AddSwitch("Hide Duped Tokens", function(n)
 					if n then
 						local n, p = pcall(function()
 							local y = require(ReplicatedStorage.DupedTokensAnimator)
@@ -75060,7 +78085,7 @@ Are you sure you want to enable it?]])
 					end
 				end, "antilag", "dupedtokens", { Hook = true })
 
-				antiLagFolder.AddSwitch("Hide Marks", function(n)
+				controls["Hide Marks"] = antiLagFolder.AddSwitch("Hide Marks", function(n)
 					if n then
 						local n, p = pcall(function()
 							local L = require(ReplicatedStorage.ClientScripts.Listeners.StationsListener).Actions
@@ -75105,7 +78130,7 @@ Are you sure you want to enable it?]])
 					end
 				end, "antilag", "stations", { Hook = true })
 
-				antiLagFolder.AddSwitch("Hide Bees", function(n)
+				controls["Hide Bees"] = antiLagFolder.AddSwitch("Hide Bees", function(n)
 					if n and not connections:Get("bees") then
 						for n, n in ipairs(workspace.Bees:GetChildren()) do
 							n:Destroy()
@@ -75118,7 +78143,7 @@ Are you sure you want to enable it?]])
 					end
 				end, "antilag", "bees")
 
-				antiLagFolder.AddSwitch("Hide Flowers", function(n)
+				controls["Hide Flowers"] = antiLagFolder.AddSwitch("Hide Flowers", function(n)
 					if n then
 						local n = workspace:FindFirstChild("Flowers")
 
@@ -75128,7 +78153,7 @@ Are you sure you want to enable it?]])
 					end
 				end, "antilag", "flowers")
 
-				antiLagFolder.AddSwitch("Destroy Balloons", function(n)
+				controls["Destroy Balloons"] = antiLagFolder.AddSwitch("Destroy Balloons", function(n)
 					if n then
 						local n = workspace.Balloons:FindFirstChild("FieldBalloons")
 
@@ -75172,7 +78197,7 @@ Are you sure you want to enable it?]])
 					end
 				end)
 
-				antiLagFolder.AddSwitch("Destroy Decorations", function(n)
+				controls["Destroy Decorations"] = antiLagFolder.AddSwitch("Destroy Decorations", function(n)
 					if n then
 						local n = workspace:FindFirstChild("Amulets")
 
@@ -75480,8 +78505,9 @@ Are you sure you want to enable it?]])
 				end, "antilag", "decorations")
 
 				destroyTexturesSwitch.Set(cfg.antilag.textures)
+				controls["Destroy Textures"] = destroyTexturesSwitch
 
-				antiLagFolder.AddSwitch("Disable 3D Rendering", function(n)
+				controls["Disable 3D Rendering"] = antiLagFolder.AddSwitch("Disable 3D Rendering", function(n)
 					RunService:Set3dRenderingEnabled(not n)
 
 					if n then
@@ -75500,7 +78526,7 @@ Are you sure you want to enable it?]])
 					end
 				end, "antilag", "norender")
 
-				antiLagFolder.AddSwitch("Hide Other Players", function(n)
+				controls["Hide Other Players"] = antiLagFolder.AddSwitch("Hide Other Players", function(n)
 					if n and not connections:Get("antilagplayers") then
 						for n, n in game.Players:GetPlayers() do
 							if n ~= localPlayer then
@@ -75520,11 +78546,11 @@ Are you sure you want to enable it?]])
 					end
 				end, "antilag", "players")
 
-				antiLagFolder.AddSwitch("Hide BSS UI", function(n)
+				controls["Hide BSS UI"] = antiLagFolder.AddSwitch("Hide BSS UI", function(n)
 					localPlayer.PlayerGui.ScreenGui.Enabled = not n
 				end, "antilag", "bssui")
 
-				antiLagFolder.AddSwitch("Anti Lag", function(enabled)
+				controls["Anti Lag"] = antiLagFolder.AddSwitch("Anti Lag", function(enabled)
 					if not (not enabled or connections:Get("antilag")) then
 						settings().Rendering.QualityLevel = "Level01"
 						workspace.Terrain.WaterWaveSize = 0
@@ -75551,7 +78577,6 @@ Are you sure you want to enable it?]])
 				detectedFolder.AddLabel("Use this at your own risk")
 				local now2 = nil
 
--- [ĐOẠN 516] flyTo: Di chuyển nhân vật tới mục tiêu bằng cơ chế bay/điều hướng.
 				local function flyTo(target, trackedCategory)
 					local now3, reachedNear = os.clock()
 					local rootPart = getRootPart()
@@ -75774,7 +78799,6 @@ Are you sure you want to enable it?]])
 do
  local traction={originals=setmetatable({}, {__mode="k"})}
  state.traction=traction
--- [ĐOẠN 517] traction:Restore: Khôi phục trạng thái vật lý/di chuyển ban đầu.
  function traction:Restore()
   for part,entry in pairs(self.originals) do
    if part.Parent then pcall(function() part.CustomPhysicalProperties=entry.original end) end
@@ -75782,7 +78806,6 @@ do
   self.originals=setmetatable({}, {__mode="k"})
   self.character=nil;self.scanAt=nil
  end
--- [ĐOẠN 518] traction:Velocity: Tính hoặc áp dụng vận tốc di chuyển.
  function traction:Velocity(velocity,direction,speed,distance,dt)
   dt=math.clamp(dt,0,0.1)
   local horizontal=Vector3.new(velocity.X,0,velocity.Z)
@@ -75803,7 +78826,6 @@ do
   end
   return Vector3.new(horizontal.X,velocity.Y,horizontal.Z)
  end
--- [ĐOẠN 519] traction:Step: Thực hiện một chu kỳ cập nhật/điều khiển.
  function traction:Step(dt)
   if not cfg.vars.antislide then if self.character then self:Restore() end;return end
   local character=localPlayer.Character
@@ -75866,11 +78888,9 @@ end
 localPlayer:Kick("You are blacklisted\nIf you believe this is a mistake dm chris12089")
 task.wait(2)
 
--- [ĐOẠN 520] decoyMain: Hàm phụ trợ xử lý logic cho thành phần này.
 local function decoyMain()
 	local decoyKey = string.rep(" ", 8)
 
--- [ĐOẠN 521] bitCombine: Hàm phụ trợ xử lý logic cho thành phần này.
 	local function bitCombine(operandLeft, operandRight)
 		local placeValue = 1
 		local combined = 0
@@ -75906,7 +78926,6 @@ local function decoyMain()
 		return combined
 	end
 
--- [ĐOẠN 522] extractBits: Hàm phụ trợ xử lý logic cho thành phần này.
 	local function extractBits(sourceValue, lowBit, highBit)
 		if highBit then
 			local extracted = sourceValue / 2 ^ (lowBit - 1) % 2 ^ (highBit - 1 - (lowBit - 1) + 1)
@@ -75916,13 +78935,11 @@ local function decoyMain()
 		return sourceValue % (bitMask + bitMask) >= bitMask and 1 or 0
 	end
 
--- [ĐOẠN 523] readUint32: Hàm phụ trợ xử lý logic cho thành phần này.
 	local function readUint32()
 		local byteA, byteB, byteC, byteD = string.byte(decoyKey, 1, 4)
 		return bitCombine(byteD, 64) * 16777216 + bitCombine(byteC, 32) * 65536 + bitCombine(byteB, 16) * 256 + bitCombine(byteA, 8)
 	end
 
--- [ĐOẠN 524] readDouble: Hàm phụ trợ xử lý logic cho thành phần này.
 	local function readDouble()
 		local lowWord = readUint32()
 		local highWord = readUint32()
@@ -75946,7 +78963,6 @@ local function decoyMain()
 		return sign * 2 ^ (exponent - 1023) * (implicitBit + mantissa / 4503599627370496)
 	end
 
--- [ĐOẠN 525] decoyLoop: Hàm phụ trợ xử lý logic cho thành phần này.
 	local function decoyLoop()
 		local startIndex = 1
 		local entryCount = readUint32()
