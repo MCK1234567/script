@@ -69508,18 +69508,19 @@ end
 				"Gummyballer",
 			},
 			backpacks = {
-				"Porcelain Port-O-Hive",
-				"Pouch",
-				"Jar",
-				"Backpack",
-				"Canister",
-				"Mega-Jug",
-				"Compressor",
-				"Elite Barrel",
-				"Port-O-Hive",
-				"Blue Port-O-Hive",
-				"Red Port-O-Hive",
 				"Coconut Canister",
+				"Porcelain Port-O-Hive",
+				"Red Port-O-Hive",
+				"Blue Port-O-Hive",
+				"Port-O-Hive",
+				"Elite Barrel",
+				"Compressor",
+				"Mega-Jug",
+				"Canister",
+				"Backpack",
+				"Jar",
+				"Pouch",
+
 			},
 			masks = {
 				"Helmet",
@@ -70044,10 +70045,9 @@ end
 				equipAcc(bestOwned(progression.items.belts, acc), "belt")
 				equipAcc(bestOwned(progression.items.boots, acc), "boots")
 				local bestBag = bestOwned(progression.items.backpacks, ownedSet("Backpacks"))
-				if bestBag and bestBag ~= "Pouch" and not isWorn(bestBag) then
-					gameApi:Event("ItemPackageEvent", "Equip", {
-						Type = bestBag,
-						Category = progression:ResolveCategory("backpacks", bestBag, playerData)})logger.log("Progression: equipping best backpack", bestBag)
+				if bestBag and not isWorn(bestBag) then
+					gameApi:Event("ItemPackageEvent", "Equip", { Type = bestBag, Category = progression:ResolveCategory("backpacks", bestBag, playerData) })
+					logger.log("Progression: equipping best backpack", bestBag)
 				end
 				local buildLane = cfg.progression.targetbuild
 				local bestMask, bestMaskIdx = nil, 0
