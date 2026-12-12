@@ -69508,6 +69508,7 @@ end
 				"Gummyballer",
 			},
 			backpacks = {
+				"Porcelain Port-O-Hive",
 				"Pouch",
 				"Jar",
 				"Backpack",
@@ -69518,7 +69519,6 @@ end
 				"Port-O-Hive",
 				"Blue Port-O-Hive",
 				"Red Port-O-Hive",
-				"Porcelain Port-O-Hive",
 				"Coconut Canister",
 			},
 			masks = {
