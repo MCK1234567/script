@@ -70044,9 +70044,38 @@ end
 				for _, gname in pairs(bestGuards) do equipAcc(gname, "guard") end
 				equipAcc(bestOwned(progression.items.belts, acc), "belt")
 				equipAcc(bestOwned(progression.items.boots, acc), "boots")
-				local bestBag = bestOwned(progression.items.backpacks, ownedSet("Backpacks"))
+				-- [FIX] Tim va trang bi balo tot nhat dang so huu
+				local backpackOwned = {}
+				for _, item in pairs(playerData.Backpacks or {}) do
+					backpackOwned[item] = true
+				end
+				for _, item in pairs(playerData.Accessories or {}) do
+					backpackOwned[item] = true
+				end
+				local bestBag = nil
+				-- Duyet tu balo cao nhat xuong thap nhat
+				for i = #(progression.items.backpacks or {}), 1, -1 do
+					local item = progression.items.backpacks[i]
+					if item ~= "Pouch" and backpackOwned[item] then
+						bestBag = item
+						break
+					end
+				end
 				if bestBag and not isWorn(bestBag) then
-					gameApi:Event("ItemPackageEvent", "Equip", { Type = bestBag, Category = progression:ResolveCategory("backpacks", bestBag, playerData) })
+					local category = "Backpack"
+					local ok, cost = pcall(function()
+						return secureCall(
+							gameApi.ItemPackages.GetCost,
+							{ Type = bestBag, Category = "Backpack" },
+							playerData
+						)
+					end)
+					if not ok or not cost then
+						category = "Accessory"
+					end
+					gameApi:Event("ItemPackageEvent", "Equip", {
+						Type = bestBag,
+						Category = category})
 					logger.log("Progression: equipping best backpack", bestBag)
 				end
 				local buildLane = cfg.progression.targetbuild
@@ -70209,13 +70238,11 @@ end
 							end
 							data2 = reordered
 						end
-						if not progression._bestGuardsEquipped then progression._bestGuardsEquipped = true local _eok, _eerr = pcall(equipBestGear, data2) if not _eok then logger.warn("Progression: equip best gear failed:", _eerr) end end
-						local forwardOrder = (routeItem.Forward ~= false)
-						local startIdx, endIdx, stepIdx = 1, #data2, 1
-						if not forwardOrder then
-							startIdx, endIdx, stepIdx = #data2, 1, -1
+						-- [FIX] Thu trang bi lai khi du lieu gear da duoc cap nhat
+						local _eok, _eerr = pcall(equipBestGear, data2)
+						if not _eok then
+							logger.warn("Progression: equip best gear failed:", _eerr)
 						end
-
 						for i = startIdx, endIdx, stepIdx do
 							if state.stop or not cfg.toys.prog then break end
 							local nextItem = data2[i]
