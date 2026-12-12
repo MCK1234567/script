@@ -1,7 +1,7 @@
 -- T-Roblox Group
 -- Apply branding before the startup guard, including an already-running window.
 do
-	local titleText = "T-Roblox Group"
+	local titleText = "MCK"
 	local connections = _G.AtlasTitleConnections
 	if type(connections) == "table" then
 		for _, connection in pairs(connections) do
@@ -1492,7 +1492,7 @@ local function saveConfig(cacheOnly)
 	end)
 	if not ok and os.clock()-configStore.lastError>10 then
 		configStore.lastError=os.clock()
-		warn("T-Roblox Group: settings could not be saved: "..tostring(err))
+		warn("MCK: settings could not be saved: "..tostring(err))
 	end
 	return ok
 end
@@ -1798,8 +1798,7 @@ do
 		["Apply Higher Level To Selected Cell"] = "Áp dụng cấp cao hơn cho ô đã chọn",
 		["Apply Higher Level To Selected Types"] = "Áp dụng cấp cao hơn cho loại đã chọn",
 		["At destination: "] = "Đã tới đích: ",
-		["Atlas Console"] = "Bảng điều khiển Atlas",
-		["T-Roblox Group"] = "T-Roblox Group",
+		["MCK"] = "MCK",
 		["Attach a locally rendered PNG of rare materials gained/used per active RBC hour. No treats or royal jelly."] = "Đính kèm ảnh PNG vẽ tại máy về vật phẩm hiếm nhận/dùng mỗi giờ RBC. Không tính Treat hay Royal Jelly.",
 		["Auto Activate"] = "Tự động kích hoạt",
 		["Auto Ant Amulet"] = "Tự lấy Ant Amulet",
@@ -3217,7 +3216,7 @@ connections:Add("stopdrag", UserInputService.InputEnded:Connect(function(n)
 	end
 end))
 
-	local title = "T-Roblox Group"
+	local title = "MCK"
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
 	local isDesktop = ScreenGui.AbsoluteSize.X >= 850 and ScreenGui.AbsoluteSize.Y >= 500
 
@@ -3936,7 +3935,7 @@ end))
 	do
 		local clone = uiParts.bar:Clone()
 		local indicator = clone.Indicator
-		clone.Title.Text = "T-Roblox Group"
+		clone.Title.Text = "MCK"
 		clone.Parent = ImageLabel
 
 		local windowExpanded = true
@@ -8466,7 +8465,7 @@ do
 		for first=1,math.max(1,#rows),14 do
 			local png=self:RenderRareGraph(rows,first,math.min(#rows,first+13))
 			local boundary="AtlasRareGraphBoundary"
-			local payload={username="T-Roblox Group",embeds={{title="RBC GRAPH - Rares Only",description="Gained vs used per active RBC hour. Observed inventory deltas; excludes treats and royal jelly.",image={url="attachment://rbc-rares.png"}}}}
+			local payload={username="MCK",embeds={{title="RBC GRAPH - Rares Only",description="Gained vs used per active RBC hour. Observed inventory deltas; excludes treats and royal jelly.",image={url="attachment://rbc-rares.png"}}}}
 			local body="--"..boundary.."\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n"..HttpService:JSONEncode(payload).."\r\n--"..boundary.."\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"rbc-rares.png\"\r\nContent-Type: image/png\r\n\r\n"..png.."\r\n--"..boundary.."--\r\n"
 			httprequest({Method="POST",Url=cfg.webhook.url,Headers={["Content-Type"]="multipart/form-data; boundary="..boundary},Body=body},"Failed to send RBC rare graph:")
 		end
