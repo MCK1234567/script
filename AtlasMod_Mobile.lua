@@ -77840,28 +77840,28 @@ do
  cfg.progression.giftedlockselection=cfg.progression.giftedlockselection or {}
  cfg.progression.ungiftedlockselection=cfg.progression.ungiftedlockselection or {}
  local lockFolder=tab.AddFolder("Bee Lock")
- local function addBeeLockGroup(title,key,selectionKey,countKey)
-  local folder=lockFolder.AddFolder(title)
-  folder.AddDropdown("Bee Types To Lock",p.types,nil,nil,"progression",selectionKey,{Multiple=true})
-  folder.AddSlider("Number To Lock Of EACH Selected Type",nil,0,50,"progression",countKey,{Left=true})
-  folder.AddButton("Apply Lock To Selected Bees",function()
+ local function addBeeLockGroup(title,key,selectionKey,countKey,dropdownTitle,countTitle)
+  -- AddFolder API in this UI only exists on tabApi, not on a Folder API.
+  -- Keep both lock groups directly inside Bee Lock so later UI folders still initialize.
+  lockFolder.AddLabel(title)
+  lockFolder.AddDropdown(dropdownTitle,p.types,nil,nil,"progression",selectionKey,{Multiple=true})
+  lockFolder.AddSlider(countTitle,nil,0,50,"progression",countKey,{Left=true})
+  lockFolder.AddButton("Apply "..title,function()
    local count=p:ApplySelectedCounts(key,cfg.progression[selectionKey],cfg.progression[countKey])
    saveConfig()
    ui.Notify(title,count>0 and ("Saved lock counts for "..count.." bee types") or "Select at least one bee type")
   end)
-  folder.AddButton("View Saved Lock Counts",function()
+  lockFolder.AddButton("View "..title,function()
    local rows={}
    for _,kind in ipairs(p.types) do
     if cfg.progression[key][kind]~=nil then table.insert(rows,kind..": "..cfg.progression[key][kind]) end
    end
    ui.Notify(title,#rows>0 and table.concat(rows,", ") or "No bee locks configured")
   end)
-  folder.AddLabel("Select multiple bee types, set their shared lock count, then Apply.")
-  folder.AddLabel("Gifted and Ungifted lock counts are independent.")
-  folder.AddLabel("Mythic and Event bees are always protected.")
+  lockFolder.AddLabel("Select multiple bee types; the count applies to each selected type.")
  end
- addBeeLockGroup("Ungifted Bee Lock","ungiftedlocks","ungiftedlockselection","ungiftedlockcount")
- addBeeLockGroup("Gifted Bee Lock","giftedlocks","giftedlockselection","giftedlockcount")
+ addBeeLockGroup("Ungifted Bee Lock","ungiftedlocks","ungiftedlockselection","ungiftedlockcount","Ungifted Bee Types To Lock","Ungifted Lock Count Per Type")
+ addBeeLockGroup("Gifted Bee Lock","giftedlocks","giftedlockselection","giftedlockcount","Gifted Bee Types To Lock","Gifted Lock Count Per Type")
 
  local view=tab.AddFolder("View Hive",true)
  view.AddBeeModal("View / Select Bee","progression","selectedcell")
