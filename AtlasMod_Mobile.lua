@@ -2243,7 +2243,7 @@ do
 		["Gifted"] = "Gifted",
 		["Gifted Bee Types Allowed"] = "Các loại ong Gifted được giữ",
 		["Gifted Vicious Only"] = "Chỉ đánh Gifted Vicious",
-		["Gifted quotas are goals; existing gifted bees stay protected."] = "Chỉ tiêu Gifted là mục tiêu; các ong Gifted hiện có luôn được bảo vệ.",
+		["Gifted quotas are enforced for selected types; Mythic and Event bees always stay protected."] = "Chỉ tiêu Gifted là mục tiêu; các ong Gifted hiện có luôn được bảo vệ.",
 		["Gifted types observed: waiting for hive"] = "Số loại ong Gifted đã thấy: đang chờ tổ ong",
 		["Glitched"] = "Glitched",
 		["Glitter Stall Delay (seconds)"] = "Độ trễ đứng tiến độ dùng Glitter (giây)",
@@ -71306,27 +71306,43 @@ do
   return self:Gifted(bee) == true
  end
  function p:HasUngiftedQuotaSurplus(cells)
-    local _, normal = self:Counts(cells)
-
-    for kind, configured in pairs(cfg.progression.ungiftedcounts or {}) do
-        local quota = math.clamp(tonumber(configured) or 0, 0, 50)
-
-        if (normal[kind] or 0) > quota then
-            return true
-        end
-    end
-
-    return false
-end
- function p:Replacement(cells, configuredOnly)
   local _,normal=self:Counts(cells)
+  for kind,configured in pairs(cfg.progression.ungiftedcounts or {}) do
+   local quota=math.clamp(tonumber(configured) or 0,0,50)
+   if (normal[kind] or 0)>quota then return true end
+  end
+  return false
+ end
+ function p:HasGiftedQuotaSurplus(cells)
+  local gifted=self:Counts(cells)
+  for kind,configured in pairs(cfg.progression.giftedcounts or {}) do
+   local quota=math.clamp(tonumber(configured) or 0,0,50)
+   if (gifted[kind] or 0)>quota then return true end
+  end
+  return false
+ end
+ function p:Replacement(cells, quotaType)
+  local gifted,normal=self:Counts(cells)
   for _,cell in ipairs(cells) do
    local kind=cell.bee.Type
-   local isConfigured=cfg.progression.ungiftedcounts and cfg.progression.ungiftedcounts[kind]~=nil
-   if not self:Protected(cell.bee)
-    and (not configuredOnly or isConfigured)
-    and (normal[kind] or 0)>self:Quota(kind,false) then
-    return cell
+   local isMythic=self.mythics[kind]==true
+   local isEvent=self.events[kind]==true
+   local isGifted=self:Gifted(cell.bee)
+   -- Mythic/Event are always protected. Gifted duplicates may be replaced only
+   -- when that type has an explicit Gifted quota and exceeds the configured count.
+   if not isMythic and not isEvent then
+    if quotaType=="gifted" and isGifted
+     and cfg.progression.giftedcounts and cfg.progression.giftedcounts[kind]~=nil
+     and (gifted[kind] or 0)>self:Quota(kind,true) then
+     return cell
+    elseif quotaType=="ungifted" and not isGifted
+     and cfg.progression.ungiftedcounts and cfg.progression.ungiftedcounts[kind]~=nil
+     and (normal[kind] or 0)>self:Quota(kind,false) then
+     return cell
+    elseif quotaType=="any" and not self:Protected(cell.bee)
+     and (normal[kind] or 0)>self:Quota(kind,false) then
+     return cell
+    end
    end
   end
  end
@@ -72611,15 +72627,20 @@ if cfg.autofarm.autodig and controls["Auto Dig"] and not threads:Get("autodig") 
    end
    local observed=0;for _ in pairs(self.account.gifted) do observed+=1 end
    local ssaGiftedGoal=c.ssa and observed<40 and not self:SSAReady()
+   local giftedQuotaSurplus=self:HasGiftedQuotaSurplus(cells)
    local quotaSurplus=self:HasUngiftedQuotaSurplus(cells)
    local colorNeeds=c.prefercolor and self:NeedsColor(cells)
-   if ssaGiftedGoal or quotaSurplus or colorNeeds then
+   if giftedQuotaSurplus or quotaSurplus or ssaGiftedGoal or colorNeeds then
     local cell
-    if not ssaGiftedGoal and quotaSurplus then
-     cell=self:Replacement(cells,true)
-    else
-     cell=self:Replacement(cells,false)
+    local quotaMode
+    if giftedQuotaSurplus then
+     quotaMode="gifted"
+    elseif quotaSurplus then
+     quotaMode="ungifted"
+    elseif ssaGiftedGoal or colorNeeds then
+     quotaMode="any"
     end
+    cell=self:Replacement(cells,quotaMode)
     if not cell then
      self:Status("No unprotected surplus bee to replace")
     elseif ssaGiftedGoal then
@@ -72642,7 +72663,7 @@ if cfg.autofarm.autodig and controls["Auto Dig"] and not threads:Get("autodig") 
     else
      local eggs=gameApi:Cache("Eggs") or {}
      if (eggs.RoyalJelly or 0)>=1 or self:BulkJellyForRoll() then
-      self:CellAction(cell,"RoyalJelly",1)
+      self:CellAction(cell,"RoyalJelly",1,{allowProtected=quotaMode=="gifted"})
      end
     end
    end
@@ -77758,7 +77779,7 @@ do
   f.AddLabel("Select multiple types, set a count, then Apply.")
   f.AddLabel("Other saved bee counts stay unchanged.")
   f.AddLabel("0 allows replacement only when the bee is ungifted.")
-  f.AddLabel("Gifted quotas are goals; existing gifted bees stay protected.")
+  f.AddLabel("Gifted quotas are enforced for selected types; Mythic and Event bees always stay protected.")
  end
  countsFolder("Gifted Bee Types Allowed","giftedcounts","giftedselection","giftedcount",true)
  countsFolder("Ungifted Bee Types Allowed","ungiftedcounts","ungiftedselection","ungiftedcount",false)
