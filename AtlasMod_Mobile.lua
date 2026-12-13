@@ -5075,12 +5075,24 @@ end))
 					end
 				end
 
-				button.MouseButton1Down:Connect(function(n)
-					if not dragState then
-						dragState = {}
-					end
+				-- [FIX SLIDER] Ho tro ca chuot va cam ung
+				button.Active = true
 
-					dragState[v90] = "slider"
+				button.InputBegan:Connect(function(input)
+					local inputType = input.UserInputType
+
+					if inputType == Enum.UserInputType.MouseButton1
+						or inputType == Enum.UserInputType.Touch then
+
+						if not dragState then
+							dragState = {}
+						end
+
+						dragState[v90] = "slider"
+
+						-- Cap nhat gia tri ngay tai vi tri bat dau keo
+						v90(input)
+					end
 				end)
 
 				sliderApi.Set = function(newValue)
