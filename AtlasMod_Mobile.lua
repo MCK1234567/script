@@ -70241,6 +70241,15 @@ end
 						if not _eok then
 							logger.warn("Progression: equip best gear failed:", _eerr)
 						end
+
+						-- [FIX] Khoi tao chi so duyet danh sach Purchase.
+						-- Neu route dat Forward=false thi duyet nguoc nhu logic route goc.
+						local forwardOrder = routeItem.Forward ~= false
+						local startIdx, endIdx, stepIdx = 1, #data2, 1
+						if not forwardOrder then
+							startIdx, endIdx, stepIdx = #data2, 1, -1
+						end
+
 						for i = startIdx, endIdx, stepIdx do
 							if state.stop or not cfg.toys.prog then break end
 							local nextItem = data2[i]
