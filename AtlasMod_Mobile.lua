@@ -2847,7 +2847,10 @@ do
 		["Gifted Lock — set separate counts below."] = "Khóa Gifted — đặt số lượng bên dưới.",
 		["Apply Gifted Lock"] = "Chọn loại ong Gifted đẻ khóa.",
 		["Mythic and Event bees always stay protected."] = "Ong Mythic và Event vẫn được bảo vệ riêng.",
-		["Gifted/Ungifted locks are separate; extras remain rollable"] = "Khóa Gifted và thường tách riêng, ong dư vẫn sẽ roll tiếp.",
+		["Gifted is kept first; both counts share one total limit per bee type."] = "Ưu tiên giữ Gifted; hai số lượng dùng chung giới hạn tổng cho mỗi loại ong.",
+		["bee-lock-gifted"] = "Khóa ong Gifted",
+		["bee-lock-ungifted"] = "Khóa ong Ungifted",
+		["Gifted is kept first; both counts share one total limit per bee type."] = "Ưu tiên giữ Gifted trước; cả hai dùng chung một giới hạn tổng cho mỗi loại ong.",
 	}
 
 	local function tr(text)
@@ -71300,30 +71303,47 @@ do
   return gifted,normal
  end
  function p:BeeLockReplacement(cells)
-  -- [BEE LOCK] Bao ve N con dau tien cua moi loai, Gifted/Ungifted doc lap.
-  local counts={gifted={},ungifted={}}
-  local candidates={gifted={},ungifted={}}
+  -- [BEE LOCK] Tong quota theo loai; uu tien giu Gifted, sau do moi giu Ungifted.
+  local byType={}
   local locks=cfg.progression
   for _,cell in ipairs(cells) do
    local bee=cell.bee
    local kind=bee and bee.Type
-   if type(kind)=="string" and not self.mythics[kind] and not self.events[kind] then
+   if type(kind)=="string" and not self.mythics[kind] and not self.events[kind]
+    and locks.beelockselection and locks.beelockselection[kind]==true then
+    byType[kind]=byType[kind] or {gifted={},ungifted={}}
     local group=self:Gifted(bee) and "gifted" or "ungifted"
-    counts[group][kind]=(counts[group][kind] or 0)+1
-    local config=group=="gifted" and locks.giftedlocks or locks.ungiftedlocks
-    local selection=group=="gifted" and locks.beelockselection or locks.beelockselection
-    local enabled=selection and selection[kind]==true
-    local keep=math.clamp(math.floor(tonumber(config and config[kind]) or 0),0,50)
-    if enabled and counts[group][kind]>keep then
-     table.insert(candidates[group],cell)
+    table.insert(byType[kind][group],cell)
+   end
+  end
+
+  local giftedCandidates,ungiftedCandidates={},{}
+  for kind,groups in pairs(byType) do
+   local giftedKeep=math.clamp(math.floor(tonumber(locks.giftedlocks and locks.giftedlocks[kind]) or 0),0,50)
+   local ungiftedKeep=math.clamp(math.floor(tonumber(locks.ungiftedlocks and locks.ungiftedlocks[kind]) or 0),0,50)
+   -- Hai o cai dat la mot gioi han tong: lay muc lon hon, khong cong don.
+   local totalKeep=math.max(giftedKeep,ungiftedKeep)
+   local giftedCount=#groups.gifted
+   local ungiftedCount=#groups.ungifted
+
+   -- Gifted duoc uu tien chiem cac slot bao ve truoc.
+   if giftedCount>totalKeep then
+    for i=totalKeep+1,giftedCount do table.insert(giftedCandidates,groups.gifted[i]) end
+    -- Gifted da chiem het quota, nen tat ca Ungifted cung nam ngoai quota.
+    for _,cell in ipairs(groups.ungifted) do table.insert(ungiftedCandidates,cell) end
+   else
+    local remaining=math.max(0,totalKeep-giftedCount)
+    if ungiftedCount>remaining then
+     for i=remaining+1,ungiftedCount do table.insert(ungiftedCandidates,groups.ungifted[i]) end
     end
    end
   end
-  if #candidates.gifted>0 then
-   return candidates.gifted[math.random(1,#candidates.gifted)],"bee-lock-gifted"
+
+  if #giftedCandidates>0 then
+   return giftedCandidates[math.random(1,#giftedCandidates)],"bee-lock-gifted"
   end
-  if #candidates.ungifted>0 then
-   return candidates.ungifted[math.random(1,#candidates.ungifted)],"bee-lock-ungifted"
+  if #ungiftedCandidates>0 then
+   return ungiftedCandidates[math.random(1,#ungiftedCandidates)],"bee-lock-ungifted"
   end
   return nil,nil
  end
@@ -77913,7 +77933,7 @@ do
   saveConfig()
   ui.Notify("Bee Lock",count>0 and ("Saved Gifted locks for "..count.." bee types") or "Select at least one bee type")
  end)
- lockFolder.AddLabel("Gifted/Ungifted locks are separate; extras remain rollable")
+ lockFolder.AddLabel("Gifted is kept first; both counts share one total limit per bee type.")
  lockFolder.AddLabel("Mythic and Event bees always stay protected.")
 
  local view=tab.AddFolder("View Hive",true)
