@@ -70245,12 +70245,12 @@ end
 						-- [FIX] Khoi tao chi so duyet danh sach Purchase.
 						-- Neu route dat Forward=false thi duyet nguoc nhu logic route goc.
 						local forwardOrder = routeItem.Forward ~= false
-						local startIdx, endIdx, stepIdx = 1, #data2, 1
-						if not forwardOrder then
-							startIdx, endIdx, stepIdx = #data2, 1, -1
-						end
+						local data2Count = type(data2) == "table" and #data2 or 0
 
-						for i = startIdx, endIdx, stepIdx do
+						-- Numeric for luon nhan gia tri so, ke ca data2 rong.
+						for i = (forwardOrder and 1 or data2Count),
+							(forwardOrder and data2Count or 1),
+							(forwardOrder and 1 or -1) do
 							if state.stop or not cfg.toys.prog then break end
 							local nextItem = data2[i]
 							local itemGroup = nil
