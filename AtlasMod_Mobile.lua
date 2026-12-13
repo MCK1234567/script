@@ -77804,7 +77804,47 @@ do
  end
  countsFolder("Gifted Bee Types Allowed","giftedcounts","giftedselection","giftedcount",true)
  countsFolder("Ungifted Bee Types Allowed","ungiftedcounts","ungiftedselection","ungiftedcount",false)
- local view=tab.AddFolder("View Hive",true)
+-- [BEE LOCK] Khóa số lượng ong riêng Gifted và Ungifted
+local lockFolder = tab.AddFolder("Bee Lock")
+cfg.progression.ungiftedlocks = cfg.progression.ungiftedlocks or {}
+cfg.progression.giftedlocks = cfg.progression.giftedlocks or {}
+local function addBeeLock(title, configKey)
+    local folder = lockFolder.AddFolder(title)
+    folder.AddDropdown(
+        "Select Bee Type",
+        p.types,
+        nil,
+        nil,
+        "progression",
+        configKey .. "selected"   )
+    folder.AddSlider(
+        "Number To Lock",
+        nil,
+        0,
+        50,
+        "progression",
+        configKey .. "count",
+        {Left=true}    )
+    folder.AddButton("Apply Lock", function()
+        local beeType = cfg.progression[configKey .. "selected"]
+        local amount = tonumber(cfg.progression[configKey .. "count"]) or 0
+        if not beeType or beeType == "" then
+            ui.Notify("Bee Lock", "Select a bee type first")
+            return
+        end
+        cfg.progression[configKey][beeType] = amount
+        saveConfig()
+        ui.Notify(
+            "Bee Lock",
+            beeType .. " locked: " .. amount
+        )
+    end)
+end
+
+addBeeLock("Ungifted Bee Lock", "ungiftedlocks")
+addBeeLock("Gifted Bee Lock", "giftedlocks")
+
+local view=tab.AddFolder("View Hive",true)
  view.AddBeeModal("View / Select Bee","progression","selectedcell")
  view.AddLabel("Click a bee in the hive view to select its cell.")
  view.AddDropdown("Target Bee Type",p.types,nil,nil,"progression","targettype")
