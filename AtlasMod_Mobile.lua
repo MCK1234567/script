@@ -71291,7 +71291,19 @@ do
   return 0
  end
  function p:Protected(bee)
-  return self.mythics[bee.Type] or self.events[bee.Type] or self:Gifted(bee)
+  -- [PROTECT] Luon bao ve tat ca Mythic, Event va Gifted Bee.
+  if type(bee) ~= "table" or type(bee.Type) ~= "string" then
+   return false
+  end
+
+  local beeType = bee.Type
+  if self.mythics[beeType] == true then
+   return true
+  end
+  if self.events[beeType] == true then
+   return true
+  end
+  return self:Gifted(bee) == true
  end
  function p:HasUngiftedQuotaSurplus(cells)
     local _, normal = self:Counts(cells)
