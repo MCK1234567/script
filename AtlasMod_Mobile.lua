@@ -71314,46 +71314,64 @@ do
   end
   return self:Gifted(bee) == true
  end
- function p:HasUngiftedQuotaSurplus(cells)
-  local _,normal=self:Counts(cells)
-  for kind,configured in pairs(cfg.progression.ungiftedcounts or {}) do
-   local quota=math.clamp(tonumber(configured) or 0,0,50)
-   if (normal[kind] or 0)>quota then return true end
-  end
-  return false
- end
- function p:HasGiftedQuotaSurplus(cells)
-  local gifted=self:Counts(cells)
-  for kind,configured in pairs(cfg.progression.giftedcounts or {}) do
-   local quota=math.clamp(tonumber(configured) or 0,0,50)
-   if (gifted[kind] or 0)>quota then return true end
-  end
-  return false
- end
- function p:Replacement(cells, quotaType)
-  local gifted,normal=self:Counts(cells)
+ function p:QuotaReplacement(cells)
+  -- [OPTIMIZE] Dem, phan loai va gom ung vien quota trong mot luot quet hive.
+  local giftedCounts,normalCounts={},{}
+  local giftedCandidates,normalCandidates={},{}
+
   for _,cell in ipairs(cells) do
-   local kind=cell.bee.Type
-   local isMythic=self.mythics[kind]==true
-   local isEvent=self.events[kind]==true
-   local isGifted=self:Gifted(cell.bee)
-   -- Mythic/Event are always protected. Gifted duplicates may be replaced only
-   -- when that type has an explicit Gifted quota and exceeds the configured count.
-   if not isMythic and not isEvent then
-    if quotaType=="gifted" and isGifted
-     and cfg.progression.giftedcounts and cfg.progression.giftedcounts[kind]~=nil
-     and (gifted[kind] or 0)>self:Quota(kind,true) then
-     return cell
-    elseif quotaType=="ungifted" and not isGifted
-     and cfg.progression.ungiftedcounts and cfg.progression.ungiftedcounts[kind]~=nil
-     and (normal[kind] or 0)>self:Quota(kind,false) then
-     return cell
-    elseif quotaType=="any" and not self:Protected(cell.bee)
-     and (normal[kind] or 0)>self:Quota(kind,false) then
-     return cell
+   local bee=cell.bee
+   local kind=bee.Type
+   local isGifted=self:Gifted(bee)
+   local counts=isGifted and giftedCounts or normalCounts
+   counts[kind]=(counts[kind] or 0)+1
+
+   -- Mythic/Event khong bao gio duoc dua vao danh sach roll.
+   if not self.mythics[kind] and not self.events[kind] then
+    if isGifted and cfg.progression.giftedcounts
+     and cfg.progression.giftedcounts[kind]~=nil then
+     giftedCandidates[kind]=giftedCandidates[kind] or {}
+     table.insert(giftedCandidates[kind],cell)
+    elseif not isGifted and cfg.progression.ungiftedcounts
+     and cfg.progression.ungiftedcounts[kind]~=nil then
+     normalCandidates[kind]=normalCandidates[kind] or {}
+     table.insert(normalCandidates[kind],cell)
     end
    end
   end
+
+  local giftedSurplus,normalSurplus={},{}
+  for kind,candidates in pairs(giftedCandidates) do
+   if #candidates>self:Quota(kind,true) and (giftedCounts[kind] or 0)>self:Quota(kind,true) then
+    for _,cell in ipairs(candidates) do table.insert(giftedSurplus,cell) end
+   end
+  end
+  for kind,candidates in pairs(normalCandidates) do
+   if #candidates>self:Quota(kind,false) and (normalCounts[kind] or 0)>self:Quota(kind,false) then
+    for _,cell in ipairs(candidates) do table.insert(normalSurplus,cell) end
+   end
+  end
+
+  -- Uu tien Gifted quota; neu khong co thi xu ly Ungifted quota.
+  if #giftedSurplus>0 then
+   return giftedSurplus[math.random(1,#giftedSurplus)],"gifted"
+  end
+  if #normalSurplus>0 then
+   return normalSurplus[math.random(1,#normalSurplus)],"ungifted"
+  end
+  return nil,nil
+ end
+ function p:Replacement(cells, quotaType)
+  -- Fallback cho SSA/color; quota rieng da duoc xu ly boi QuotaReplacement.
+  local _,normal=self:Counts(cells)
+  local candidates={}
+  for _,cell in ipairs(cells) do
+   local kind=cell.bee.Type
+   if not self:Protected(cell.bee) and (normal[kind] or 0)>self:Quota(kind,false) then
+    table.insert(candidates,cell)
+   end
+  end
+  if #candidates>0 then return candidates[math.random(1,#candidates)] end
  end
  function p:NeedsColor(cells)
   local gifted,normal=self:Counts(cells)
@@ -72636,23 +72654,17 @@ if cfg.autofarm.autodig and controls["Auto Dig"] and not threads:Get("autodig") 
    end
    local observed=0;for _ in pairs(self.account.gifted) do observed+=1 end
    local ssaGiftedGoal=c.ssa and observed<40 and not self:SSAReady()
-   local giftedQuotaSurplus=self:HasGiftedQuotaSurplus(cells)
-   local quotaSurplus=self:HasUngiftedQuotaSurplus(cells)
+   local quotaCell,quotaMode=self:QuotaReplacement(cells)
    local colorNeeds=c.prefercolor and self:NeedsColor(cells)
-   if giftedQuotaSurplus or quotaSurplus or ssaGiftedGoal or colorNeeds then
-    local cell
-    local quotaMode
-    if giftedQuotaSurplus then
-     quotaMode="gifted"
-    elseif quotaSurplus then
-     quotaMode="ungifted"
-    elseif ssaGiftedGoal or colorNeeds then
+   if quotaCell or ssaGiftedGoal or colorNeeds then
+    local cell=quotaCell
+    if not cell and (ssaGiftedGoal or colorNeeds) then
      quotaMode="any"
+     cell=self:Replacement(cells,quotaMode)
     end
-    cell=self:Replacement(cells,quotaMode)
     if not cell then
      self:Status("No unprotected surplus bee to replace")
-    elseif ssaGiftedGoal then
+    elseif ssaGiftedGoal and quotaMode=="any" then
      local honeyGate=observed>=29 and 100e9 or 30e9
      if self:BulkJellyForRoll(honeyGate) then
       local eggs=gameApi:Cache("Eggs") or {}
