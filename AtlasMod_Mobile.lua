@@ -2244,7 +2244,7 @@ do
 		["Gifted"] = "Gifted",
 		["Gifted Bee Types Allowed"] = "Các loại ong Gifted được giữ",
 		["Gifted Vicious Only"] = "Chỉ đánh Gifted Vicious",
-		["Gifted quotas are enforced for selected types; Mythic and Event bees always stay protected."] = "Chỉ tiêu Gifted là mục tiêu; các ong Gifted hiện có luôn được bảo vệ.",
+		["Gifted quotas are enforced for selected types; Mythic and Event bees always stay protected."] = "Chỉ tiêu Gifted là mục tiêu; Mythic and Event hiện có luôn được bảo vệ.",
 		["Gifted types observed: waiting for hive"] = "Số loại ong Gifted đã thấy: đang chờ tổ ong",
 		["Glitched"] = "Glitched",
 		["Glitter Stall Delay (seconds)"] = "Độ trễ đứng tiến độ dùng Glitter (giây)",
@@ -2840,6 +2840,14 @@ do
 		["unavailable"] = "chưa có dữ liệu",
 		["unknown field"] = "bãi không xác định",
 		["waiting"] = "đang chờ",
+		["Select bees first to configure their counts below"] = "Chọn loại ong, ong đã chọn sẽ hiện ở cài đặt số lượng bên dưới.",
+		["Select Bee Types To Lock"] = "Chọn loại ong đẻ khóa.",
+		["Ungifted Bee Lock — set a quantity for each selected bee."] = "",
+		["Apply Ungifted Lock"] = "Chọn loại ong thường đẻ khóa.",
+		["Gifted Bee Lock — set a separate quantity for each selected bee."] = "",
+		["Apply Gifted Lock"] = "Chọn loại ong Gifted đẻ khóa.",
+		["Mythic and Event bees always stay protected."] = "Ong Mythic và Event vẫn được bảo vệ riêng.",
+		["Select bees first to configure their counts below"] = "Chọn ong trước để chỉnh số lượng bên dưới.",
 	}
 
 	local function tr(text)
