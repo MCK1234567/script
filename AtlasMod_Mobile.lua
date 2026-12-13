@@ -2841,13 +2841,13 @@ do
 		["unknown field"] = "bãi không xác định",
 		["waiting"] = "đang chờ",
 		["Select bees first to configure their counts below"] = "Chọn loại ong, ong đã chọn sẽ hiện ở cài đặt số lượng bên dưới.",
-		["Select Bee Types To Lock"] = "Chọn loại ong đẻ khóa.",
-		["Ungifted Bee Lock — set a quantity for each selected bee."] = "",
-		["Apply Ungifted Lock"] = "Chọn loại ong thường đẻ khóa.",
-		["Gifted Bee Lock — set a separate quantity for each selected bee."] = "",
+		["Select Bee Types To Lock"] = "Chọn Loại Ong Cần Khóa",
+		["Ungifted Lock — set target counts below."] = "Khóa Ungifted — đặt số lượng bên dưới.",
+		["Apply Ungifted Lock"] = "Áp dụng Khóa Ungifted",
+		["Gifted Lock — set separate counts below."] = "Khóa Gifted — đặt số lượng bên dưới.",
 		["Apply Gifted Lock"] = "Chọn loại ong Gifted đẻ khóa.",
 		["Mythic and Event bees always stay protected."] = "Ong Mythic và Event vẫn được bảo vệ riêng.",
-		["Select bees first to configure their counts below"] = "Chọn ong trước để chỉnh số lượng bên dưới.",
+		["Gifted/Ungifted locks are separate; extras remain rollable"] = "Khóa Gifted và thường tách riêng, ong dư vẫn sẽ roll tiếp.",
 	}
 
 	local function tr(text)
@@ -77856,7 +77856,7 @@ do
   if enabled then cfg.progression.beelockselection[kind]=true end
  end
  local lockFolder=tab.AddFolder("Bee Lock")
- lockFolder.AddLabel("Select bee types first. Only selected bees appear in the count settings below.")
+ lockFolder.AddLabel("Select bees first to configure their counts below")
  local lockRows={gifted={},ungifted={}}
  local function updateBeeLockRows(selection)
   for _,group in ipairs({"ungifted","gifted"}) do
@@ -77877,7 +77877,7 @@ do
   saveConfig()
   updateBeeLockRows(selection)
  end,"progression","beelockselection",{Multiple=true})
- lockFolder.AddLabel("Ungifted Bee Lock — set a quantity for each selected bee.")
+ lockFolder.AddLabel("Ungifted Lock — set target counts below.")
  for _,kind in ipairs(p.types) do
   local control=lockFolder.AddSlider("Ungifted "..kind,nil,0,50,cfg.progression.ungiftedlocks,kind,{Left=true})
   lockRows.ungifted[kind]=control
@@ -77895,7 +77895,7 @@ do
   saveConfig()
   ui.Notify("Bee Lock",count>0 and ("Saved Ungifted locks for "..count.." bee types") or "Select at least one bee type")
  end)
- lockFolder.AddLabel("Gifted Bee Lock — set a separate quantity for each selected bee.")
+ lockFolder.AddLabel("Gifted Lock — set separate counts below.")
  for _,kind in ipairs(p.types) do
   local control=lockFolder.AddSlider("Gifted "..kind,nil,0,50,cfg.progression.giftedlocks,kind,{Left=true})
   lockRows.gifted[kind]=control
@@ -77913,8 +77913,8 @@ do
   saveConfig()
   ui.Notify("Bee Lock",count>0 and ("Saved Gifted locks for "..count.." bee types") or "Select at least one bee type")
  end)
- lockFolder.AddLabel("Locked counts are independent for Gifted and Ungifted. Extra copies remain eligible for rolling.")
- lockFolder.AddLabel("Mythic and Event bees remain protected separately.")
+ lockFolder.AddLabel("Gifted/Ungifted locks are separate; extras remain rollable")
+ lockFolder.AddLabel("Mythic and Event bees always stay protected.")
 
  local view=tab.AddFolder("View Hive",true)
  view.AddBeeModal("View / Select Bee","progression","selectedcell")
