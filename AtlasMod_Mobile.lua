@@ -71293,12 +71293,29 @@ do
  function p:Protected(bee)
   return self.mythics[bee.Type] or self.events[bee.Type] or self:Gifted(bee)
  end
- function p:Replacement(cells)
-  local _,normal=self:Counts(cells)
-  for _,cell in ipairs(cells) do
-   if not self:Protected(cell.bee) and (normal[cell.bee.Type] or 0)>self:Quota(cell.bee.Type,false) then return cell end
-  end
- end
+ function p:HasUngiftedQuotaSurplus(cells)
+    local _, normal = self:Counts(cells)
+    for kind, configured in pairs(cfg.progression.ungiftedcounts or {}) do
+        local quota = math.clamp(tonumber(configured) or 0, 0, 50)
+        if (normal[kind] or 0) > quota then
+            return true
+        end
+    end
+    return false
+end
+ function p:Replacement(cells, configuredOnly)
+    local _, normal = self:Counts(cells)
+    for _, cell in ipairs(cells) do
+        local kind = cell.bee.Type
+        local isConfigured = cfg.progression.ungiftedcounts
+            and cfg.progression.ungiftedcounts[kind] ~= nil
+        if not self:Protected(cell.bee)
+            and (not configuredOnly or isConfigured)
+            and (normal[kind] or 0) > self:Quota(kind, false) then
+            return cell
+        end
+    end
+end
  function p:NeedsColor(cells)
   local gifted,normal=self:Counts(cells)
   for _,kind in ipairs(self.types) do
@@ -72580,8 +72597,15 @@ if cfg.autofarm.autodig and controls["Auto Dig"] and not threads:Get("autodig") 
    end
    local observed=0;for _ in pairs(self.account.gifted) do observed+=1 end
    local ssaGiftedGoal=c.ssa and observed<40 and not self:SSAReady()
-   if ssaGiftedGoal or c.prefercolor and self:NeedsColor(cells) then
-    local cell=self:Replacement(cells)
+   local quotaSurplus = self:HasUngiftedQuotaSurplus(cells)
+   local colorNeeds = c.prefercolor and self:NeedsColor(cells)
+	if ssaGiftedGoal or quotaSurplus or colorNeeds then
+		local cell
+		if not ssaGiftedGoal and quotaSurplus then
+			cell = self:Replacement(cells, true)
+		else
+			cell = self:Replacement(cells, false)
+		end
     if not cell then
      self:Status("No unprotected surplus bee to replace")
     elseif ssaGiftedGoal then
