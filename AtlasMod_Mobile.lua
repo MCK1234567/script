@@ -179,6 +179,7 @@ local cfg = {
   amuletprogression=false,amuletant=false,amuletmoon=false,amuletstar=false,
   ssa=false,prefercolor=false,color="Blue",keepblue=true,
   giftedcounts={},ungiftedcounts={},giftedtype="Frosty",ungiftedtype="Frosty",giftedcount=1,ungiftedcount=4,
+  giftedlocks={},ungiftedlocks={},giftedlockselection={},ungiftedlockselection={},giftedlockcount=1,ungiftedlockcount=1,
   jellybudget=100,jellyreserve=100,selectedcell="",targettype="Frosty",targetstatus="Gifted",
   autolevel=false,level=10,catchup=true,levelcolor=false,prioritytypes={},prioritylevels={},celllevels={},prioritytype="Vicious",prioritylevel=12,
   treatbudget=10000,treatreserve=1000,cloud=false,cloudbudget=1,beans=false,beanbudget=1,vicious=false,
@@ -1473,7 +1474,7 @@ configStore.customKeys={
  toys={"routebuilder"},
  dev={"showpanel"},
  vars={"antislide","playerdensity"},
- progression={"amuletprogression","amuletant","amuletmoon","amuletstar","ssa","prefercolor","color","keepblue","giftedcounts","ungiftedcounts","giftedtype","ungiftedtype","giftedcount","ungiftedcount","jellybudget","jellyreserve","selectedcell","targettype","targetstatus","autolevel","level","catchup","levelcolor","prioritytypes","prioritylevels","celllevels","prioritytype","prioritylevel","treatbudget","treatreserve","cloud","cloudbudget","beans","beanbudget","vicious","giftedselection","ungiftedselection","priorityselection","viciousmin","viciousmax","stopviciousafterbuy","buytreats","buyjelly","buyjellyamount","buyjellymax","targetbuild","autoplaybook","pbpurchase","pbquests","pbcombat","pbtoys","pbhive","pbplanters","pbfarming"},
+ progression={"amuletprogression","amuletant","amuletmoon","amuletstar","ssa","prefercolor","color","keepblue","giftedcounts","ungiftedcounts","giftedtype","ungiftedtype","giftedcount","ungiftedcount","jellybudget","jellyreserve","selectedcell","targettype","targetstatus","autolevel","level","catchup","levelcolor","prioritytypes","prioritylevels","celllevels","prioritytype","prioritylevel","treatbudget","treatreserve","cloud","cloudbudget","beans","beanbudget","vicious","giftedselection","ungiftedselection","giftedlocks","ungiftedlocks","giftedlockselection","ungiftedlockselection","giftedlockcount","ungiftedlockcount","priorityselection","viciousmin","viciousmax","stopviciousafterbuy","buytreats","buyjelly","buyjellyamount","buyjellymax","targetbuild","autoplaybook","pbpurchase","pbquests","pbcombat","pbtoys","pbhive","pbplanters","pbfarming"},
 	autofarm={"betterlineups","gooundersmiley","lineupbuffs"},
 	planters={"optimize"},
 	rbc={"autoglitter","avoidcrowds","betterrefreshflames","closecogmowers","closecogturrets","closeenemies","closeroundsonly","cloudminround","cloudreserve","cloudstalldelay","cloudvial","cloudvialmode","cloudvialrounds","combatdistance","enemyclearance","glitterfields","glitterhivecolor","glitterrounds","glitterstall","glittertrigger","goodcogupgrades","improveddodging","showmovementpanel","showupgradepanel","lowhealthretreat","outlinebrightness","outlinehue","outlineneon","outlinethickness","petalmargin","qolpuffalerts","qolpuffhighlight","qolrares","rainbowspeed","rainbowui","retreathealth","shorthops","smartlinks","linkthreshold","dodgetoxin","mechroundpriority","prioritybees","questpreferences","roundquests","smileydetour","starsawcogmowers","starsawcogturrets","stingerreserve","trackstarsaws","trailhue","uibrightness","uihue","uioutline","viewhitboxes","viewmovementtrail"},
@@ -71290,6 +71291,32 @@ do
   for _,cell in ipairs(cells) do local counts=self:Gifted(cell.bee) and gifted or normal;counts[cell.bee.Type]=(counts[cell.bee.Type] or 0)+1 end
   return gifted,normal
  end
+ function p:BeeLockReplacement(cells)
+  -- [BEE LOCK] Bao ve N con dau tien cua moi loai, Gifted/Ungifted doc lap.
+  local counts={gifted={},ungifted={}}
+  local candidates={gifted={},ungifted={}}
+  local locks=cfg.progression
+  for _,cell in ipairs(cells) do
+   local bee=cell.bee
+   local kind=bee and bee.Type
+   if type(kind)=="string" and not self.mythics[kind] and not self.events[kind] then
+    local group=self:Gifted(bee) and "gifted" or "ungifted"
+    counts[group][kind]=(counts[group][kind] or 0)+1
+    local config=group=="gifted" and locks.giftedlocks or locks.ungiftedlocks
+    local keep=math.clamp(math.floor(tonumber(config and config[kind]) or 0),0,50)
+    if counts[group][kind]>keep and config and config[kind]~=nil then
+     table.insert(candidates[group],cell)
+    end
+   end
+  end
+  if #candidates.gifted>0 then
+   return candidates.gifted[math.random(1,#candidates.gifted)],"bee-lock-gifted"
+  end
+  if #candidates.ungifted>0 then
+   return candidates.ungifted[math.random(1,#candidates.ungifted)],"bee-lock-ungifted"
+  end
+  return nil,nil
+ end
  function p:Quota(kind,gifted)
   local c=cfg.progression
   local configured=(gifted and c.giftedcounts or c.ungiftedcounts)[kind]
@@ -72654,7 +72681,9 @@ if cfg.autofarm.autodig and controls["Auto Dig"] and not threads:Get("autodig") 
    end
    local observed=0;for _ in pairs(self.account.gifted) do observed+=1 end
    local ssaGiftedGoal=c.ssa and observed<40 and not self:SSAReady()
+   local lockCell,lockMode=self:BeeLockReplacement(cells)
    local quotaCell,quotaMode=self:QuotaReplacement(cells)
+   if lockCell then quotaCell,quotaMode=lockCell,lockMode end
    local colorNeeds=c.prefercolor and self:NeedsColor(cells)
    if quotaCell or ssaGiftedGoal or colorNeeds then
     local cell=quotaCell
@@ -72684,7 +72713,7 @@ if cfg.autofarm.autodig and controls["Auto Dig"] and not threads:Get("autodig") 
     else
      local eggs=gameApi:Cache("Eggs") or {}
      if (eggs.RoyalJelly or 0)>=1 or self:BulkJellyForRoll() then
-      self:CellAction(cell,"RoyalJelly",1,{allowProtected=quotaMode=="gifted"})
+      self:CellAction(cell,"RoyalJelly",1,{allowProtected=quotaMode=="gifted" or quotaMode=="bee-lock-gifted"})
      end
     end
    end
@@ -77804,7 +77833,36 @@ do
  end
  countsFolder("Gifted Bee Types Allowed","giftedcounts","giftedselection","giftedcount",true)
  countsFolder("Ungifted Bee Types Allowed","ungiftedcounts","ungiftedselection","ungiftedcount",false)
- 
+
+ -- [BEE LOCK UI] Dong bo mau sac va control voi cac folder Progression hien co.
+ cfg.progression.giftedlocks=cfg.progression.giftedlocks or {}
+ cfg.progression.ungiftedlocks=cfg.progression.ungiftedlocks or {}
+ cfg.progression.giftedlockselection=cfg.progression.giftedlockselection or {}
+ cfg.progression.ungiftedlockselection=cfg.progression.ungiftedlockselection or {}
+ local lockFolder=tab.AddFolder("Bee Lock")
+ local function addBeeLockGroup(title,key,selectionKey,countKey)
+  local folder=lockFolder.AddFolder(title)
+  folder.AddDropdown("Bee Types To Lock",p.types,nil,nil,"progression",selectionKey,{Multiple=true})
+  folder.AddSlider("Number To Lock Of EACH Selected Type",nil,0,50,"progression",countKey,{Left=true})
+  folder.AddButton("Apply Lock To Selected Bees",function()
+   local count=p:ApplySelectedCounts(key,cfg.progression[selectionKey],cfg.progression[countKey])
+   saveConfig()
+   ui.Notify(title,count>0 and ("Saved lock counts for "..count.." bee types") or "Select at least one bee type")
+  end)
+  folder.AddButton("View Saved Lock Counts",function()
+   local rows={}
+   for _,kind in ipairs(p.types) do
+    if cfg.progression[key][kind]~=nil then table.insert(rows,kind..": "..cfg.progression[key][kind]) end
+   end
+   ui.Notify(title,#rows>0 and table.concat(rows,", ") or "No bee locks configured")
+  end)
+  folder.AddLabel("Select multiple bee types, set their shared lock count, then Apply.")
+  folder.AddLabel("Gifted and Ungifted lock counts are independent.")
+  folder.AddLabel("Mythic and Event bees are always protected.")
+ end
+ addBeeLockGroup("Ungifted Bee Lock","ungiftedlocks","ungiftedlockselection","ungiftedlockcount")
+ addBeeLockGroup("Gifted Bee Lock","giftedlocks","giftedlockselection","giftedlockcount")
+
  local view=tab.AddFolder("View Hive",true)
  view.AddBeeModal("View / Select Bee","progression","selectedcell")
  view.AddLabel("Click a bee in the hive view to select its cell.")
