@@ -723,6 +723,9 @@ local cfg = {
 		prioritybees3 = {},
 		prioritybees4 = {},
 		prioritybees5 = {},
+		prioritybeesettings = {},
+		prioritybeeselection = {},
+		prioritybeesmigrated = false,
 		prioritybeesenabled = true,
 		questpreferences = false,
 		roundquests = {},
@@ -1482,7 +1485,7 @@ configStore.customKeys={
  progression={"amuletprogression","amuletant","amuletmoon","amuletstar","ssa","prefercolor","color","keepblue","giftedcounts","ungiftedcounts","giftedtype","ungiftedtype","giftedcount","ungiftedcount","jellybudget","jellyreserve","selectedcell","targettype","targetstatus","autolevel","level","catchup","levelcolor","prioritytypes","prioritylevels","celllevels","prioritytype","prioritylevel","treatbudget","treatreserve","cloud","cloudbudget","beans","beanbudget","vicious","giftedselection","ungiftedselection","giftedlocks","ungiftedlocks","giftedlockselection","ungiftedlockselection","beelockselection","giftedlockcount","ungiftedlockcount","priorityselection","viciousmin","viciousmax","stopviciousafterbuy","buytreats","buyjelly","buyjellyamount","buyjellymax","targetbuild","autoplaybook","pbpurchase","pbquests","pbcombat","pbtoys","pbhive","pbplanters","pbfarming"},
 	autofarm={"betterlineups","gooundersmiley","lineupbuffs"},
 	planters={"optimize"},
-	rbc={"autoglitter","avoidcrowds","betterrefreshflames","closecogmowers","closecogturrets","closeenemies","closeroundsonly","cloudminround","cloudreserve","cloudstalldelay","cloudvial","cloudvialmode","cloudvialrounds","combatdistance","enemyclearance","glitterfields","glitterhivecolor","glitterrounds","glitterstall","glittertrigger","goodcogupgrades","improveddodging","showmovementpanel","showupgradepanel","lowhealthretreat","outlinebrightness","outlinehue","outlineneon","outlinethickness","petalmargin","qolpuffalerts","qolpuffhighlight","qolrares","rainbowspeed","rainbowui","retreathealth","shorthops","smartlinks","linkthreshold","dodgetoxin","mechroundpriority","prioritybees","prioritybees2","prioritybees3","prioritybees4","prioritybees5","prioritybeesenabled","questpreferences","roundquests","smileydetour","starsawcogmowers","starsawcogturrets","stingerreserve","trackstarsaws","trailhue","uibrightness","uihue","uioutline","viewhitboxes","viewmovementtrail"},
+	rbc={"autoglitter","avoidcrowds","betterrefreshflames","closecogmowers","closecogturrets","closeenemies","closeroundsonly","cloudminround","cloudreserve","cloudstalldelay","cloudvial","cloudvialmode","cloudvialrounds","combatdistance","enemyclearance","glitterfields","glitterhivecolor","glitterrounds","glitterstall","glittertrigger","goodcogupgrades","improveddodging","showmovementpanel","showupgradepanel","lowhealthretreat","outlinebrightness","outlinehue","outlineneon","outlinethickness","petalmargin","qolpuffalerts","qolpuffhighlight","qolrares","rainbowspeed","rainbowui","retreathealth","shorthops","smartlinks","linkthreshold","dodgetoxin","mechroundpriority","prioritybees","prioritybees2","prioritybees3","prioritybees4","prioritybees5","prioritybeesettings","prioritybeeselection","prioritybeesmigrated","prioritybeesenabled","questpreferences","roundquests","smileydetour","starsawcogmowers","starsawcogturrets","stingerreserve","trackstarsaws","trailhue","uibrightness","uihue","uioutline","viewhitboxes","viewmovementtrail"},
 	webhook={"rbcgraph"},
 }
 local function saveConfig(cacheOnly)
@@ -68234,13 +68237,19 @@ end
 							beeName=state.rbcChoices:BeeName(text,beeName)
                             local v138 = rbc[string.lower(cfg.rbc.preset) .. "bees"][beeName]
                             if cfg.rbc.prioritybeesenabled then
-                                local priorityLevel
-                                if cfg.rbc.prioritybees[beeName] then priorityLevel=1
-                                elseif cfg.rbc.prioritybees2[beeName] then priorityLevel=2
-                                elseif cfg.rbc.prioritybees3[beeName] then priorityLevel=3
-                                elseif cfg.rbc.prioritybees4[beeName] then priorityLevel=4
-                                elseif cfg.rbc.prioritybees5[beeName] then priorityLevel=5 end
-                                if priorityLevel then v138=(v138 or 51)-10000+(priorityLevel-1)*1000 end
+                                local settings=cfg.rbc.prioritybeesettings or {}
+                                local beePriority=settings[beeName]
+                                local isSelected=cfg.rbc.prioritybeeselection and cfg.rbc.prioritybeeselection[beeName]==true
+                                local roundNumber=tonumber(string.match(box.TitleBar.Title.Text or "", "%d+"))
+                                if isSelected and beePriority and roundNumber then
+                                    local firstRound=math.max(1,math.floor(tonumber(beePriority.minRound) or 1))
+                                    local lastRound=math.max(0,math.floor(tonumber(beePriority.maxRound) or 0))
+                                    local priority=math.max(1,math.floor(tonumber(beePriority.priority) or 1))
+                                    if roundNumber>=firstRound and (lastRound==0 or roundNumber<=lastRound) then
+                                        -- Custom priorities always outrank preset ranking; smaller number wins.
+                                        v138=-1000000000000000+priority
+                                    end
+                                end
                             end
 							local hasBeequip = string.find(child.Text2.Text, "Beequip: None") == nil
 							local hasMutation = string.find(child.Text2.Text, "Mutation: None") == nil
@@ -77104,12 +77113,104 @@ end
 				rbcFolder.AddSlider("Purchase Cooldown (mins)", nil, 0, 120, "rbc", "passcooldown", { Left = true })
 				rbcFolder.AddSwitch("Maintain 10x Precision", nil, "rbc", "precise")
 				rbcFolder.AddSlider("Minimum Round", nil, 1, 15, "rbc", "precisemin", { Left = true })
-				rbcFolder.AddSwitch("Enable RBC Bee Priorities",nil,"rbc","prioritybeesenabled",{Tooltip="Master switch for all five RBC bee priority lists."})
-				rbcFolder.AddDropdown("Priority 1 Bees For RBC (Highest)",state.hiveProgression.types,nil,nil,"rbc","prioritybees",{Multiple=true,Tooltip="Highest priority. These bees are chosen before Priority 2–5."})
-				rbcFolder.AddDropdown("Priority 2 Bees For RBC",state.hiveProgression.types,nil,nil,"rbc","prioritybees2",{Multiple=true,Tooltip="Second-highest priority."})
-				rbcFolder.AddDropdown("Priority 3 Bees For RBC",state.hiveProgression.types,nil,nil,"rbc","prioritybees3",{Multiple=true,Tooltip="Third-highest priority."})
-				rbcFolder.AddDropdown("Priority 4 Bees For RBC",state.hiveProgression.types,nil,nil,"rbc","prioritybees4",{Multiple=true,Tooltip="Fourth-highest priority."})
-				rbcFolder.AddDropdown("Priority 5 Bees For RBC (Lowest)",state.hiveProgression.types,nil,nil,"rbc","prioritybees5",{Multiple=true,Tooltip="Lowest custom priority, but still above the normal preset ranking."})
+                -- [RBC BEE PRIORITIES] One selector; each selected bee has independent priority and round range.
+                cfg.rbc.prioritybeesettings=cfg.rbc.prioritybeesettings or {}
+                cfg.rbc.prioritybeeselection=cfg.rbc.prioritybeeselection or {}
+                if not cfg.rbc.prioritybeesmigrated then
+                    local legacyLists={"prioritybees","prioritybees2","prioritybees3","prioritybees4","prioritybees5"}
+                    for legacyIndex,key in ipairs(legacyLists) do
+                        for beeName,enabled in pairs(cfg.rbc[key] or {}) do
+                            if enabled and not cfg.rbc.prioritybeesettings[beeName] then
+                                cfg.rbc.prioritybeesettings[beeName]={priority=legacyIndex,minRound=1,maxRound=0}
+                                cfg.rbc.prioritybeeselection[beeName]=true
+                            end
+                        end
+                    end
+                    cfg.rbc.prioritybeesmigrated=true
+                    saveConfig()
+                end
+                local priorityFolder=rbcFolder.AddFolder("RBC Bee Priorities",true)
+                priorityFolder.AddSwitch("Enable RBC Bee Priorities",nil,"rbc","prioritybeesenabled",{Tooltip="Master switch for all selected bee priorities and round ranges."})
+                priorityFolder.AddLabel("Select bees, then configure each bee's priority and active round range below.")
+                local priorityRows={}
+                local function updateRbcPriorityRows(selection)
+                    for beeName,beeFolder in pairs(priorityRows) do
+                        beeFolder.SetVisible(selection and selection[beeName]==true)
+                    end
+                end
+                local beePriorityDropdown=priorityFolder.AddDropdown("Select Bee Types",state.hiveProgression.types,nil,function(selection)
+                    cfg.rbc.prioritybeeselection=selection or {}
+                    for beeName,enabled in pairs(selection or {}) do
+                        if enabled and not cfg.rbc.prioritybeesettings[beeName] then
+                            cfg.rbc.prioritybeesettings[beeName]={priority=1,minRound=1,maxRound=0}
+                        end
+                    end
+                    saveConfig()
+                    updateRbcPriorityRows(selection)
+                end,"rbc","prioritybeeselection",{Multiple=true,Tooltip="Choose multiple bee types. Each selected bee appears below with its own settings."})
+                priorityFolder.AddButton("Quick Select Bees In Hive",function()
+                    local selected={}
+                    local cells=state.hiveProgression:Cells(gameApi:Cache("Honeycomb"))
+                    for _,cell in ipairs(cells) do
+                        local beeName=cell.bee and cell.bee.Type
+                        if type(beeName)=="string" and table.find(state.hiveProgression.types,beeName) then
+                            selected[beeName]=true
+                            if not cfg.rbc.prioritybeesettings[beeName] then
+                                cfg.rbc.prioritybeesettings[beeName]={priority=1,minRound=1,maxRound=0}
+                            end
+                        end
+                    end
+                    cfg.rbc.prioritybeeselection=selected
+                    if beePriorityDropdown and beePriorityDropdown.Set then beePriorityDropdown.Set(selected) end
+                    saveConfig()
+                    updateRbcPriorityRows(selected)
+                    ui.Notify("RBC Bee Priorities","Selected "..tostring((function() local n=0;for _ in pairs(selected) do n+=1 end;return n end)()).." bee types from your hive.")
+                end)
+                priorityFolder.AddButton("Clear Selection",function()
+                    cfg.rbc.prioritybeeselection={}
+                    if beePriorityDropdown and beePriorityDropdown.Set then beePriorityDropdown.Set({}) end
+                    saveConfig()
+                    updateRbcPriorityRows({})
+                end)
+                for _,beeName in ipairs(state.hiveProgression.types) do
+                    local row=cfg.rbc.prioritybeesettings[beeName] or {priority=1,minRound=1,maxRound=0}
+                    local beeFolder=priorityFolder.AddFolder(beeName,true)
+                    beeFolder.AddLabel("Priority and active RBC round range for "..beeName..".")
+                    beeFolder.AddTextBox(beeName.." - Priority",function(value)
+                        local number=tonumber(value)
+                        if not number or number~=number or number==math.huge or number<1 then
+                            ui.Notify("RBC Bee Priorities","Priority must be a positive number.")
+                            return
+                        end
+                        cfg.rbc.prioritybeesettings[beeName]=cfg.rbc.prioritybeesettings[beeName] or {minRound=1,maxRound=0}
+                        cfg.rbc.prioritybeesettings[beeName].priority=math.floor(number)
+                        saveConfig()
+                    end,tostring(row.priority or 1),true,{Size=120})
+                    beeFolder.AddTextBox(beeName.." - Start Round",function(value)
+                        local number=tonumber(value)
+                        if not number or number~=number or number==math.huge or number<1 then
+                            ui.Notify("RBC Bee Priorities","Start Round must be 1 or higher.")
+                            return
+                        end
+                        cfg.rbc.prioritybeesettings[beeName]=cfg.rbc.prioritybeesettings[beeName] or {priority=1,maxRound=0}
+                        cfg.rbc.prioritybeesettings[beeName].minRound=math.floor(number)
+                        saveConfig()
+                    end,tostring(row.minRound or 1),true,{Size=120})
+                    beeFolder.AddTextBox(beeName.." - End Round (0 = Unlimited)",function(value)
+                        local number=tonumber(value)
+                        if not number or number~=number or number==math.huge or number<0 then
+                            ui.Notify("RBC Bee Priorities","End Round must be 0 or higher.")
+                            return
+                        end
+                        cfg.rbc.prioritybeesettings[beeName]=cfg.rbc.prioritybeesettings[beeName] or {priority=1,minRound=1}
+                        cfg.rbc.prioritybeesettings[beeName].maxRound=math.floor(number)
+                        saveConfig()
+                    end,tostring(row.maxRound or 0),true,{Size=120})
+                    priorityRows[beeName]=beeFolder
+                    beeFolder.SetVisible(cfg.rbc.prioritybeeselection[beeName]==true)
+                end
+                updateRbcPriorityRows(cfg.rbc.prioritybeeselection)
+                priorityFolder.AddLabel("Smaller Priority numbers are higher. End Round 0 means no upper limit. Unselected bees keep their saved settings.")
                 rbcFolder.AddSwitch("Reroll Bees For Digital", nil, "rbc", "rerollbees")
 				rbcFolder.AddSlider("Maximum Rerolls", nil, 0, 5, "rbc", "rerollbeesmax", { Left = true })
 				rbcFolder.AddSwitch("Kill Gold Cogmowers", nil, "rbc", "goldcogmowers")
