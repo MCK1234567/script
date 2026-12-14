@@ -6815,6 +6815,7 @@ end))
 		planters = ui.AddTab("Planters", "rbxassetid://10747362748", true),
 		toys = ui.AddTab("Toys", "rbxassetid://10747361919", true),
 		rbc = ui.AddTab("RBC", "http://www.roblox.com/asset/?id=113324128574355", true),
+		rbcpriorities = ui.AddTab("RBC Bee Priorities", "http://www.roblox.com/asset/?id=113324128574355", true),
 		webhook = ui.AddTab("Webhook", "rbxassetid://10723426722", true),
 		config = ui.AddTab("Config", "rbxassetid://10734950309", true),
 		progression = ui.AddTab("Progression", "rbxassetid://10709782845", true),
@@ -77133,7 +77134,7 @@ end
                     cfg.rbc.prioritybeesmigrated=true
                     saveConfig()
                 end
-                local priorityFolder=rbcFolder.AddFolder("RBC Bee Priorities",true)
+                local priorityFolder=controls.rbcpriorities.AddFolder("Bee Priority Settings",true)
                 priorityFolder.AddSwitch("Enable RBC Bee Priorities",nil,"rbc","prioritybeesenabled",{Tooltip="Master switch for all selected bee priorities and round ranges."})
                 priorityFolder.AddLabel("Select bees, then configure each bee's priority and active round range below.")
                 local priorityRows={}
@@ -77178,7 +77179,7 @@ end
                 end)
                 for _,beeName in ipairs(state.hiveProgression.types) do
                     local row=cfg.rbc.prioritybeesettings[beeName] or {priority=1,minRound=1,maxRound=0}
-                    local beeFolder=priorityFolder.AddFolder(beeName,true)
+                    local beeFolder=controls.rbcpriorities.AddFolder("RBC Bee: "..beeName,true)
                     beeFolder.AddLabel("Priority and active RBC round range for "..beeName..".")
                     beeFolder.AddTextBox(beeName.." - Priority",function(value)
                         local number=tonumber(value)
@@ -77299,10 +77300,25 @@ more accurate dodging]],
                 local roundPrefs=controls.rbc.AddFolder("Quest Preferences By Round")
                 local questOptions=table.clone(state.rbcChoices.types)
                 for _,field in ipairs(workspace.FlowerZones:GetChildren()) do table.insert(questOptions,"Field: "..field.Name) end
-                for round=1,25 do
-                    local key=tostring(round)
-                    cfg.rbc.roundquests[key]=cfg.rbc.roundquests[key] or {}
-                    roundPrefs.AddDropdown("Round "..round,questOptions,nil,nil,cfg.rbc.roundquests,key,{Multiple=true})
+                local roundGroups={{1,10},{11,15},{16,20},{21,25}}
+                for _,range in ipairs(roundGroups) do
+                    local firstRound,lastRound=range[1],range[2]
+                    local groupSelection={}
+                    -- Merge existing selections in this range so opening the new grouped UI does not discard saved choices.
+                    for round=firstRound,lastRound do
+                        local saved=cfg.rbc.roundquests[tostring(round)] or {}
+                        for quest,enabled in pairs(saved) do
+                            if enabled then groupSelection[quest]=true end
+                        end
+                    end
+                    local groupDropdown=roundPrefs.AddDropdown("Rounds "..firstRound.."-"..lastRound,questOptions,nil,function(selection)
+                        selection=selection or {}
+                        for round=firstRound,lastRound do
+                            cfg.rbc.roundquests[tostring(round)]=table.clone(selection)
+                        end
+                        saveConfig()
+                    end,nil,nil,{Multiple=true})
+                    if groupDropdown and groupDropdown.Set then groupDropdown.Set(groupSelection) end
                 end
                 rbcQuestFolder.AddSwitch("Reroll If Hive Color Not Met", nil, "rbc", "rerollquests")
 				rbcQuestFolder.AddSlider("Minimum Round For Reroll", nil, 4, 25, "rbc", "rerollmin", { Left = true })
@@ -77413,7 +77429,7 @@ more accurate dodging]],
 				rbcAmuletFolder.AddAmuletModal("Cog Amulet", "rbc")
 				rbcAmuletFolder.Toggle(true, true)
 			end
-                end)
+                )
                 if not rbcInitOk then
                     warn("[RBC TAB INIT ERROR] " .. tostring(rbcInitError))
                     pcall(function() ui.Notify("RBC", "RBC tab UI error; later tabs will continue. Check console for details.") end)
