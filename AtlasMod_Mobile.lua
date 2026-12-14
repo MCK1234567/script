@@ -77113,6 +77113,8 @@ end
 				rbcFolder.AddSlider("Purchase Cooldown (mins)", nil, 0, 120, "rbc", "passcooldown", { Left = true })
 				rbcFolder.AddSwitch("Maintain 10x Precision", nil, "rbc", "precise")
 				rbcFolder.AddSlider("Minimum Round", nil, 1, 15, "rbc", "precisemin", { Left = true })
+                -- Isolate this optional UI so a bee-priority control error cannot stop later tabs from initializing.
+                local priorityUiOk, priorityUiError = pcall(function()
                 -- [RBC BEE PRIORITIES] One selector; each selected bee has independent priority and round range.
                 cfg.rbc.prioritybeesettings=cfg.rbc.prioritybeesettings or {}
                 cfg.rbc.prioritybeeselection=cfg.rbc.prioritybeeselection or {}
@@ -77211,6 +77213,11 @@ end
                 end
                 updateRbcPriorityRows(cfg.rbc.prioritybeeselection)
                 priorityFolder.AddLabel("Smaller Priority numbers are higher. End Round 0 means no upper limit. Unselected bees keep their saved settings.")
+                end)
+                if not priorityUiOk then
+                    warn("[RBC Bee Priorities UI] " .. tostring(priorityUiError))
+                    pcall(function() ui.Notify("RBC Bee Priorities", "UI failed to load; other tabs will continue. Check console for details.") end)
+                end
                 rbcFolder.AddSwitch("Reroll Bees For Digital", nil, "rbc", "rerollbees")
 				rbcFolder.AddSlider("Maximum Rerolls", nil, 0, 5, "rbc", "rerollbeesmax", { Left = true })
 				rbcFolder.AddSwitch("Kill Gold Cogmowers", nil, "rbc", "goldcogmowers")
