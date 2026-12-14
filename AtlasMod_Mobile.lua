@@ -77217,8 +77217,13 @@ end
                 priorityFolder.AddLabel("Smaller Priority numbers are higher. End Round 0 means no upper limit. Unselected bees keep their saved settings.")
                 end)
                 if not priorityUiOk then
-                    warn("[RBC Bee Priorities UI] " .. tostring(priorityUiError))
-                    pcall(function() ui.Notify("RBC Bee Priorities", "UI failed to load; other tabs will continue. Check console for details.") end)
+                    local priorityErrorText = tostring(priorityUiError)
+                    warn("[RBC Bee Priorities UI] " .. priorityErrorText)
+                    -- Show the actual failure in the in-game console/notification instead of hiding it behind a generic message.
+                    pcall(function()
+                        ui.Notify("RBC Bee Priorities ERROR", priorityErrorText)
+                    end)
+                    print("[RBC Bee Priorities UI ERROR] " .. priorityErrorText)
                 end
                 rbcFolder.AddSwitch("Reroll Bees For Digital", nil, "rbc", "rerollbees")
 				rbcFolder.AddSlider("Maximum Rerolls", nil, 0, 5, "rbc", "rerollbeesmax", { Left = true })
