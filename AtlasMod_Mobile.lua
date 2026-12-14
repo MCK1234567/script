@@ -727,6 +727,10 @@ local cfg = {
 		prioritybeeselection = {},
 		prioritybeesmigrated = false,
 		prioritybeesenabled = true,
+		prioritybeequipfirst = false,
+		prioritymutationfirst = false,
+		prioritymutations = {},
+		prioritybeepickcounts = {},
 		questpreferences = false,
 		roundquests = {},
 		shorthops = false,
@@ -1485,7 +1489,7 @@ configStore.customKeys={
  progression={"amuletprogression","amuletant","amuletmoon","amuletstar","ssa","prefercolor","color","keepblue","giftedcounts","ungiftedcounts","giftedtype","ungiftedtype","giftedcount","ungiftedcount","jellybudget","jellyreserve","selectedcell","targettype","targetstatus","autolevel","level","catchup","levelcolor","prioritytypes","prioritylevels","celllevels","prioritytype","prioritylevel","treatbudget","treatreserve","cloud","cloudbudget","beans","beanbudget","vicious","giftedselection","ungiftedselection","giftedlocks","ungiftedlocks","giftedlockselection","ungiftedlockselection","beelockselection","giftedlockcount","ungiftedlockcount","priorityselection","viciousmin","viciousmax","stopviciousafterbuy","buytreats","buyjelly","buyjellyamount","buyjellymax","targetbuild","autoplaybook","pbpurchase","pbquests","pbcombat","pbtoys","pbhive","pbplanters","pbfarming"},
 	autofarm={"betterlineups","gooundersmiley","lineupbuffs"},
 	planters={"optimize"},
-	rbc={"autoglitter","avoidcrowds","betterrefreshflames","closecogmowers","closecogturrets","closeenemies","closeroundsonly","cloudminround","cloudreserve","cloudstalldelay","cloudvial","cloudvialmode","cloudvialrounds","combatdistance","enemyclearance","glitterfields","glitterhivecolor","glitterrounds","glitterstall","glittertrigger","goodcogupgrades","improveddodging","showmovementpanel","showupgradepanel","lowhealthretreat","outlinebrightness","outlinehue","outlineneon","outlinethickness","petalmargin","qolpuffalerts","qolpuffhighlight","qolrares","rainbowspeed","rainbowui","retreathealth","shorthops","smartlinks","linkthreshold","dodgetoxin","mechroundpriority","prioritybees","prioritybees2","prioritybees3","prioritybees4","prioritybees5","prioritybeesettings","prioritybeeselection","prioritybeesmigrated","prioritybeesenabled","questpreferences","roundquests","smileydetour","starsawcogmowers","starsawcogturrets","stingerreserve","trackstarsaws","trailhue","uibrightness","uihue","uioutline","viewhitboxes","viewmovementtrail"},
+	rbc={"autoglitter","avoidcrowds","betterrefreshflames","closecogmowers","closecogturrets","closeenemies","closeroundsonly","cloudminround","cloudreserve","cloudstalldelay","cloudvial","cloudvialmode","cloudvialrounds","combatdistance","enemyclearance","glitterfields","glitterhivecolor","glitterrounds","glitterstall","glittertrigger","goodcogupgrades","improveddodging","showmovementpanel","showupgradepanel","lowhealthretreat","outlinebrightness","outlinehue","outlineneon","outlinethickness","petalmargin","qolpuffalerts","qolpuffhighlight","qolrares","rainbowspeed","rainbowui","retreathealth","shorthops","smartlinks","linkthreshold","dodgetoxin","mechroundpriority","prioritybees","prioritybees2","prioritybees3","prioritybees4","prioritybees5","prioritybeesettings","prioritybeeselection","prioritybeesmigrated","prioritybeesenabled","prioritybeequipfirst","prioritymutationfirst","prioritymutations","prioritybeepickcounts","questpreferences","roundquests","smileydetour","starsawcogmowers","starsawcogturrets","stingerreserve","trackstarsaws","trailhue","uibrightness","uihue","uioutline","viewhitboxes","viewmovementtrail"},
 	webhook={"rbcgraph"},
 }
 local function saveConfig(cacheOnly)
@@ -2866,7 +2870,17 @@ do
 		["Priority 3 Bees For RBC"] = "Ưu Tiên 3 RBC",
 		["Priority 4 Bees For RBC"] = "Ưu Tiên 4 RBC",
 		["Priority 5 Bees For RBC (Lowest)"] = "Ưu Tiên 5 RBC (Thấp Nhất)",
-		["Priority, Select from round, Stop selecting at round(0 = Unlimited)"] = "Ưu tiên, Chọn từ round, Dừng chọn ở vòng (0 = Không giới hạn)",
+		["Prefer Bees With Beequip"] = "Ưu tiên ong có Beequip",
+		["Prefer Bees With Mutation"] = "Ưu tiên ong có Mutation",
+		["Preferred Mutation Types"] = "Loại Mutation ưu tiên",
+		["Master toggle for all priority & round settings."] = "Công tắc tổng cho mọi cài đặt ưu tiên và vòng chơi.",
+		["Prioritize Beequips on tied priorities."] = "Ưu tiên ong có Beequip khi mức ưu tiên bằng nhau.",
+		["Prioritize selected mutations on tied priorities."] = "Ưu tiên ong có Mutation đã chọn khi mức ưu tiên bằng nhau.",
+		["Select Bee Types"] = "Chọn loại ong",
+		["Select bees first, then set priorities and rounds below."] = "Chọn ong trước, sau đó cài đặt ưu tiên và vòng chơi bên dưới.",
+		["Lower priority = higher rank. End Round 0 = unlimited. Unselected bees keep settings."] = "Số ưu tiên nhỏ hơn = xếp trên. Vòng kết thúc 0 = không giới hạn. Ong bỏ chọn vẫn giữ cài đặt.",
+		["Priority & RBC rounds for"] = "Ưu tiên & vòng RBC cho",
+
 	} -- Cuối dịch văn bản
 
 	local function tr(text)
@@ -68238,35 +68252,52 @@ end
 							local beeName = string.gsub(string.gsub(string.gsub(text, "★ ", ""), " %(Lvl %d+%)", ""), " Bee", "")
 							beeName=state.rbcChoices:BeeName(text,beeName)
                             local v138 = rbc[string.lower(cfg.rbc.preset) .. "bees"][beeName]
+                            local customPriority=nil
                             if cfg.rbc.prioritybeesenabled then
-                                local settings=cfg.rbc.prioritybeesettings or {}
-                                local beePriority=settings[beeName]
+                                local beePriority=(cfg.rbc.prioritybeesettings or {})[beeName]
                                 local isSelected=cfg.rbc.prioritybeeselection and cfg.rbc.prioritybeeselection[beeName]==true
                                 local roundNumber=tonumber(string.match(box.TitleBar.Title.Text or "", "%d+"))
                                 if isSelected and beePriority and roundNumber then
                                     local firstRound=math.max(1,math.floor(tonumber(beePriority.minRound) or 1))
                                     local lastRound=math.max(0,math.floor(tonumber(beePriority.maxRound) or 0))
-                                    local priority=math.max(1,math.floor(tonumber(beePriority.priority) or 1))
                                     if roundNumber>=firstRound and (lastRound==0 or roundNumber<=lastRound) then
-                                        -- Custom priorities always outrank preset ranking; smaller number wins.
-                                        v138=-1000000000000000+priority
+                                        customPriority=math.max(1,math.floor(tonumber(beePriority.priority) or 1))
+                                        v138=-1000000000000000+customPriority
                                     end
                                 end
                             end
-							local hasBeequip = string.find(child.Text2.Text, "Beequip: None") == nil
-							local hasMutation = string.find(child.Text2.Text, "Mutation: None") == nil
-
-							if not v134 or not (not v138 or not (v138 < v134.priority) and (v138 ~= v134.priority or not (not v134.gifted and isGifted or not v134.beequip and hasMutation or not v134.mutated and not v134.beequip and hasBeequip or not v134.mutated and not v134.beequip and not (v134.gifted ~= isGifted or not (v134.lvl < beeLevel))))) then
-								v134 = {
-									button = child,
-									index = tonumber(string.match(child.Name, "%d+")) or 1,
-									priority = v138 or 51,
-									beequip = hasMutation,
-									mutated = hasBeequip,
-									gifted = isGifted,
-									lvl = beeLevel,
-								}
-							end
+                            local infoText=child.Text2 and child.Text2.Text or ""
+                            local hasBeequip=string.find(infoText,"Beequip: None",1,true)==nil
+                            local hasMutation=string.find(infoText,"Mutation: None",1,true)==nil
+                            local mutationName=string.match(infoText,"Mutation:%s*([^|]+)")
+                            if mutationName then mutationName=string.gsub(mutationName,"^%s+",""); mutationName=string.gsub(mutationName,"%s+$","") end
+                            local mutationWanted=false
+                            if mutationName and cfg.rbc.prioritymutations then
+                                for wanted,enabled in pairs(cfg.rbc.prioritymutations) do
+                                    if enabled and string.find(string.lower(mutationName),string.lower(wanted),1,true) then mutationWanted=true; break end
+                                end
+                            end
+                            local preferenceScore=0
+                            if cfg.rbc.prioritybeequipfirst and hasBeequip then preferenceScore+=2 end
+                            if cfg.rbc.prioritymutationfirst and mutationWanted then preferenceScore+=1 end
+                            local candidate={button=child,index=tonumber(string.match(child.Name,"%d+")) or 1,priority=v138 or 51,customPriority=customPriority,preferenceScore=preferenceScore,beequip=hasBeequip,mutated=hasMutation,mutationName=mutationName,gifted=isGifted,lvl=beeLevel,beeName=beeName,pickCount=((cfg.rbc.prioritybeepickcounts or {})[beeName] or 0)}
+                            local shouldReplace=not v134
+                            if v134 then
+                                if candidate.priority < v134.priority then shouldReplace=true
+                                elseif candidate.priority == v134.priority then
+                                    if candidate.preferenceScore > (v134.preferenceScore or 0) then shouldReplace=true
+                                    elseif candidate.preferenceScore == (v134.preferenceScore or 0) then
+                                        if candidate.customPriority and v134.customPriority and candidate.customPriority==v134.customPriority then
+                                            -- Equal priority: always choose the bee with the fewest past selections.
+                                            if candidate.pickCount < (v134.pickCount or 0) then shouldReplace=true
+                                            elseif candidate.pickCount == (v134.pickCount or 0) then shouldReplace=candidate.beeName < v134.beeName end
+                                        elseif candidate.gifted ~= v134.gifted then shouldReplace=candidate.gifted
+                                        elseif candidate.lvl ~= v134.lvl then shouldReplace=candidate.lvl > v134.lvl
+                                        elseif candidate.index < v134.index then shouldReplace=true end
+                                    end
+                                end
+                            end
+                            if shouldReplace then v134=candidate end
 						end
 					end
 
@@ -68327,6 +68358,11 @@ end
 					local now = os.clock()
 					rbc.beeselect = now
 					gameApi:Event("RoboBearBeeSelect", v134 and v134.index or 1)
+                    if v134 and v134.customPriority then
+                        cfg.rbc.prioritybeepickcounts=cfg.rbc.prioritybeepickcounts or {}
+                        cfg.rbc.prioritybeepickcounts[v134.beeName]=(cfg.rbc.prioritybeepickcounts[v134.beeName] or 0)+1
+                        saveConfig()
+                    end
 
 					while not (text ~= rbc.frame.MainFrame.ActiveBeesTxt.Text or not (os.clock() - now < 2)) do
 						RunService.Heartbeat:Wait()
@@ -77136,8 +77172,14 @@ end
                     saveConfig()
                 end
                 local priorityFolder=controls.rbcpriorities.AddFolder("Bee Priority Settings",true)
-                priorityFolder.AddSwitch("Enable RBC Bee Priorities",nil,"rbc","prioritybeesenabled",{Tooltip="Master switch for all selected bee priorities and round ranges."})
-                priorityFolder.AddLabel("Select bees, then configure each bee's priority and active round range below.")
+                priorityFolder.AddSwitch("Enable RBC Bee Priorities",nil,"rbc","prioritybeesenabled",{Tooltip="Master toggle for all priority & round settings."})
+                priorityFolder.AddSwitch("Prefer Bees With Beequip",nil,"rbc","prioritybeequipfirst",{Tooltip="Prioritize Beequips on tied priorities."})
+                priorityFolder.AddSwitch("Prefer Bees With Mutation",nil,"rbc","prioritymutationfirst",{Tooltip="Prioritize selected mutations on tied priorities."})
+                priorityFolder.AddDropdown("Preferred Mutation Types",{"Attack","Gather","Convert","Ability Rate","Bee Ability Pollen"},nil,function(selection)
+                    cfg.rbc.prioritymutations=selection or {}
+                    saveConfig()
+                end,"rbc","prioritymutations",{Multiple=true,Tooltip="Choose multiple mutation types to prefer."})
+                priorityFolder.AddLabel("Select bees first, then set priorities and rounds below.")
                 local priorityRows={}
                 local function updateRbcPriorityRows(selection)
                     for beeName,beeFolder in pairs(priorityRows) do
@@ -77181,7 +77223,7 @@ end
                 for _,beeName in ipairs(state.hiveProgression.types) do
                     local row=cfg.rbc.prioritybeesettings[beeName] or {priority=1,minRound=1,maxRound=0}
                     local beeFolder=controls.rbcpriorities.AddFolder("RBC Bee: "..beeName,true)
-                    beeFolder.AddLabel("Priority, Select from round, Stop selecting at round(0 = Unlimited)"..beeName..".")
+                    beeFolder.AddLabel("Priority & RBC rounds for"..beeName..".")
                     beeFolder.AddTextBox(beeName.." - Priority",function(value)
                         local number=tonumber(value)
                         if not number or number~=number or number==math.huge or number<1 then
@@ -77216,7 +77258,7 @@ end
                     beeFolder.SetVisible(cfg.rbc.prioritybeeselection[beeName]==true)
                 end
                 updateRbcPriorityRows(cfg.rbc.prioritybeeselection)
-                priorityFolder.AddLabel("Smaller Priority numbers are higher. End Round 0 means no upper limit. Unselected bees keep their saved settings.")
+                priorityFolder.AddLabel("Lower priority = higher rank. End Round 0 = unlimited. Unselected bees keep settings.")
                 end)
                 if not priorityUiOk then
                     local priorityErrorText = tostring(priorityUiError)
