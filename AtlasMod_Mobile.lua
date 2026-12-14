@@ -2866,6 +2866,7 @@ do
 		["Priority 3 Bees For RBC"] = "Ưu Tiên 3 RBC",
 		["Priority 4 Bees For RBC"] = "Ưu Tiên 4 RBC",
 		["Priority 5 Bees For RBC (Lowest)"] = "Ưu Tiên 5 RBC (Thấp Nhất)",
+		["Priority, Select from round, Stop selecting at round(0 = Unlimited)"] = "Ưu tiên, Chọn từ round, Dừng chọn ở vòng (0 = Không giới hạn)",
 	} -- Cuối dịch văn bản
 
 	local function tr(text)
@@ -77180,7 +77181,7 @@ end
                 for _,beeName in ipairs(state.hiveProgression.types) do
                     local row=cfg.rbc.prioritybeesettings[beeName] or {priority=1,minRound=1,maxRound=0}
                     local beeFolder=controls.rbcpriorities.AddFolder("RBC Bee: "..beeName,true)
-                    beeFolder.AddLabel("Priority and active RBC round range for "..beeName..".")
+                    beeFolder.AddLabel("Priority, Select from round, Stop selecting at round(0 = Unlimited)"..beeName..".")
                     beeFolder.AddTextBox(beeName.." - Priority",function(value)
                         local number=tonumber(value)
                         if not number or number~=number or number==math.huge or number<1 then
