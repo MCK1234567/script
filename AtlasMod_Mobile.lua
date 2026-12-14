@@ -719,6 +719,11 @@ local cfg = {
 		dodgetoxin = true,
 		mechroundpriority = true,
 		prioritybees = {},
+		prioritybees2 = {},
+		prioritybees3 = {},
+		prioritybees4 = {},
+		prioritybees5 = {},
+		prioritybeesenabled = true,
 		questpreferences = false,
 		roundquests = {},
 		shorthops = false,
@@ -1477,7 +1482,7 @@ configStore.customKeys={
  progression={"amuletprogression","amuletant","amuletmoon","amuletstar","ssa","prefercolor","color","keepblue","giftedcounts","ungiftedcounts","giftedtype","ungiftedtype","giftedcount","ungiftedcount","jellybudget","jellyreserve","selectedcell","targettype","targetstatus","autolevel","level","catchup","levelcolor","prioritytypes","prioritylevels","celllevels","prioritytype","prioritylevel","treatbudget","treatreserve","cloud","cloudbudget","beans","beanbudget","vicious","giftedselection","ungiftedselection","giftedlocks","ungiftedlocks","giftedlockselection","ungiftedlockselection","beelockselection","giftedlockcount","ungiftedlockcount","priorityselection","viciousmin","viciousmax","stopviciousafterbuy","buytreats","buyjelly","buyjellyamount","buyjellymax","targetbuild","autoplaybook","pbpurchase","pbquests","pbcombat","pbtoys","pbhive","pbplanters","pbfarming"},
 	autofarm={"betterlineups","gooundersmiley","lineupbuffs"},
 	planters={"optimize"},
-	rbc={"autoglitter","avoidcrowds","betterrefreshflames","closecogmowers","closecogturrets","closeenemies","closeroundsonly","cloudminround","cloudreserve","cloudstalldelay","cloudvial","cloudvialmode","cloudvialrounds","combatdistance","enemyclearance","glitterfields","glitterhivecolor","glitterrounds","glitterstall","glittertrigger","goodcogupgrades","improveddodging","showmovementpanel","showupgradepanel","lowhealthretreat","outlinebrightness","outlinehue","outlineneon","outlinethickness","petalmargin","qolpuffalerts","qolpuffhighlight","qolrares","rainbowspeed","rainbowui","retreathealth","shorthops","smartlinks","linkthreshold","dodgetoxin","mechroundpriority","prioritybees","questpreferences","roundquests","smileydetour","starsawcogmowers","starsawcogturrets","stingerreserve","trackstarsaws","trailhue","uibrightness","uihue","uioutline","viewhitboxes","viewmovementtrail"},
+	rbc={"autoglitter","avoidcrowds","betterrefreshflames","closecogmowers","closecogturrets","closeenemies","closeroundsonly","cloudminround","cloudreserve","cloudstalldelay","cloudvial","cloudvialmode","cloudvialrounds","combatdistance","enemyclearance","glitterfields","glitterhivecolor","glitterrounds","glitterstall","glittertrigger","goodcogupgrades","improveddodging","showmovementpanel","showupgradepanel","lowhealthretreat","outlinebrightness","outlinehue","outlineneon","outlinethickness","petalmargin","qolpuffalerts","qolpuffhighlight","qolrares","rainbowspeed","rainbowui","retreathealth","shorthops","smartlinks","linkthreshold","dodgetoxin","mechroundpriority","prioritybees","prioritybees2","prioritybees3","prioritybees4","prioritybees5","prioritybeesenabled","questpreferences","roundquests","smileydetour","starsawcogmowers","starsawcogturrets","stingerreserve","trackstarsaws","trailhue","uibrightness","uihue","uioutline","viewhitboxes","viewmovementtrail"},
 	webhook={"rbcgraph"},
 }
 local function saveConfig(cacheOnly)
@@ -1723,6 +1728,7 @@ end
 local i18n
 do
 	local viDict = {
+		-- Dịch văn bản
 		[" Mod(s)"] = " Chỉ số",
 		[" after pollen"] = " sau khi lấy phấn",
 		[" already exists"] = " đã tồn tại",
@@ -2851,7 +2857,13 @@ do
 		["bee-lock-gifted"] = "Khóa ong Gifted",
 		["bee-lock-ungifted"] = "Khóa ong Ungifted",
 		["Gifted is kept first; both counts share one total limit per bee type."] = "Ưu tiên giữ Gifted trước; cả hai dùng chung một giới hạn tổng cho mỗi loại ong.",
-	}
+		["Enable RBC Bee Priorities"] = "Bật Ưu Tiên Ong RBC",
+		["Priority 1 Bees For RBC (Highest)"] = "Ưu Tiên 1 RBC (Cao Nhất)",
+		["Priority 2 Bees For RBC"] = "Ưu Tiên 2 RBC",
+		["Priority 3 Bees For RBC"] = "Ưu Tiên 3 RBC",
+		["Priority 4 Bees For RBC"] = "Ưu Tiên 4 RBC",
+		["Priority 5 Bees For RBC (Lowest)"] = "Ưu Tiên 5 RBC (Thấp Nhất)",
+	} -- Cuối dịch văn bản
 
 	local function tr(text)
 		if type(text) ~= "string" then return text end
@@ -68221,7 +68233,15 @@ end
 							local beeName = string.gsub(string.gsub(string.gsub(text, "★ ", ""), " %(Lvl %d+%)", ""), " Bee", "")
 							beeName=state.rbcChoices:BeeName(text,beeName)
                             local v138 = rbc[string.lower(cfg.rbc.preset) .. "bees"][beeName]
-                            if cfg.rbc.prioritybees[beeName] then v138=(v138 or 51)-1000 end
+                            if cfg.rbc.prioritybeesenabled then
+                                local priorityLevel
+                                if cfg.rbc.prioritybees[beeName] then priorityLevel=1
+                                elseif cfg.rbc.prioritybees2[beeName] then priorityLevel=2
+                                elseif cfg.rbc.prioritybees3[beeName] then priorityLevel=3
+                                elseif cfg.rbc.prioritybees4[beeName] then priorityLevel=4
+                                elseif cfg.rbc.prioritybees5[beeName] then priorityLevel=5 end
+                                if priorityLevel then v138=(v138 or 51)-10000+(priorityLevel-1)*1000 end
+                            end
 							local hasBeequip = string.find(child.Text2.Text, "Beequip: None") == nil
 							local hasMutation = string.find(child.Text2.Text, "Mutation: None") == nil
 
@@ -77084,7 +77104,12 @@ end
 				rbcFolder.AddSlider("Purchase Cooldown (mins)", nil, 0, 120, "rbc", "passcooldown", { Left = true })
 				rbcFolder.AddSwitch("Maintain 10x Precision", nil, "rbc", "precise")
 				rbcFolder.AddSlider("Minimum Round", nil, 1, 15, "rbc", "precisemin", { Left = true })
-				rbcFolder.AddDropdown("Priority Bees For RBC",state.hiveProgression.types,nil,nil,"rbc","prioritybees",{Multiple=true,Tooltip="Choose these bee types before other offered bees; ties use the existing preset ranking."})
+				rbcFolder.AddSwitch("Enable RBC Bee Priorities",nil,"rbc","prioritybeesenabled",{Tooltip="Master switch for all five RBC bee priority lists."})
+				rbcFolder.AddDropdown("Priority 1 Bees For RBC (Highest)",state.hiveProgression.types,nil,nil,"rbc","prioritybees",{Multiple=true,Tooltip="Highest priority. These bees are chosen before Priority 2–5."})
+				rbcFolder.AddDropdown("Priority 2 Bees For RBC",state.hiveProgression.types,nil,nil,"rbc","prioritybees2",{Multiple=true,Tooltip="Second-highest priority."})
+				rbcFolder.AddDropdown("Priority 3 Bees For RBC",state.hiveProgression.types,nil,nil,"rbc","prioritybees3",{Multiple=true,Tooltip="Third-highest priority."})
+				rbcFolder.AddDropdown("Priority 4 Bees For RBC",state.hiveProgression.types,nil,nil,"rbc","prioritybees4",{Multiple=true,Tooltip="Fourth-highest priority."})
+				rbcFolder.AddDropdown("Priority 5 Bees For RBC (Lowest)",state.hiveProgression.types,nil,nil,"rbc","prioritybees5",{Multiple=true,Tooltip="Lowest custom priority, but still above the normal preset ranking."})
                 rbcFolder.AddSwitch("Reroll Bees For Digital", nil, "rbc", "rerollbees")
 				rbcFolder.AddSlider("Maximum Rerolls", nil, 0, 5, "rbc", "rerollbeesmax", { Left = true })
 				rbcFolder.AddSwitch("Kill Gold Cogmowers", nil, "rbc", "goldcogmowers")
@@ -78014,6 +78039,7 @@ do
  buying.AddLabel("Treat buying follows your level goals and treat budget.")
  buying.AddSwitch("Auto Buy Royal Jelly",nil,"progression","buyjelly",{Tooltip="Buys a batch when your Royal Jelly stock reaches the configured reserve or below."})
  addProgressionNumberInput(buying,"Royal Jelly Amount To Buy", "buyjellyamount",1,100)
+ buying.AddLabel("Suffixes: K, M, B, T, Qa/Qd, Qi/Qt, Sx/Si, Sp, Oc, No, Dc (e.g., 1.5M, 2B).")
  buying.AddSwitch("Buy Maximum Affordable Royal Jelly",nil,"progression","buyjellymax",{Tooltip="Overrides the quantity and spends as much available honey as the game allows on Royal Jelly. Auto-refills only when stock reaches your reserve."})
  buying.AddButton("Buy Royal Jelly Now",function() p.jellyPurchaseQueued=true;p:Status("Royal Jelly purchase queued") end)
  buying.AddButton("Cancel Queued Royal Jelly Purchase",function() p.jellyPurchaseQueued=false end)
