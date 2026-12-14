@@ -77235,27 +77235,67 @@ end
                         saveConfig()
                     end,tostring(row.priority or 1),true,{Size=120})
                     beeFolder.AddTextBox(beeName.." - Start Round",function(value)
-                        local number=tonumber(value)
-                        if not number or number~=number or number==math.huge or number<1 then
-                            ui.Notify("RBC Bee Priorities","Start Round must be 1 or higher.")
-                            return
-                        end
-                        cfg.rbc.prioritybeesettings[beeName]=cfg.rbc.prioritybeesettings[beeName] or {priority=1,maxRound=0}
-                        cfg.rbc.prioritybeesettings[beeName].minRound=math.floor(number)
-                        saveConfig()
-                    end,tostring(row.minRound or 1),true,{Size=120})
+						local number=tonumber(value)
+
+						if not number or number~=number or number==math.huge or number<1 then
+							ui.Notify("RBC Bee Priorities","Start Round must be 1 or higher.")
+							return
+						end
+
+						number=math.floor(number)
+
+						local settings=cfg.rbc.prioritybeesettings[beeName] or {
+							priority=1,
+							minRound=1,
+							maxRound=0
+						}
+
+						local endRound=tonumber(settings.maxRound) or 0
+
+						if endRound>0 and number>endRound then
+							ui.Notify(
+								"RBC Bee Priorities",
+								"Start Round cannot be greater than End Round ("..endRound..")."
+							)
+							return
+						end
+
+						settings.minRound=number
+						cfg.rbc.prioritybeesettings[beeName]=settings
+
+						saveConfig()
+					end,tostring(row.minRound or 1),true,{Size=120})
                     beeFolder.AddTextBox(beeName.." - End Round (0 = Unlimited)",function(value)
-                        local number=tonumber(value)
-                        if not number or number~=number or number==math.huge or number<0 then
-                            ui.Notify("RBC Bee Priorities","End Round must be 0 or higher.")
-                            return
-                        end
-                        cfg.rbc.prioritybeesettings[beeName]=cfg.rbc.prioritybeesettings[beeName] or {priority=1,minRound=1}
-                        cfg.rbc.prioritybeesettings[beeName].maxRound=math.floor(number)
-                        saveConfig()
-                    end,tostring(row.maxRound or 0),true,{Size=120})
-                    priorityRows[beeName]=beeFolder
-                    beeFolder.SetVisible(cfg.rbc.prioritybeeselection[beeName]==true)
+						local number=tonumber(value)
+
+						if not number or number~=number or number==math.huge or number<0 then
+							ui.Notify("RBC Bee Priorities","End Round must be 0 or higher.")
+							return
+						end
+
+						number=math.floor(number)
+
+						local settings=cfg.rbc.prioritybeesettings[beeName] or {
+							priority=1,
+							minRound=1,
+							maxRound=0
+						}
+
+						local startRound=tonumber(settings.minRound) or 1
+
+						if number>0 and number<startRound then
+							ui.Notify(
+								"RBC Bee Priorities",
+								"End Round cannot be lower than Start Round ("..startRound..")."
+							)
+							return
+						end
+
+						settings.maxRound=number
+						cfg.rbc.prioritybeesettings[beeName]=settings
+
+						saveConfig()
+					end,tostring(row.maxRound or 0),true,{Size=120})
                 end
                 updateRbcPriorityRows(cfg.rbc.prioritybeeselection)
                 priorityFolder.AddLabel("Lower priority = higher rank. End Round 0 = unlimited. Unselected bees keep settings.")
