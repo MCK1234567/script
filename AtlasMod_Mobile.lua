@@ -76993,6 +76993,8 @@ end
 			end
 
 			do
+                -- Isolate the complete RBC tab build so an RBC UI error cannot stop later tabs.
+                local rbcInitOk, rbcInitError = pcall(function()
 				local rbcFolder = controls.rbc.AddFolder("Robo Bear Challenge")
 				local rbcQuestFolder = controls.rbc.AddFolder("Quest Settings", true)
 				local rbcOptFolder = controls.rbc.AddFolder("RBC Optimization", true)
@@ -77406,6 +77408,12 @@ more accurate dodging]],
 				rbcAmuletFolder.AddAmuletModal("Cog Amulet", "rbc")
 				rbcAmuletFolder.Toggle(true, true)
 			end
+                end)
+                if not rbcInitOk then
+                    warn("[RBC TAB INIT ERROR] " .. tostring(rbcInitError))
+                    pcall(function() ui.Notify("RBC", "RBC tab UI error; later tabs will continue. Check console for details.") end)
+                end
+            end
 
 			do
 				local webhook = controls.webhook
