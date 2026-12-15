@@ -4355,6 +4355,69 @@ end))
 				return L
 			end
 
+			folderApi.AddBeePriorityRow = function(beeName, settings, callbacks)
+				settings = settings or {}
+				callbacks = callbacks or {}
+				local row = Instance.new("Frame")
+				row.Name = "BeePriorityRow_" .. tostring(beeName)
+				row.BackgroundColor3 = color_3
+				row.BorderSizePixel = 0
+				row.Size = UDim2.new(1, 0, 0, 27)
+				row.Parent = box
+				local corner = Instance.new("UICorner")
+				corner.CornerRadius = UDim.new(0, 3)
+				corner.Parent = row
+				local function makeText(name, value, pos, size, editable)
+					local obj = editable and Instance.new("TextBox") or Instance.new("TextLabel")
+					obj.Name = name
+					obj.BackgroundColor3 = editable and Color3.fromRGB(12,12,12) or color_3
+					obj.BorderSizePixel = 0
+					obj.TextColor3 = Color3.fromRGB(235,235,235)
+					obj.Font = Enum.Font.GothamSemibold
+					obj.TextSize = 10
+					obj.Text = tostring(value or "")
+					obj.Position = pos
+					obj.Size = size
+					obj.Parent = row
+					if editable then
+						obj.ClearTextOnFocus = false
+						obj.TextXAlignment = Enum.TextXAlignment.Center
+					end
+					return obj
+				end
+				local name = makeText("BeeName", beeName, UDim2.new(0,3,0,0), UDim2.new(0.31,-3,1,0), false)
+				name.TextXAlignment = Enum.TextXAlignment.Left
+				name.TextTruncate = Enum.TextTruncate.AtEnd
+				local priority = makeText("Priority", settings.priority or 1, UDim2.new(0.32,0,0,2), UDim2.new(0.12,-2,1,-4), true)
+				local first = makeText("FromRound", settings.minRound or 1, UDim2.new(0.45,0,0,2), UDim2.new(0.13,-2,1,-4), true)
+				local last = makeText("ToRound", settings.maxRound or 0, UDim2.new(0.59,0,0,2), UDim2.new(0.13,-2,1,-4), true)
+				local function bind(boxObject, callback)
+					boxObject.FocusLost:Connect(function() if callback then callback(boxObject.Text) end end)
+				end
+				bind(priority, callbacks.Priority)
+				bind(first, callbacks.FromRound)
+				bind(last, callbacks.ToRound)
+				local function button(text, x, callback)
+					local b = Instance.new("TextButton")
+					b.BackgroundColor3 = Color3.fromRGB(8,8,8)
+					b.BorderSizePixel = 0
+					b.TextColor3 = Color3.new(1,1,1)
+					b.Font = Enum.Font.GothamBold
+					b.TextSize = 9
+					b.Text = text
+					b.Position = UDim2.new(0.73 + x * 0.075, 0, 0, 2)
+					b.Size = UDim2.new(0.07, -2, 1, -4)
+					b.Parent = row
+					if callback then b.MouseButton1Click:Connect(callback) end
+				end
+				button("▲", 0, callbacks.Up)
+				button("▼", 1, callbacks.Down)
+				local api = {}
+				api.SetVisible = function(value) row.Visible = value == true end
+				api.SetPriority = function(value) priority.Text = tostring(value) end
+				return api
+			end
+
 			folderApi.AddQueueRow = function(rowText, quantityText, skipped, callbacks)
 				callbacks = callbacks or {}
 				local row = Instance.new("Frame")
@@ -77362,199 +77425,126 @@ end
 				rbcFolder.AddSlider("Purchase Cooldown (mins)", nil, 0, 120, "rbc", "passcooldown", { Left = true })
 				rbcFolder.AddSwitch("Maintain 10x Precision", nil, "rbc", "precise")
 				rbcFolder.AddSlider("Minimum Round", nil, 1, 15, "rbc", "precisemin", { Left = true })
-                -- Isolate this optional UI so a bee-priority control error cannot stop later tabs from initializing.
+                -- RBC Bee Priorities: settings folder + selected-bee horizontal rows.
                 local priorityUiOk, priorityUiError = pcall(function()
-                -- [RBC BEE PRIORITIES] One selector; each selected bee has independent priority and round range.
-                cfg.rbc.prioritybeesettings=cfg.rbc.prioritybeesettings or {}
-                cfg.rbc.prioritybeeselection=cfg.rbc.prioritybeeselection or {}
-                if not cfg.rbc.prioritybeesmigrated then
-                    local legacyLists={"prioritybees","prioritybees2","prioritybees3","prioritybees4","prioritybees5"}
-                    for legacyIndex,key in ipairs(legacyLists) do
-                        for beeName,enabled in pairs(cfg.rbc[key] or {}) do
-                            if enabled and not cfg.rbc.prioritybeesettings[beeName] then
-                                cfg.rbc.prioritybeesettings[beeName]={priority=legacyIndex,minRound=1,maxRound=0}
-                                cfg.rbc.prioritybeeselection[beeName]=true
+                    cfg.rbc.prioritybeesettings = cfg.rbc.prioritybeesettings or {}
+                    cfg.rbc.prioritybeeselection = cfg.rbc.prioritybeeselection or {}
+                    if not cfg.rbc.prioritybeesmigrated then
+                        local legacyLists = {"prioritybees","prioritybees2","prioritybees3","prioritybees4","prioritybees5"}
+                        for legacyIndex, key in ipairs(legacyLists) do
+                            for beeName, enabled in pairs(cfg.rbc[key] or {}) do
+                                if enabled and not cfg.rbc.prioritybeesettings[beeName] then
+                                    cfg.rbc.prioritybeesettings[beeName] = {priority=legacyIndex,minRound=1,maxRound=0}
+                                    cfg.rbc.prioritybeeselection[beeName] = true
+                                end
                             end
                         end
+                        cfg.rbc.prioritybeesmigrated = true
                     end
-                    cfg.rbc.prioritybeesmigrated=true
-                    saveConfig()
-                end
-                local priorityFolder=controls.rbcpriorities.AddFolder("Bee Priority Settings",true)
-                priorityFolder.AddSwitch("Enable RBC Bee Priorities",nil,"rbc","prioritybeesenabled",{Tooltip="Master toggle for all priority & round settings."})
-                priorityFolder.AddSwitch("Prefer Bees With Beequip",nil,"rbc","prioritybeequipfirst",{Tooltip="Prioritize Beequips on tied priorities."})
-                priorityFolder.AddSwitch("Prefer Bees With Mutation",nil,"rbc","prioritymutationfirst",{Tooltip="Prioritize selected mutations on tied priorities."})
-                priorityFolder.AddDropdown("Preferred Mutation Types",{"Attack","Gather","Convert","Ability Rate","Bee Ability Pollen"},nil,function(selection)
-                    cfg.rbc.prioritymutations=selection or {}
-                    saveConfig()
-                end,"rbc","prioritymutations",{Multiple=true,Tooltip="Choose multiple mutation types to prefer."})
-                priorityFolder.AddLabel("Select bees first, then set priorities and rounds below.")
-				local priorityRows = {}
-				local function updateRbcPriorityRows(selection)
-					selection = selection or {}
-					for beeName, beeFolder in pairs(priorityRows) do
-						if beeFolder and beeFolder.SetVisible then
-							beeFolder.SetVisible(selection[beeName] == true)
-						end
-					end
-				end
-				local beePriorityDropdown = priorityFolder.AddDropdown(
-					"Select Bee Types",
-					state.hiveProgression.types,
-					nil,
-					function(selection)
-						selection = selection or {}
 
-						cfg.rbc.prioritybeeselection = selection
-
-						for beeName, enabled in pairs(selection) do
-							if enabled and not cfg.rbc.prioritybeesettings[beeName] then
-								cfg.rbc.prioritybeesettings[beeName] = {
-									priority = 1,
-									minRound = 1,
-									maxRound = 0
-								}
-							end
-						end
-						saveConfig()
-						updateRbcPriorityRows(selection)
-					end,
-					"rbc",
-					"prioritybeeselection",
-					{
-						Multiple = true,
-						Tooltip = "Only selected bees will show their settings."
-					}
-				)
-				-- Tạo setting riêng cho từng bee
-				for _, beeName in ipairs(state.hiveProgression.types) do
-					local row = cfg.rbc.prioritybeesettings[beeName] or {
-						priority = 1,
-						minRound = 1,
-						maxRound = 0
-					}
-
-					local beeFolder = controls.rbcpriorities.AddFolder(
-						"RBC Bee: " .. beeName,
-						true
-					)
-
-					priorityRows[beeName] = beeFolder
-
-					beeFolder.AddLabel(
-						"Priority and active RBC round range for " .. beeName .. "."
-					)
-
-					-- Giữ nguyên các AddTextBox Priority,
-					-- Start Round và End Round cũ ở đây.
-
-				end
-
-				-- Áp dụng trạng thái đã lưu khi khởi tạo UI
-				updateRbcPriorityRows(cfg.rbc.prioritybeeselection or {})
-                priorityFolder.AddButton("Quick Select Bees In Hive",function()
-                    local selected={}
-                    local cells=state.hiveProgression:Cells(gameApi:Cache("Honeycomb"))
-                    for _,cell in ipairs(cells) do
-                        local beeName=cell.bee and cell.bee.Type
-                        if type(beeName)=="string" and table.find(state.hiveProgression.types,beeName) then
-                            selected[beeName]=true
-                            if not cfg.rbc.prioritybeesettings[beeName] then
-                                cfg.rbc.prioritybeesettings[beeName]={priority=1,minRound=1,maxRound=0}
-                            end
-                        end
-                    end
-                    cfg.rbc.prioritybeeselection=selected
-                    if beePriorityDropdown and beePriorityDropdown.Set then beePriorityDropdown.Set(selected) end
-                    saveConfig()
-                    updateRbcPriorityRows(selected)
-                    ui.Notify("RBC Bee Priorities","Selected "..tostring((function() local n=0;for _ in pairs(selected) do n+=1 end;return n end)()).." bee types from your hive.")
-                end)
-                priorityFolder.AddButton("Clear Selection",function()
-                    cfg.rbc.prioritybeeselection={}
-                    if beePriorityDropdown and beePriorityDropdown.Set then beePriorityDropdown.Set({}) end
-                    saveConfig()
-                    updateRbcPriorityRows({})
-                end)
-                for _,beeName in ipairs(state.hiveProgression.types) do
-                    local row=cfg.rbc.prioritybeesettings[beeName] or {priority=1,minRound=1,maxRound=0}
-                    local beeFolder=controls.rbcpriorities.AddFolder("RBC Bee: "..beeName,true)
-                    beeFolder.AddLabel("Priority & RBC rounds for"..beeName..".")
-                    beeFolder.AddTextBox(beeName.." - Priority",function(value)
-                        local number=tonumber(value)
-                        if not number or number~=number or number==math.huge or number<1 then
-                            ui.Notify("RBC Bee Priorities","Priority must be a positive number.")
-                            return
-                        end
-                        cfg.rbc.prioritybeesettings[beeName]=cfg.rbc.prioritybeesettings[beeName] or {minRound=1,maxRound=0}
-                        cfg.rbc.prioritybeesettings[beeName].priority=math.floor(number)
+                    local settingsFolder = controls.rbcpriorities.AddFolder("Bee Priority Settings", true)
+                    settingsFolder.AddSwitch("Enable RBC Bee Priorities", nil, "rbc", "prioritybeesenabled", {Tooltip="Master toggle for custom bee priorities."})
+                    settingsFolder.AddSwitch("Prefer Bees With Beequip", nil, "rbc", "prioritybeequipfirst", {Tooltip="Prefer Beequipped bees when priorities tie."})
+                    settingsFolder.AddSwitch("Prefer Bees With Mutation", nil, "rbc", "prioritymutationfirst", {Tooltip="Prefer selected mutations when priorities tie."})
+                    settingsFolder.AddDropdown("Preferred Mutation Types", {"Attack","Gather","Convert","Ability Rate","Bee Ability Pollen"}, nil, function(selection)
+                        cfg.rbc.prioritymutations = selection or {}
                         saveConfig()
-                    end,tostring(row.priority or 1),true,{Size=120})
-                    beeFolder.AddTextBox(beeName.." - Start Round",function(value)
-						local number=tonumber(value)
+                    end, "rbc", "prioritymutations", {Multiple=true,Tooltip="Choose multiple mutation types."})
+                    local refreshSelectedBeeRows
+                    local beeDropdown = settingsFolder.AddDropdown("Select Bee Types", state.hiveProgression.types, nil, function(selection)
+                        cfg.rbc.prioritybeeselection = selection or {}
+                        for beeName, enabled in pairs(selection or {}) do
+                            if enabled and not cfg.rbc.prioritybeesettings[beeName] then
+                                cfg.rbc.prioritybeesettings[beeName] = {priority=1,minRound=1,maxRound=0}
+                            end
+                        end
+                        saveConfig()
+                        refreshSelectedBeeRows()
+                    end, "rbc", "prioritybeeselection", {Multiple=true,Tooltip="Only selected bees appear in the list below."})
 
-						if not number or number~=number or number==math.huge or number<1 then
-							ui.Notify("RBC Bee Priorities","Start Round must be 1 or higher.")
-							return
-						end
-
-						number=math.floor(number)
-
-						local settings=cfg.rbc.prioritybeesettings[beeName] or {
-							priority=1,
-							minRound=1,
-							maxRound=0
-						}
-
-						local endRound=tonumber(settings.maxRound) or 0
-
-						if endRound>0 and number>endRound then
-							ui.Notify(
-								"RBC Bee Priorities",
-								"Start Round cannot be greater than End Round ("..endRound..")."
-							)
-							return
-						end
-
-						settings.minRound=number
-						cfg.rbc.prioritybeesettings[beeName]=settings
-
-						saveConfig()
-					end,tostring(row.minRound or 1),true,{Size=120})
-                    beeFolder.AddTextBox(beeName.." - End Round (0 = Unlimited)",function(value)
-						local number=tonumber(value)
-
-						if not number or number~=number or number==math.huge or number<0 then
-							ui.Notify("RBC Bee Priorities","End Round must be 0 or higher.")
-							return
-						end
-
-						number=math.floor(number)
-
-						local settings=cfg.rbc.prioritybeesettings[beeName] or {
-							priority=1,
-							minRound=1,
-							maxRound=0
-						}
-
-						local startRound=tonumber(settings.minRound) or 1
-
-						if number>0 and number<startRound then
-							ui.Notify(
-								"RBC Bee Priorities",
-								"End Round cannot be lower than Start Round ("..startRound..")."
-							)
-							return
-						end
-
-						settings.maxRound=number
-						cfg.rbc.prioritybeesettings[beeName]=settings
-
-						saveConfig()
-					end,tostring(row.maxRound or 0),true,{Size=120})
-                end
-                updateRbcPriorityRows(cfg.rbc.prioritybeeselection)
-                priorityFolder.AddLabel("Lower priority = higher rank. End Round 0 = unlimited. Unselected bees keep settings.")
+                    local selectedFolder = controls.rbcpriorities.AddFolder("Bee Đã Chọn", true)
+                    selectedFolder.AddLabel("BEE                         ƯU TIÊN      TỪ VÒNG     ĐẾN VÒNG")
+                    local beeRows = {}
+                    local beeOrder = {}
+                    for _, beeName in ipairs(state.hiveProgression.types) do
+                        local setting = cfg.rbc.prioritybeesettings[beeName] or {priority=1,minRound=1,maxRound=0}
+                        cfg.rbc.prioritybeesettings[beeName] = setting
+                        beeOrder[#beeOrder+1] = beeName
+                    end
+                    local function isSelected(beeName)
+                        return cfg.rbc.prioritybeeselection and cfg.rbc.prioritybeeselection[beeName] == true
+                    end
+                    local function setNumeric(beeName, key, value, minimum, label)
+                        local number = tonumber(value)
+                        if not number or number ~= number or number == math.huge or number < minimum then
+                            ui.Notify("RBC Bee Priorities", label .. " must be " .. tostring(minimum) .. " or higher.")
+                            return false
+                        end
+                        number = math.floor(number)
+                        local setting = cfg.rbc.prioritybeesettings[beeName]
+                        if key == "minRound" and (tonumber(setting.maxRound) or 0) > 0 and number > setting.maxRound then
+                            ui.Notify("RBC Bee Priorities", "From Round cannot exceed To Round.")
+                            return false
+                        elseif key == "maxRound" and number > 0 and number < (tonumber(setting.minRound) or 1) then
+                            ui.Notify("RBC Bee Priorities", "To Round cannot be lower than From Round.")
+                            return false
+                        end
+                        setting[key] = number
+                        saveConfig()
+                        return true
+                    end
+                    local function moveBee(beeName, direction)
+                        local index = table.find(beeOrder, beeName)
+                        local target = index and (index + direction)
+                        if not target or target < 1 or target > #beeOrder then return end
+                        local otherName = beeOrder[target]
+                        local a = cfg.rbc.prioritybeesettings[beeName]
+                        local b = cfg.rbc.prioritybeesettings[otherName]
+                        a.priority, b.priority = b.priority or 1, a.priority or 1
+                        beeOrder[index], beeOrder[target] = beeOrder[target], beeOrder[index]
+                        saveConfig()
+                        refreshSelectedBeeRows()
+                    end
+                    refreshSelectedBeeRows = function()
+                        for beeName, rowApi in pairs(beeRows) do
+                            rowApi.SetVisible(isSelected(beeName))
+                            local setting = cfg.rbc.prioritybeesettings[beeName]
+                            if setting then rowApi.SetPriority(setting.priority or 1) end
+                        end
+                    end
+                    for _, beeName in ipairs(state.hiveProgression.types) do
+                        local setting = cfg.rbc.prioritybeesettings[beeName]
+                        beeRows[beeName] = selectedFolder.AddBeePriorityRow(beeName, setting, {
+                            Priority=function(value) setNumeric(beeName,"priority",value,1,"Priority") end,
+                            FromRound=function(value) setNumeric(beeName,"minRound",value,1,"From Round") end,
+                            ToRound=function(value) setNumeric(beeName,"maxRound",value,0,"To Round") end,
+                            Up=function() moveBee(beeName,-1) end,
+                            Down=function() moveBee(beeName,1) end
+                        })
+                    end
+                    settingsFolder.AddButton("Quick Select Bees In Hive", function()
+                        local selected = {}
+                        local cells = state.hiveProgression:Cells(gameApi:Cache("Honeycomb"))
+                        for _, cell in ipairs(cells) do
+                            local beeName = cell.bee and cell.bee.Type
+                            if type(beeName) == "string" and table.find(state.hiveProgression.types, beeName) then
+                                selected[beeName] = true
+                                if not cfg.rbc.prioritybeesettings[beeName] then cfg.rbc.prioritybeesettings[beeName] = {priority=1,minRound=1,maxRound=0} end
+                            end
+                        end
+                        cfg.rbc.prioritybeeselection = selected
+                        if beeDropdown and beeDropdown.Set then beeDropdown.Set(selected) end
+                        saveConfig()
+                        refreshSelectedBeeRows()
+                    end)
+                    settingsFolder.AddButton("Clear Selection", function()
+                        cfg.rbc.prioritybeeselection = {}
+                        if beeDropdown and beeDropdown.Set then beeDropdown.Set({}) end
+                        saveConfig()
+                        refreshSelectedBeeRows()
+                    end)
+                    refreshSelectedBeeRows()
+                    settingsFolder.AddLabel("Lower number = higher priority. From Round 1; To Round 0 = unlimited.")
                 end)
                 if not priorityUiOk then
                     local priorityErrorText = tostring(priorityUiError)
