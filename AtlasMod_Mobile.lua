@@ -823,6 +823,7 @@ local cfg = {
 		conversions = 2,
 		prog = false,
 		progblender = true,
+        blenderqueue = { enabled = false, loop = false, queue = {} },
 		route = false,
         routebuilder = {enabled = false, steps = {}},
 		hiddenstickers = false,
@@ -4352,6 +4353,45 @@ end))
 					end
 				end)
 				return L
+			end
+
+			folderApi.AddQueueRow = function(rowText, quantityText, skipped, callbacks)
+				callbacks = callbacks or {}
+				local row = Instance.new("Frame")
+				row.Name = "QueueRow"
+				row.BackgroundColor3 = color_3
+				row.BorderSizePixel = 0
+				row.Size = UDim2.new(1, 0, 0, 22)
+				row.Parent = box
+				local corner = Instance.new("UICorner")
+				corner.CornerRadius = UDim.new(0, 3)
+				corner.Parent = row
+				local function makeCell(name, text, pos, size, bg, color, fontSize, callback)
+					local b = Instance.new("TextButton")
+					b.Name = name
+					b.AutoButtonColor = true
+					b.BorderSizePixel = 0
+					b.BackgroundColor3 = bg or color_3
+					b.TextColor3 = color or Color3.fromRGB(235, 235, 235)
+					b.Font = Enum.Font.GothamSemibold
+					b.TextSize = fontSize or 10
+					b.Text = text
+					b.Position = pos
+					b.Size = size
+					b.Parent = row
+					if callback then b.MouseButton1Click:Connect(callback) end
+					return b
+				end
+				local grip = makeCell("Grip", "≡", UDim2.new(0, 0, 0, 0), UDim2.new(0, 20, 1, 0), color_3, Color3.fromRGB(175,175,175), 12)
+				local name = makeCell("ItemName", rowText, UDim2.new(0, 20, 0, 0), UDim2.new(1, -150, 1, 0), color_3, Color3.fromRGB(220,220,220), 10)
+				name.TextXAlignment = Enum.TextXAlignment.Left
+				name.TextTruncate = Enum.TextTruncate.AtEnd
+				local qty = makeCell("Quantity", tostring(quantityText or "1"), UDim2.new(1, -130, 0, 0), UDim2.new(0, 34, 1, 0), color_3, Color3.fromRGB(240,240,240), 11)
+				local skip = makeCell("Skip", skipped and "✓" or "", UDim2.new(1, -94, 0, 0), UDim2.new(0, 24, 1, 0), skipped and Color3.fromRGB(80,80,80) or color_3, Color3.fromRGB(230,230,230), 11, callbacks.Skip)
+				local up = makeCell("MoveUp", "▲", UDim2.new(1, -66, 0, 0), UDim2.new(0, 20, 1, 0), Color3.fromRGB(8,8,8), Color3.new(1,1,1), 9, callbacks.Up)
+				local down = makeCell("MoveDown", "▼", UDim2.new(1, -43, 0, 0), UDim2.new(0, 20, 1, 0), Color3.fromRGB(8,8,8), Color3.new(1,1,1), 9, callbacks.Down)
+				local remove = makeCell("Remove", "▯", UDim2.new(1, -20, 0, 0), UDim2.new(0, 20, 1, 0), Color3.fromRGB(145,35,42), Color3.new(1,1,1), 12, callbacks.Remove)
+				return row
 			end
 
 			folderApi.AddButton = function(text, callback, width)
@@ -75965,6 +76005,7 @@ which bees and get all 3 targets if
 				local windShrineFolder = toys.AddFolder("Wind Shrine")
 				local Materials = toys.AddFolder("Materials")
 				local Stickers = toys.AddFolder("Stickers")
+                local BlenderQueueFolder = toys.AddFolder("Auto Blender", true)
 				local conversionsSlider = nil
 				local whitelistDropdown = nil
 				controls["Auto Toys"] = Toys.AddSwitch("Auto Toys", nil, "toys", "enabled")
@@ -75986,6 +76027,174 @@ which bees and get all 3 targets if
 					inventory.time = {}
 					saveConfig(true)
 				end, 96)
+
+                -- Auto Blender Queue: uses the existing useBlender() / BlenderCommand flow.
+                cfg.toys.blenderqueue = type(cfg.toys.blenderqueue) == "table" and cfg.toys.blenderqueue or {}
+                local blenderConfig = cfg.toys.blenderqueue
+                blenderConfig.enabled = blenderConfig.enabled == true
+                blenderConfig.loop = blenderConfig.loop == true
+                blenderConfig.queue = type(blenderConfig.queue) == "table" and blenderConfig.queue or {}
+                local blenderRecipes = {
+                    ["Red Extract"] = "RedExtract", ["Blue Extract"] = "BlueExtract",
+                    ["Enzymes"] = "Enzymes", ["Oil"] = "Oil", ["Glue"] = "Glue",
+                    ["Tropical Drink"] = "TropicalDrink", ["Gumdrops"] = "Gumdrops",
+                    ["Moon Charm"] = "MoonCharm", ["Glitter"] = "Glitter",
+                    ["Star Jelly"] = "StarJelly", ["Purple Potion"] = "PurplePotion",
+                    ["Soft Wax"] = "SoftWax", ["Hard Wax"] = "HardWax",
+                    ["Swirled Wax"] = "SwirledWax", ["Caustic Wax"] = "CausticWax",
+                    ["Field Dice"] = "FieldDice", ["Smooth Dice"] = "SmoothDice",
+                    ["Loaded Dice"] = "LoadedDice", ["Super Smoothie"] = "SuperSmoothie",
+                    ["Turpentine"] = "Turpentine",
+                }
+                local blenderNames = {}
+                for name in pairs(blenderRecipes) do table.insert(blenderNames, name) end
+                table.sort(blenderNames)
+                local selectedBlenderName, selectedBlenderAmount = "Oil", 1
+                local selectedQueueIndex
+                local queueRows = {}
+                local nextBlenderLabel
+
+                local function blenderQueueLabel(index, entry)
+                    local displayName = entry.display or entry.name or entry.recipe or "Unknown"
+                    local progress = math.max(0, tonumber(entry.progress) or 0)
+                    local amount = math.max(1, tonumber(entry.amount) or 1)
+                    local done = progress >= amount and "  ✓" or ""
+                    return string.format("%d. %s %d/%d%s", index, displayName, progress, amount, done)
+                end
+
+                local function refreshBlenderQueue()
+                    for _, row in ipairs(queueRows) do pcall(function() row:Destroy() end) end
+                    table.clear(queueRows)
+                    local nextEntry
+                    for _, entry in ipairs(blenderConfig.queue) do
+                        if not entry.skip and (tonumber(entry.progress) or 0) < (tonumber(entry.amount) or 1) then
+                            nextEntry = entry
+                            break
+                        end
+                    end
+                    if nextBlenderLabel then
+                        if nextEntry then
+                            nextBlenderLabel.Text = string.format("Tiếp theo: %s (%d/%d)",
+                                nextEntry.name or nextEntry.display or "Unknown",
+                                tonumber(nextEntry.progress) or 0, tonumber(nextEntry.amount) or 1)
+                        else
+                            nextBlenderLabel.Text = "Tiếp theo: Chưa có món"
+                        end
+                    end
+                    for index, entry in ipairs(blenderConfig.queue) do
+                        entry.name = entry.name or entry.display or entry.recipe
+                        entry.recipe = entry.recipe or blenderRecipes[entry.name] or entry.name
+                        entry.display = entry.display or entry.name
+                        entry.amount = math.max(1, math.floor(tonumber(entry.amount) or 1))
+                        entry.progress = math.clamp(math.floor(tonumber(entry.progress) or 0), 0, entry.amount)
+                        local row = BlenderQueueFolder.AddQueueRow(
+                            blenderQueueLabel(index, entry), entry.amount, entry.skip == true, {
+                                Skip = function()
+                                    entry.skip = not entry.skip
+                                    refreshBlenderQueue()
+                                end,
+                                Up = function()
+                                    if index <= 1 then return end
+                                    blenderConfig.queue[index], blenderConfig.queue[index - 1] = blenderConfig.queue[index - 1], blenderConfig.queue[index]
+                                    refreshBlenderQueue()
+                                end,
+                                Down = function()
+                                    if index >= #blenderConfig.queue then return end
+                                    blenderConfig.queue[index], blenderConfig.queue[index + 1] = blenderConfig.queue[index + 1], blenderConfig.queue[index]
+                                    refreshBlenderQueue()
+                                end,
+                                Remove = function()
+                                    table.remove(blenderConfig.queue, index)
+                                    refreshBlenderQueue()
+                                end,
+                            })
+                        table.insert(queueRows, row)
+                    end
+                    saveConfig()
+                end
+
+                local autoBlenderQueueSwitch = BlenderQueueFolder.AddSwitch("Auto Blender Queue", function(value)
+                    blenderConfig.enabled = value == true
+                    saveConfig()
+                end, nil, nil, { Default = blenderConfig.enabled })
+                local loopBlenderQueueSwitch = BlenderQueueFolder.AddSwitch("Loop Queue", function(value)
+                    blenderConfig.loop = value == true
+                    saveConfig()
+                end, nil, nil, { Default = blenderConfig.loop })
+                pcall(function() if autoBlenderQueueSwitch and autoBlenderQueueSwitch.Set then autoBlenderQueueSwitch.Set(blenderConfig.enabled) end end)
+                pcall(function() if loopBlenderQueueSwitch and loopBlenderQueueSwitch.Set then loopBlenderQueueSwitch.Set(blenderConfig.loop) end end)
+                BlenderQueueFolder.AddDropdown("Món", blenderNames, nil, function(value)
+                    selectedBlenderName = value
+                end, nil, nil, { Width = 250 })
+                BlenderQueueFolder.AddTextBox("Số lượng (mặc định 1)", function(value)
+                    selectedBlenderAmount = math.max(1, math.floor(tonumber(value) or 1))
+                end, "1", true, { Size = 200, Number = true })
+                BlenderQueueFolder.AddButton("+ Thêm vào hàng chờ", function()
+                    local recipe = blenderRecipes[selectedBlenderName]
+                    if not recipe or not locations.blender[recipe] then
+                        ui.Notify("Auto Blender Queue", "Recipe không hợp lệ")
+                        return
+                    end
+                    table.insert(blenderConfig.queue, {
+                        name = selectedBlenderName, display = selectedBlenderName,
+                        recipe = recipe, amount = selectedBlenderAmount, progress = 0, skip = false,
+                    })
+                    refreshBlenderQueue()
+                end, 96)
+                nextBlenderLabel = BlenderQueueFolder.AddLabel("Tiếp theo: Chưa có món")
+                BlenderQueueFolder.AddLabel("HÀNG CHỜ • KÉO HOẶC ▲ ▼          SL       SKIP")
+                refreshBlenderQueue()
+
+                if not state.autoBlenderQueueWorker then
+                    state.autoBlenderQueueWorker = true
+                    task.spawn(function()
+                        while task.wait(1) do
+                            if state.stop then break end
+                            if blenderConfig.enabled and #blenderConfig.queue > 0
+                                and not cfg.toys.prog
+                                and not (state.roboRepair and state.roboRepair:IsActive())
+                                and not state.autoBlenderQueueBusy then
+                                local currentIndex, currentEntry
+                                for index, entry in ipairs(blenderConfig.queue) do
+                                    if not entry.skip and (tonumber(entry.progress) or 0) < (tonumber(entry.amount) or 1) then
+                                        currentIndex, currentEntry = index, entry
+                                        break
+                                    end
+                                end
+                                if not currentEntry then
+                                    if blenderConfig.loop then
+                                        for _, entry in ipairs(blenderConfig.queue) do entry.progress = 0 end
+                                        refreshBlenderQueue()
+                                    end
+                                else
+                                    state.autoBlenderQueueBusy = true
+                                    local ok, err = pcall(function()
+                                        local data = gameApi:Cache()
+                                        local active = data and data.BlenderState
+                                        if active then
+                                            local activeRecipe, activeCount = active.Recipe, active.Count
+                                            pcall(useBlender, nil, nil, false, "Auto Blender Queue:")
+                                            local updated = gameApi:CacheUpdate() or gameApi:Cache()
+                                            if not (updated and updated.BlenderState) and activeRecipe == currentEntry.recipe then
+                                                currentEntry.progress = math.min(currentEntry.amount,
+                                                    (tonumber(currentEntry.progress) or 0) + math.max(1, tonumber(activeCount) or 1))
+                                                refreshBlenderQueue()
+                                            end
+                                        else
+                                            local remaining = math.max(0, currentEntry.amount - (tonumber(currentEntry.progress) or 0))
+                                            local blenderTimer = getTimer("Blender")
+                                            if remaining > 0 and (not blenderTimer or blenderTimer <= os.time()) then
+                                                pcall(useBlender, currentEntry.recipe, remaining, false, "Auto Blender Queue:")
+                                            end
+                                        end
+                                    end)
+                                    if not ok then logger.warn("Auto Blender Queue:", err) end
+                                    state.autoBlenderQueueBusy = false
+                                end
+                            end
+                        end
+                    end)
+                end
 
 				if cfg.toys.interrupt then
 					conversionsSlider.SetVisible(false)
@@ -77180,22 +77389,69 @@ end
                     saveConfig()
                 end,"rbc","prioritymutations",{Multiple=true,Tooltip="Choose multiple mutation types to prefer."})
                 priorityFolder.AddLabel("Select bees first, then set priorities and rounds below.")
-                local priorityRows={}
-                local function updateRbcPriorityRows(selection)
-                    for beeName,beeFolder in pairs(priorityRows) do
-                        beeFolder.SetVisible(selection and selection[beeName]==true)
-                    end
-                end
-                local beePriorityDropdown=priorityFolder.AddDropdown("Select Bee Types",state.hiveProgression.types,nil,function(selection)
-                    cfg.rbc.prioritybeeselection=selection or {}
-                    for beeName,enabled in pairs(selection or {}) do
-                        if enabled and not cfg.rbc.prioritybeesettings[beeName] then
-                            cfg.rbc.prioritybeesettings[beeName]={priority=1,minRound=1,maxRound=0}
-                        end
-                    end
-                    saveConfig()
-                    updateRbcPriorityRows(selection)
-                end,"rbc","prioritybeeselection",{Multiple=true,Tooltip="Choose multiple bee types. Each selected bee appears below with its own settings."})
+				local priorityRows = {}
+				local function updateRbcPriorityRows(selection)
+					selection = selection or {}
+					for beeName, beeFolder in pairs(priorityRows) do
+						if beeFolder and beeFolder.SetVisible then
+							beeFolder.SetVisible(selection[beeName] == true)
+						end
+					end
+				end
+				local beePriorityDropdown = priorityFolder.AddDropdown(
+					"Select Bee Types",
+					state.hiveProgression.types,
+					nil,
+					function(selection)
+						selection = selection or {}
+
+						cfg.rbc.prioritybeeselection = selection
+
+						for beeName, enabled in pairs(selection) do
+							if enabled and not cfg.rbc.prioritybeesettings[beeName] then
+								cfg.rbc.prioritybeesettings[beeName] = {
+									priority = 1,
+									minRound = 1,
+									maxRound = 0
+								}
+							end
+						end
+						saveConfig()
+						updateRbcPriorityRows(selection)
+					end,
+					"rbc",
+					"prioritybeeselection",
+					{
+						Multiple = true,
+						Tooltip = "Only selected bees will show their settings."
+					}
+				)
+				-- Tạo setting riêng cho từng bee
+				for _, beeName in ipairs(state.hiveProgression.types) do
+					local row = cfg.rbc.prioritybeesettings[beeName] or {
+						priority = 1,
+						minRound = 1,
+						maxRound = 0
+					}
+
+					local beeFolder = controls.rbcpriorities.AddFolder(
+						"RBC Bee: " .. beeName,
+						true
+					)
+
+					priorityRows[beeName] = beeFolder
+
+					beeFolder.AddLabel(
+						"Priority and active RBC round range for " .. beeName .. "."
+					)
+
+					-- Giữ nguyên các AddTextBox Priority,
+					-- Start Round và End Round cũ ở đây.
+
+				end
+
+				-- Áp dụng trạng thái đã lưu khi khởi tạo UI
+				updateRbcPriorityRows(cfg.rbc.prioritybeeselection or {})
                 priorityFolder.AddButton("Quick Select Bees In Hive",function()
                     local selected={}
                     local cells=state.hiveProgression:Cells(gameApi:Cache("Honeycomb"))
