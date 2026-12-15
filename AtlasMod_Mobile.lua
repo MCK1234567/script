@@ -57975,12 +57975,32 @@ end
 					setTimer("Blender", os.time() + remainingTime)
 					return
 				end
-
-				logger.log("Claiming x" .. blenderState.Count, blenderState.Recipe, "from Blender")
+				local claimedRecipe = blenderState.Recipe
+				local claimedCount = blenderState.Count
+				logger.log("Claiming x" .. claimedCount, claimedRecipe, "from Blender")
 				goTo(workspace.Toys.Blender.Platform.Position, "Blender")
-				gameApi:Event("BlenderCommand", "StopOrder")
-				gameApi:CacheSet("BlenderState", nil)
+				task.wait(0.5)
+				-- Yêu cầu Blender trả sản phẩm
+				local claimOK, claimResult = pcall(function()
+					return gameApi:Event("BlenderCommand", "StopOrder")
+				end)
+				if not claimOK then
+					logger.warn("Blender claim failed:", tostring(claimResult))
+					setTimer("Blender", os.time() + 10)
+					return
+				end
+				-- Làm mới dữ liệu người chơi để xác nhận kết quả
 				task.wait(1)
+				gameApi:CacheUpdate()
+				task.wait(0.5)
+				local updatedCache = gameApi:Cache()
+				local updatedBlenderState = updatedCache and updatedCache.BlenderState
+				if updatedBlenderState then
+					logger.warn("Blender product not confirmed claimed; retrying")
+					setTimer("Blender", os.time() + 10)
+					return
+				end
+				logger.log("Blender claim completed:", claimedRecipe, "x" .. claimedCount)
 				error("return", 0)
 			end
 
