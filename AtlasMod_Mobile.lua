@@ -7248,7 +7248,11 @@ end))
 				overlay.BackgroundColor3 = Color3.fromRGB(27, 27, 29)
 				overlay.BorderSizePixel = 0
 				overlay.ZIndex = 50
+				overlay.Active = true
 				overlay.Parent = ScreenGui
+				-- Keep the preview above the hub and make its controls receive input.
+				ScreenGui.DisplayOrder = 999999
+				ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
 				local overlayCorner = Instance.new("UICorner")
 				overlayCorner.CornerRadius = UDim.new(0, 8)
 				overlayCorner.Parent = overlay
@@ -7271,11 +7275,17 @@ end))
 				close.Font = Enum.Font.GothamBold
 				close.TextColor3 = Color3.new(1, 1, 1)
 				close.TextSize = 14
-				close.ZIndex = 60
+				close.ZIndex = 100
 				close.Active = true
+				close.Selectable = true
+				close.AutoButtonColor = true
 				close.Visible = true
 				close.Parent = overlay
-				close.MouseButton1Click:Connect(function() overlay:Destroy() end)
+				local function closePreview()
+					if overlay and overlay.Parent then overlay:Destroy() end
+				end
+				close.Activated:Connect(closePreview)
+				close.MouseButton1Click:Connect(closePreview)
 				local subtitle = Instance.new("TextLabel")
 				subtitle.BackgroundTransparency = 1
 				subtitle.Position = UDim2.new(0, 12, 0, 37)
@@ -7297,18 +7307,18 @@ end))
 				scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 				scroll.ZIndex = 51
 				scroll.Parent = overlay
-				local grid = Instance.new("UIGridLayout")
-				grid.CellSize = UDim2.new(0.19, -5, 0, 78)
-				grid.CellPadding = UDim2.new(0.0125, 0, 0, 7)
-				grid.SortOrder = Enum.SortOrder.LayoutOrder
-				grid.Parent = scroll
-				grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-					scroll.CanvasSize = UDim2.new(0, 0, 0, grid.AbsoluteContentSize.Y + 8)
+				local list = Instance.new("UIListLayout")
+				list.Padding = UDim.new(0, 7)
+				list.SortOrder = Enum.SortOrder.LayoutOrder
+				list.Parent = scroll
+				list:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+					scroll.CanvasSize = UDim2.new(0, 0, 0, list.AbsoluteContentSize.Y + 8)
 				end)
 				for index, entry in ipairs(previewEntries) do
 					local cell = Instance.new("Frame")
 					cell.Name = "BeeType_" .. tostring(index)
 					cell.LayoutOrder = index
+					cell.Size = UDim2.new(1, -6, 0, 68)
 					cell.BackgroundColor3 = entry.locked and Color3.fromRGB(75, 65, 45) or Color3.fromRGB(48, 48, 53)
 					cell.BorderSizePixel = 0
 					cell.ZIndex = 52
@@ -7330,9 +7340,9 @@ end))
 						label.ZIndex = 53
 						label.Parent = cell
 					end
-					addCellText(entry.bee, 3, 20, Color3.new(1,1,1), 11, true)
-					addCellText(entry.best, 25, 30, Color3.fromRGB(120, 220, 145), 11, true)
-					addCellText(entry.action, 56, 17, Color3.fromRGB(195, 195, 195), 9, false)
+					addCellText(entry.bee, 4, 18, Color3.new(1,1,1), 12, true)
+					addCellText("Best: " .. entry.best, 24, 25, Color3.fromRGB(120, 220, 145), 11, true)
+					addCellText("Status: " .. entry.action, 49, 16, Color3.fromRGB(195, 195, 195), 10, false)
 				end
 			end)
 			if not ok then ui.Notify(displayName, "Preview error: " .. tostring(message)) end
