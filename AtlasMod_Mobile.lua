@@ -507,6 +507,7 @@ local cfg = {
 		custompatterns = false,
 		farmmultiplefields = false,
 		rolldouble = false,
+		background = "",
 		follow = false,
 		followfieldblacklist = false,
 		bqbuy = false,
@@ -2889,13 +2890,7 @@ do
 		["Select bees first, then set priorities and rounds below."] = "Chọn ong trước, sau đó cài đặt ưu tiên và vòng chơi bên dưới.",
 		["Lower priority = higher rank. End Round 0 = unlimited. Unselected bees keep settings."] = "Số ưu tiên nhỏ hơn = xếp trên. Vòng kết thúc 0 = không giới hạn. Ong bỏ chọn vẫn giữ cài đặt.",
 		["Priority & RBC rounds for"] = "Ưu tiên & vòng RBC cho",
-		["Beequip Manager"] = "Quản lý Beequip",
-		["Bees In This Profile"] = "Ong trong tổ này",
-		["Preferred Stats"] = "Chỉ số ưu tiên",
-		["Minimum Potential"] = "Tiềm năng tối thiểu",
-		["Prioritize Bee Abilities"] = "Ưu tiên kỹ năng Beequip",
-		["Manual Lock Bees"] = "Khóa Bee thủ công",
-		["Preview Best Beequip Per Bee"] = "Xem Beequip tốt nhất cho từng ong",
+
 	} -- Cuối dịch văn bản
 
 	local function tr(text)
@@ -3139,7 +3134,9 @@ do
 	local color_3 = Color3.fromRGB(42, 42, 42)
 	local color_4 = Color3.fromRGB(52, 53, 56)
 	local color_5 = Color3.fromRGB(65, 67, 71)
-	local ImageLabel = _G.background and Instance.new("ImageLabel") or Instance.new("Frame")
+	local ImageLabel = Instance.new("ImageLabel")
+	ImageLabel.ScaleType = Enum.ScaleType.Crop
+	ImageLabel.ImageTransparency = 0.22
 	ImageLabel.Name = "Window"
 	ImageLabel.Active = true
 	ImageLabel.BackgroundColor3 = color_
@@ -3274,6 +3271,9 @@ connections:Add("stopdrag", UserInputService.InputEnded:Connect(function(n)
 end))
 
 	local title = "MCK"
+	if type(cfg.misc.background) == "string" and cfg.misc.background ~= "" then
+		_G.background = cfg.misc.background
+	end
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
 	local isDesktop = ScreenGui.AbsoluteSize.X >= 850 and ScreenGui.AbsoluteSize.Y >= 500
 
@@ -6952,6 +6952,7 @@ end))
 		config = ui.AddTab("Config", "rbxassetid://10734950309", true),
 		progression = ui.AddTab("Progression", "rbxassetid://10709782845", true),
 		beequipmanager = ui.AddTab("Beequip Manager", "rbxassetid://10709782845", true),
+		background = ui.AddTab("Background", "rbxassetid://10734950309", true),
 		qol = ui.AddTab("QOL", "rbxassetid://10709782845", true),
 		rbcboosts = ui.AddTab("RBC Boosts", "rbxassetid://10709782845", true),
 		dev = ui.AddTab("Dev", "rbxassetid://10709782845", true),
@@ -6964,6 +6965,37 @@ end))
 
 	-- [FIX MOBILE] Keep the Progression tab visible after the menu is initialized.
 	controls.progression.SetVisible(true)
+
+	-- Background selector: applies and saves the selected window background.
+	local backgroundFolder = controls.background.AddFolder("Christmas Backgrounds", false)
+	local backgroundOptions = {
+		{ "Christmas Town", "6098799041" },
+		{ "Illuminated Christmas Tree", "6060124656" },
+		{ "Winter Pine Forest", "5378242224" },
+		{ "Classic Red Truck", "6015760687" },
+		{ "Dark Snowfall", "5970511781" },
+		{ "Candy Cane & Gingerbread", "6037342101" },
+	}
+	backgroundFolder.AddLabel("Choose a background for the Atlas BSS window")
+	local function applyAtlasBackground(assetId)
+		local image = assetId and ("rbxassetid://" .. tostring(assetId)) or ""
+		_G.background = image ~= "" and image or nil
+		cfg.misc.background = image
+		ImageLabel.Image = image
+		ImageLabel.ImageTransparency = image ~= "" and 0.22 or 1
+		ImageLabel.BackgroundColor3 = Color3.fromRGB(21, 22, 23)
+		pcall(saveConfig)
+		ui.Notify("Background", image ~= "" and "Background applied" or "Default background restored")
+	end
+	for _, option in ipairs(backgroundOptions) do
+		local optionName, assetId = option[1], option[2]
+		backgroundFolder.AddButton(optionName .. "  •  " .. assetId, function()
+			applyAtlasBackground(assetId)
+		end, 220)
+	end
+	backgroundFolder.AddButton("Reset Background", function()
+		applyAtlasBackground(nil)
+	end, 220)
 
 	-- Beequip Manager: independent profiles with lexicographic ranking.
 	-- Priority order: matching Hive Bonus > non-Haste Ability > Preferred Stats > Potential.
@@ -7021,6 +7053,7 @@ end))
 		profile.preferredStats = type(profile.preferredStats) == "table" and profile.preferredStats or {}
 		profile.minPotential = math.clamp(tonumber(profile.minPotential) or 0, 0, 5)
 		local profileFolder = controls.beequipmanager.AddFolder(displayName, false)
+		local beeDropdown = nil
 		profileFolder.AddSwitch("Enable " .. displayName, nil, profile, "enabled")
 		profileFolder.AddButton("Select All Bees In Current Hive", function()
 			local ok, message = pcall(function()
@@ -7052,19 +7085,23 @@ end))
 				end
 				profile.bees = type(profile.bees) == "table" and profile.bees or {}
 				for key in pairs(profile.bees) do profile.bees[key] = nil end
+				local dropdownSelection = {}
 				for _, beeName in ipairs(selectedBees) do
 					table.insert(profile.bees, beeName)
+					dropdownSelection[beeName] = true
 				end
+				if beeDropdown and beeDropdown.Set then beeDropdown.Set(dropdownSelection) end
+				pcall(saveConfig)
 				ui.Notify(displayName, "Selected " .. #selectedBees .. " bee types from current hive")
 			end)
 			if not ok then
 				ui.Notify(displayName, "Select all failed: " .. tostring(message))
 			end
 		end)
-		profileFolder.AddDropdown("Bees In This Profile", beequipBeeNames, false, nil, profile, "bees", {Multiple = true, Width = 220})
+		beeDropdown = profileFolder.AddDropdown("Bees In This Profile", beequipBeeNames, false, nil, profile, "bees", {Multiple = true, Width = 220})
 		profileFolder.AddDropdown("Preferred Stats", beequipStatOptions, false, nil, profile, "preferredStats", {Multiple = true, Width = 220})
 		profileFolder.AddSlider("Minimum Potential", nil, 0, 5, profile, "minPotential", {Left = true})
-		profileFolder.AddSwitch("Prioritize Bee Abilities", nil, profile, "abilityPriority")
+		profileFolder.AddSwitch("Prioritize Bee Abilities (Haste excluded)", nil, profile, "abilityPriority")
 		profile.manualLocks = type(profile.manualLocks) == "table" and profile.manualLocks or {}
 		profileFolder.AddDropdown("Manual Lock Bees", beequipBeeNames, false, nil, profile, "manualLocks", {Multiple = true, Width = 220})
 		profileFolder.AddButton("Preview Best Beequip Per Bee", function()
@@ -7164,7 +7201,7 @@ end))
 					if a.preferred ~= b.preferred then return a.preferred > b.preferred end
 					return a.potential > b.potential
 				end
-				local previewEntries = {}
+				local previewByType = {}
 				local beeCount = 0
 				for x = 1, 5 do
 					local column = honeycomb["x" .. x]
@@ -7183,13 +7220,12 @@ end))
 							local currentName = currentDef and currentDef.DisplayName or "None"
 							local bestName = best and best.typeName or "No compatible Case Beequip"
 							local sameItem = best and current and secureCall(best.item.Equals, best.item, current) or false
-							local status = locked[beeName] and "MANUAL LOCK" or (best and "Preview candidate" or (bestReason or "No candidate"))
 							local action = locked[beeName] and "KEEP LOCKED" or (sameItem and "KEEP CURRENT" or (best and "WOULD REPLACE" or "NO CHANGE"))
-							table.insert(previewEntries, {
-								bee = string.gsub(beeName, "Bee$", ""),
-								current = currentName, best = bestName, action = action, status = status,
-								x = x, y = y, locked = locked[beeName] == true
-							})
+							local beeTypeName = string.gsub(beeName, "Bee$", "")
+							local existing = previewByType[beeTypeName]
+							if not existing or (best and not existing.hasBest) then
+								previewByType[beeTypeName] = { bee = beeTypeName, best = bestName, action = action, locked = locked[beeName] == true, hasBest = best ~= nil }
+							end
 						end
 					end
 				end
@@ -7198,9 +7234,12 @@ end))
 					return
 				end
 
-				-- Center-screen hive-style preview, arranged by the bee's actual hive slot.
+				-- Center-screen preview grouped by bee type (no hive-slot coordinates).
+				local previewEntries = {}
+				for _, entry in pairs(previewByType) do table.insert(previewEntries, entry) end
+				table.sort(previewEntries, function(a, b) return a.bee < b.bee end)
 				local oldPreview = ScreenGui:FindFirstChild("BeequipBestPreview")
-				if oldPreview then oldPreview:Destroy() end
+				if oldPreview then oldPreview:Destroy() return end
 				local overlay = Instance.new("Frame")
 				overlay.Name = "BeequipBestPreview"
 				overlay.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -7232,7 +7271,9 @@ end))
 				close.Font = Enum.Font.GothamBold
 				close.TextColor3 = Color3.new(1, 1, 1)
 				close.TextSize = 14
-				close.ZIndex = 52
+				close.ZIndex = 60
+				close.Active = true
+				close.Visible = true
 				close.Parent = overlay
 				close.MouseButton1Click:Connect(function() overlay:Destroy() end)
 				local subtitle = Instance.new("TextLabel")
@@ -7240,7 +7281,7 @@ end))
 				subtitle.Position = UDim2.new(0, 12, 0, 37)
 				subtitle.Size = UDim2.new(1, -24, 0, 22)
 				subtitle.Font = Enum.Font.Gotham
-				subtitle.Text = "Best Beequip for each selected bee | Preview only | " .. beeCount .. " bees"
+				subtitle.Text = "Best Beequip by bee type | Preview only | " .. #previewEntries .. " bee types"
 				subtitle.TextColor3 = Color3.fromRGB(190, 190, 190)
 				subtitle.TextSize = 11
 				subtitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -7264,11 +7305,10 @@ end))
 				grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 					scroll.CanvasSize = UDim2.new(0, 0, 0, grid.AbsoluteContentSize.Y + 8)
 				end)
-				table.sort(previewEntries, function(a, b) if a.x ~= b.x then return a.x < b.x end return a.y < b.y end)
 				for index, entry in ipairs(previewEntries) do
 					local cell = Instance.new("Frame")
-					cell.Name = "Bee_" .. tostring(entry.x) .. "_" .. tostring(entry.y)
-					cell.LayoutOrder = (entry.x - 1) * 10 + entry.y
+					cell.Name = "BeeType_" .. tostring(index)
+					cell.LayoutOrder = index
 					cell.BackgroundColor3 = entry.locked and Color3.fromRGB(75, 65, 45) or Color3.fromRGB(48, 48, 53)
 					cell.BorderSizePixel = 0
 					cell.ZIndex = 52
@@ -7290,7 +7330,7 @@ end))
 						label.ZIndex = 53
 						label.Parent = cell
 					end
-					addCellText(entry.bee .. " (" .. entry.x .. "," .. entry.y .. ")", 3, 20, Color3.new(1,1,1), 11, true)
+					addCellText(entry.bee, 3, 20, Color3.new(1,1,1), 11, true)
 					addCellText(entry.best, 25, 30, Color3.fromRGB(120, 220, 145), 11, true)
 					addCellText(entry.action, 56, 17, Color3.fromRGB(195, 195, 195), 9, false)
 				end
