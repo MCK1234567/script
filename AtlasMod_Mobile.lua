@@ -7054,7 +7054,11 @@ end))
 		profile.minPotential = math.clamp(tonumber(profile.minPotential) or 0, 0, 5)
 		local profileFolder = controls.beequipmanager.AddFolder(displayName, false)
 		local beeDropdown = nil
-		profileFolder.AddSwitch("Enable " .. displayName, nil, profile, "enabled")
+		profileFolder.AddLabel("PROFILE / AUTO EQUIP")
+		-- One switch now controls both profile activation and background Auto Equip.
+		profile.autoEquip = nil
+		profileFolder.AddSwitch("Enable " .. displayName .. " (Auto Equip)", nil, profile, "enabled")
+		profileFolder.AddLabel("BEE SELECTION")
 		profileFolder.AddButton("Select All Bees In Current Hive", function()
 			local ok, message = pcall(function()
 				local playerCache = gameApi:Cache()
@@ -7099,11 +7103,208 @@ end))
 			end
 		end)
 		beeDropdown = profileFolder.AddDropdown("Bees In This Profile", beequipBeeNames, false, nil, profile, "bees", {Multiple = true, Width = 220})
+
+		profileFolder.AddLabel("BEEQUIP PRIORITIES")
 		profileFolder.AddDropdown("Preferred Stats", beequipStatOptions, false, nil, profile, "preferredStats", {Multiple = true, Width = 220})
 		profileFolder.AddSlider("Minimum Potential", nil, 0, 5, profile, "minPotential", {Left = true})
 		profileFolder.AddSwitch("Prioritize Bee Abilities (Haste excluded)", nil, profile, "abilityPriority")
+
+		profileFolder.AddLabel("PROTECTION")
 		profile.manualLocks = type(profile.manualLocks) == "table" and profile.manualLocks or {}
 		profileFolder.AddDropdown("Manual Lock Bees", beequipBeeNames, false, nil, profile, "manualLocks", {Multiple = true, Width = 220})
+
+		profileFolder.AddLabel("AUTOMATION")
+		-- Background Auto Equip follows the single profile.enabled switch above.
+
+		-- Prevent manual and background runs from overlapping for the same profile.
+		local autoEquipBusy = false
+		local function runBeequipAutoEquipInternal()
+			local playerCache = gameApi:Cache()
+			local beequipCache = playerCache and playerCache.Beequips
+			local honeycomb = playerCache and playerCache.Honeycomb
+			if type(beequipCache) ~= "table" or type(honeycomb) ~= "table" then
+				return false, "Beequip / Honeycomb cache unavailable"
+			end
+
+			local selectedSet, locked = {}, {}
+			for k, v in pairs(profile.bees or {}) do
+				local name = type(k) == "number" and v or (v and k or nil)
+				if type(name) == "string" and name ~= "" then selectedSet[name] = true end
+			end
+			if next(selectedSet) == nil then return false, "Select Bees in this profile first" end
+			for k, v in pairs(profile.manualLocks or {}) do
+				local name = type(k) == "number" and v or (v and k or nil)
+				if type(name) == "string" then locked[name] = true end
+			end
+
+			local BeequipFile = require(ReplicatedStorage.Beequips.BeequipFile)
+			local Beequips = require(ReplicatedStorage.Beequips)
+			local candidates = {}
+			for _, caseEntry in ipairs(beequipCache.Case or {}) do
+				local item = secureCall(caseEntry.FetchBeequip, caseEntry, playerCache)
+				if item then table.insert(candidates, item) end
+			end
+
+			local function choices(source)
+				local out = {}
+				for k, v in pairs(source or {}) do
+					local name = type(k) == "number" and v or (v and k or nil)
+					if type(name) == "string" then table.insert(out, name) end
+				end
+				return out
+			end
+			local preferred, focus = choices(profile.preferredStats), choices(profile.focus)
+			local function hasText(haystack, needle)
+				return string.find(string.lower(tostring(haystack or "")), string.lower(tostring(needle or "")), 1, true) ~= nil
+			end
+			local function score(item, beeData)
+				local compatible = secureCall(item.BeeFileMeetsReqs, item, beeData)
+				if not compatible then return nil end
+				local typeDef = secureCall(item.GetTypeDef, item)
+				if not typeDef then return nil end
+				if typeDef.EquipLimit then
+					local count = secureCall(Beequips.CountEquippedByType, playerCache, typeDef.Name) or 0
+					local currentData = beeData.Equips and beeData.Equips[1]
+					local currentItem = currentData and BeequipFile.FromData(currentData) or nil
+					local currentDef = currentItem and secureCall(currentItem.GetTypeDef, currentItem) or nil
+					if currentDef and currentDef.Name == typeDef.Name then count -= 1 end
+					if count >= typeDef.EquipLimit then return nil end
+				end
+				local mods, hiveMods = secureCall(item.GenerateModifiers, item)
+				local abilities = secureCall(item.GetAbilitiesForBee, item, beeData) or {}
+				local hiveText, statText, nonHaste = {}, {}, 0
+				for _, mod in pairs(hiveMods or {}) do
+					table.insert(hiveText, secureCall(gameApi.StatModifiers, mod) or tostring(mod.Stat or ""))
+				end
+				for _, mod in pairs(mods or {}) do
+					local statDef = secureCall(gameApi.BeeStatMods, mod.Stat)
+					table.insert(statText, statDef and secureCall(statDef.Desc, mod) or tostring(mod.Stat or ""))
+				end
+				for _, ability in pairs(abilities) do
+					local abilityName = tostring(type(ability) == "table" and ability[1] or ability or "")
+					if abilityName ~= "" and string.lower(abilityName) ~= "haste" then nonHaste += 1 end
+				end
+				local hiveCount, preferredCount = 0, 0
+				local allHive, allStats = table.concat(hiveText, " "), table.concat(statText, " ")
+				for _, wanted in ipairs(focus) do
+					if hasText(allHive, wanted) then hiveCount += 1 end
+				end
+				for _, wanted in ipairs(preferred) do
+					local isHive = string.sub(wanted, 1, 11) == "Hivebonus: "
+					local statName = isHive and string.sub(wanted, 12) or wanted
+					if hasText(isHive and allHive or allStats, statName) then preferredCount += 1 end
+				end
+				local potential = math.min(5, math.max(0, (tonumber(item.Q) or 0) * 5))
+				if potential < (tonumber(profile.minPotential) or 0) then return nil end
+				return {
+					item = item, hive = hiveCount,
+					ability = profile.abilityPriority and nonHaste or 0,
+					preferred = preferredCount, potential = potential,
+					typeName = typeDef.DisplayName or "Unknown"
+				}
+			end
+			local function better(a, b)
+				if not b then return true end
+				if a.hive ~= b.hive then return a.hive > b.hive end
+				if a.ability ~= b.ability then return a.ability > b.ability end
+				if a.preferred ~= b.preferred then return a.preferred > b.preferred end
+				return a.potential > b.potential
+			end
+			local function itemKey(item)
+				local ids = item and item.IDs
+				if type(ids) ~= "table" then return nil end
+				local parts = {}
+				for _, id in ipairs(ids) do table.insert(parts, tostring(id)) end
+				table.sort(parts)
+				return #parts > 0 and table.concat(parts, ":") or nil
+			end
+
+			local targets = {}
+			for x = 1, 5 do
+				local column = honeycomb["x" .. x]
+				for y = 1, 10 do
+					local beeData = column and column["y" .. y]
+					local beeName = beeData and tostring(beeData.Type or "")
+					if beeName ~= "" and selectedSet[beeName] then
+						table.insert(targets, {x = x, y = y, bee = beeData, name = beeName})
+					end
+				end
+			end
+			if #targets == 0 then return false, "No selected Bees found in current hive" end
+
+			local reserved, requests = {}, 0
+			for _, target in ipairs(targets) do
+				local beeName = string.gsub(target.name, "Bee$", "")
+				if not locked[target.name] and not locked[beeName] then
+					local currentData = target.bee.Equips and target.bee.Equips[1]
+					local current = currentData and BeequipFile.FromData(currentData) or nil
+					local currentScore = current and score(current, target.bee) or nil
+					local best
+					for _, item in ipairs(candidates) do
+						local key = itemKey(item)
+						if key and not reserved[key] then
+							local scored = score(item, target.bee)
+							if scored and better(scored, best) then best = scored end
+						end
+					end
+					local same = best and current and secureCall(best.item.Equals, best.item, current) or false
+					-- Never replace an equal/better equipped Beequip.
+					if best and not same and better(best, currentScore) then
+						local key = itemKey(best.item)
+						local ids = best.item.IDs
+						if key and type(ids) == "table" and #ids > 0 then
+							reserved[key] = true
+							local ok = pcall(function()
+								gameApi:Event("BeequipEvent", "Equip", {
+									BeequipIDs = ids, X = target.x, Y = target.y
+								})
+							end)
+							if ok then requests += 1 end
+							task.wait(0.35)
+						end
+					end
+				end
+			end
+			return true, requests > 0 and ("Sent " .. requests .. " equip request(s)") or "No better available Beequip found"
+		end
+
+		local function runBeequipAutoEquip()
+			if autoEquipBusy then
+				return false, "Auto Equip is already running for this profile"
+			end
+			autoEquipBusy = true
+			local callOk, success, message = pcall(runBeequipAutoEquipInternal)
+			autoEquipBusy = false
+			if not callOk then
+				return false, tostring(success)
+			end
+			return success, message
+		end
+
+		-- Manual one-shot action is useful even when background Auto Equip is disabled.
+		profileFolder.AddButton("Run Auto Equip Now", function()
+			local success, message = runBeequipAutoEquip()
+			if success then
+				ui.Notify(displayName, message or "Auto Equip pass completed")
+			else
+				ui.Notify(displayName, "Auto Equip: " .. tostring(message or "Could not run"))
+			end
+		end, 220)
+
+		-- Keep the worker dormant unless the combined profile / Auto Equip switch is enabled.
+		task.spawn(function()
+			while task.wait(12) do
+				if profile.enabled then
+					local ok, success, message = pcall(runBeequipAutoEquip)
+					if not ok then
+						warn("[Atlas Beequip Auto Equip] " .. displayName .. ": " .. tostring(success))
+					elseif success and message and string.find(message, "Sent ", 1, true) then
+						ui.Notify(displayName, message)
+					end
+				end
+			end
+		end)
+
 		profileFolder.AddButton("Preview Best Beequip Per Bee", function()
 			local ok, message = pcall(function()
 				local playerCache = gameApi:Cache()
