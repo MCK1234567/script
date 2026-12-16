@@ -174,6 +174,14 @@ if identifyexecutor then
 end
 
 local cfg = {
+ beequipmanager = {
+  enabled = false,
+  activeTeam = "Red",
+  red = { enabled = false, bees = {}, preferredStats = {}, minPotential = 0, abilityPriority = true, focus = {"Bee Ability Pollen", "Red Pollen", "Super-Crit"} },
+  blue = { enabled = false, bees = {}, preferredStats = {}, minPotential = 0, abilityPriority = true, focus = {"Pine Tree", "Bubble", "Convert At Hive"} },
+  white = { enabled = false, bees = {}, preferredStats = {}, minPotential = 0, abilityPriority = true, focus = {"Bee Ability Pollen", "Mark", "Super-Crit"} },
+  boss = { enabled = false, bees = {}, preferredStats = {}, minPotential = 0, abilityPriority = true, focus = {"Attack", "Critical Chance", "Critical Power"} },
+ },
  dev={showpanel=false},
  progression={
   amuletprogression=false,amuletant=false,amuletmoon=false,amuletstar=false,
@@ -2881,7 +2889,13 @@ do
 		["Select bees first, then set priorities and rounds below."] = "Chọn ong trước, sau đó cài đặt ưu tiên và vòng chơi bên dưới.",
 		["Lower priority = higher rank. End Round 0 = unlimited. Unselected bees keep settings."] = "Số ưu tiên nhỏ hơn = xếp trên. Vòng kết thúc 0 = không giới hạn. Ong bỏ chọn vẫn giữ cài đặt.",
 		["Priority & RBC rounds for"] = "Ưu tiên & vòng RBC cho",
-
+		["Beequip Manager"] = "Quản lý Beequip",
+		["Bees In This Profile"] = "Ong trong tổ này",
+		["Preferred Stats"] = "Chỉ số ưu tiên",
+		["Minimum Potential"] = "Tiềm năng tối thiểu",
+		["Prioritize Bee Abilities"] = "Ưu tiên kỹ năng Beequip",
+		["Manual Lock Bees"] = "Khóa Bee thủ công",
+		["Preview Best Beequip Per Bee"] = "Xem Beequip tốt nhất cho từng ong",
 	} -- Cuối dịch văn bản
 
 	local function tr(text)
@@ -6937,6 +6951,7 @@ end))
 		webhook = ui.AddTab("Webhook", "rbxassetid://10723426722", true),
 		config = ui.AddTab("Config", "rbxassetid://10734950309", true),
 		progression = ui.AddTab("Progression", "rbxassetid://10709782845", true),
+		beequipmanager = ui.AddTab("Beequip Manager", "rbxassetid://10709782845", true),
 		qol = ui.AddTab("QOL", "rbxassetid://10709782845", true),
 		rbcboosts = ui.AddTab("RBC Boosts", "rbxassetid://10709782845", true),
 		dev = ui.AddTab("Dev", "rbxassetid://10709782845", true),
@@ -6949,6 +6964,345 @@ end))
 
 	-- [FIX MOBILE] Keep the Progression tab visible after the menu is initialized.
 	controls.progression.SetVisible(true)
+
+	-- Beequip Manager: independent profiles with lexicographic ranking.
+	-- Priority order: matching Hive Bonus > non-Haste Ability > Preferred Stats > Potential.
+	local beequipBeeNames = {}
+	pcall(function()
+		local beeModelsFolder = ReplicatedStorage:FindFirstChild("BeeModels")
+		if beeModelsFolder then
+			for _, beeModel in ipairs(beeModelsFolder:GetChildren()) do
+				local beeName = string.gsub(beeModel.Name, "Bee$", "")
+				if beeName ~= "" then table.insert(beequipBeeNames, beeName) end
+			end
+		end
+	end)
+	-- Fallback list keeps the selector usable if BeeModels has not replicated yet.
+	if #beequipBeeNames == 0 then
+		beequipBeeNames = {
+			"Basic", "Bomber", "Brave", "Bumble", "Cool", "Hasty", "Looker", "Rad", "Rascal", "Stubborn",
+			"Bubble", "Bucko", "Commander", "Demo", "Exhausted", "Fire", "Frosty", "Honey", "Rage", "Shock",
+			"Baby", "Carpenter", "Demon", "Diamond", "Lion", "Music", "Ninja", "Shy",
+			"Cobalt", "Crimson", "Festive", "Gummy", "Photon", "Puppy", "Tabby", "Vicious", "Windy", "Digital",
+			"Spicy", "Precise", "Vector", "Fuzzy", "Buoyant", "Tadpole"
+		}
+	end
+	table.sort(beequipBeeNames)
+	-- Prefix hive-wide bonuses so they are clearly distinguishable in the selector.
+	local beequipHiveBonusOptions = {
+		"Hivebonus: Pine Tree", "Hivebonus: Bubble", "Hivebonus: Convert At Hive",
+		"Hivebonus: Bee Ability Pollen", "Hivebonus: Red Pollen", "Hivebonus: Blue Pollen",
+		"Hivebonus: White Pollen", "Hivebonus: Mark", "Hivebonus: Super-Crit",
+		"Hivebonus: Attack", "Hivebonus: Critical Chance", "Hivebonus: Critical Power"
+	}
+	local beequipStatOptions = {
+		"Attack", "Critical Chance", "Critical Power", "Bee Ability Rate", "Convert Amount",
+		"Convert Rate", "Gather Amount", "Gather Rate", "Pollen", "Red Pollen", "Blue Pollen",
+		"White Pollen", "Bee Ability Pollen", "Bomb Pollen", "Bomb Power", "Flame Duration",
+		"Bee Energy", "Move Speed", "Instant Conversion", "Defense", "Mark", "Bubble",
+		"Pine Tree", "Convert At Hive", "Super-Crit"
+	}
+	for _, hiveBonusName in ipairs(beequipHiveBonusOptions) do
+		table.insert(beequipStatOptions, hiveBonusName)
+	end
+
+	local beequipFocusDefaults = {
+		red = {"Bee Ability Pollen", "Red Pollen", "Super-Crit"},
+		blue = {"Pine Tree", "Bubble", "Convert At Hive"},
+		white = {"Bee Ability Pollen", "Mark", "Super-Crit"},
+		boss = {"Attack", "Critical Chance", "Critical Power"},
+	}
+
+	local function addBeequipProfile(profileKey, displayName)
+		local profile = cfg.beequipmanager[profileKey]
+		profile.focus = profile.focus or beequipFocusDefaults[profileKey]
+		if profile.enabled == nil then profile.enabled = false end
+		profile.bees = type(profile.bees) == "table" and profile.bees or {}
+		profile.preferredStats = type(profile.preferredStats) == "table" and profile.preferredStats or {}
+		profile.minPotential = math.clamp(tonumber(profile.minPotential) or 0, 0, 5)
+		local profileFolder = controls.beequipmanager.AddFolder(displayName, false)
+		profileFolder.AddSwitch("Enable " .. displayName, nil, profile, "enabled")
+		profileFolder.AddButton("Select All Bees In Current Hive", function()
+			local ok, message = pcall(function()
+				local playerCache = gameApi:Cache()
+				local honeycomb = playerCache and playerCache.Honeycomb
+				if type(honeycomb) ~= "table" then
+					ui.Notify(displayName, "Honeycomb cache unavailable")
+					return
+				end
+				local selectedSet = {}
+				for _, row in pairs(honeycomb) do
+					if type(row) == "table" then
+						for _, beeData in pairs(row) do
+							if type(beeData) == "table" and type(beeData.Type) == "string" and beeData.Type ~= "" then
+								local beeName = string.gsub(beeData.Type, "Bee$", "")
+								if beeName ~= "" then selectedSet[beeName] = true end
+							end
+						end
+					end
+				end
+				local selectedBees = {}
+				for beeName in pairs(selectedSet) do
+					table.insert(selectedBees, beeName)
+				end
+				table.sort(selectedBees)
+				if #selectedBees == 0 then
+					ui.Notify(displayName, "No bees found in current hive")
+					return
+				end
+				profile.bees = type(profile.bees) == "table" and profile.bees or {}
+				for key in pairs(profile.bees) do profile.bees[key] = nil end
+				for _, beeName in ipairs(selectedBees) do
+					table.insert(profile.bees, beeName)
+				end
+				ui.Notify(displayName, "Selected " .. #selectedBees .. " bee types from current hive")
+			end)
+			if not ok then
+				ui.Notify(displayName, "Select all failed: " .. tostring(message))
+			end
+		end)
+		profileFolder.AddDropdown("Bees In This Profile", beequipBeeNames, false, nil, profile, "bees", {Multiple = true, Width = 220})
+		profileFolder.AddDropdown("Preferred Stats", beequipStatOptions, false, nil, profile, "preferredStats", {Multiple = true, Width = 220})
+		profileFolder.AddSlider("Minimum Potential", nil, 0, 5, profile, "minPotential", {Left = true})
+		profileFolder.AddSwitch("Prioritize Bee Abilities", nil, profile, "abilityPriority")
+		profile.manualLocks = type(profile.manualLocks) == "table" and profile.manualLocks or {}
+		profileFolder.AddDropdown("Manual Lock Bees", beequipBeeNames, false, nil, profile, "manualLocks", {Multiple = true, Width = 220})
+		profileFolder.AddButton("Preview Best Beequip Per Bee", function()
+			local ok, message = pcall(function()
+				local playerCache = gameApi:Cache()
+				local beequipCache = playerCache and playerCache.Beequips
+				local honeycomb = playerCache and playerCache.Honeycomb
+				if type(beequipCache) ~= "table" or type(honeycomb) ~= "table" then
+					ui.Notify(displayName, "Beequip / Honeycomb cache unavailable")
+					return
+				end
+				if not profile.enabled then
+					ui.Notify(displayName, "Profile is disabled. Enable it before previewing.")
+					return
+				end
+				local selected, selectedSet = {}, {}
+				for k, v in pairs(profile.bees or {}) do
+					local name = type(k) == "number" and v or (v and k or nil)
+					if type(name) == "string" and name ~= "" then selectedSet[name] = true end
+				end
+				if next(selectedSet) == nil then
+					ui.Notify(displayName, "Select at least one Bee in Bees In This Profile")
+					return
+				end
+				local locked = {}
+				for k, v in pairs(profile.manualLocks or {}) do
+					local name = type(k) == "number" and v or (v and k or nil)
+					if type(name) == "string" then locked[name] = true end
+				end
+				local BeequipFile = require(ReplicatedStorage.Beequips.BeequipFile)
+				local candidates = {}
+				for _, caseEntry in ipairs(beequipCache.Case or {}) do
+					local item = secureCall(caseEntry.FetchBeequip, caseEntry, playerCache)
+					if item then table.insert(candidates, {item = item, entry = caseEntry}) end
+				end
+				local function normalizedChoices(source)
+					local out = {}
+					for k, v in pairs(source or {}) do
+						local name = type(k) == "number" and v or (v and k or nil)
+						if type(name) == "string" then table.insert(out, name) end
+					end
+					return out
+				end
+				local preferred = normalizedChoices(profile.preferredStats)
+				local focus = normalizedChoices(profile.focus)
+				local function contains(textValue, wanted)
+					return string.find(string.lower(tostring(textValue or "")), string.lower(tostring(wanted or "")), 1, true) ~= nil
+				end
+				local function scoreItem(item, beeData)
+					local compatible, reason = secureCall(item.BeeFileMeetsReqs, item, beeData)
+					if not compatible then return nil, reason or "Requirements not met" end
+					local typeDef = secureCall(item.GetTypeDef, item)
+					if not typeDef then return nil, "Invalid Beequip Type" end
+					if typeDef.EquipLimit then
+						local Beequips = require(ReplicatedStorage.Beequips)
+						local equippedCount = secureCall(Beequips.CountEquippedByType, playerCache, typeDef.Name) or 0
+						local currentBeequip = beeData.Equips and beeData.Equips[1] and BeequipFile.FromData(beeData.Equips[1]) or nil
+						local currentDef = currentBeequip and secureCall(currentBeequip.GetTypeDef, currentBeequip) or nil
+						if currentDef and currentDef.Name == typeDef.Name then equippedCount -= 1 end
+						if equippedCount >= typeDef.EquipLimit then return nil, "EquipLimit reached (" .. tostring(typeDef.EquipLimit) .. ")" end
+					end
+					local mods, hiveMods = secureCall(item.GenerateModifiers, item)
+					local actualAbilities = secureCall(item.GetAbilitiesForBee, item, beeData) or {}
+					local hiveText, statText, abilityNames = {}, {}, {}
+					for _, mod in pairs(hiveMods or {}) do
+						table.insert(hiveText, secureCall(gameApi.StatModifiers, mod) or tostring(mod.Stat or ""))
+					end
+					for _, mod in pairs(mods or {}) do
+						local statDef = secureCall(gameApi.BeeStatMods, mod.Stat)
+						table.insert(statText, statDef and secureCall(statDef.Desc, mod) or tostring(mod.Stat or ""))
+					end
+					local nonHaste = 0
+					for _, ability in pairs(actualAbilities) do
+						local abilityName = tostring(type(ability) == "table" and ability[1] or ability or "")
+						if abilityName ~= "" then
+							table.insert(abilityNames, abilityName)
+							if string.lower(abilityName) ~= "haste" then nonHaste += 1 end
+						end
+					end
+					local hiveCount, preferredCount = 0, 0
+					local allHiveText = table.concat(hiveText, " ")
+					local allStatText = table.concat(statText, " ")
+					for _, wanted in ipairs(focus) do if contains(allHiveText, wanted) then hiveCount += 1 end end
+					for _, wanted in ipairs(preferred) do
+						local isHive = string.sub(wanted, 1, 11) == "Hivebonus: "
+						local statName = isHive and string.sub(wanted, 12) or wanted
+						if contains(isHive and allHiveText or allStatText, statName) then preferredCount += 1 end
+					end
+					local potential = math.min(5, math.max(0, (tonumber(item.Q) or 0) * 5))
+					if potential < (profile.minPotential or 0) then return nil, "Below minimum Potential" end
+					return {item = item, hive = hiveCount, ability = profile.abilityPriority and nonHaste or 0, preferred = preferredCount, potential = potential, abilities = table.concat(abilityNames, ", "), typeName = typeDef.DisplayName or "Unknown"}
+				end
+				local function better(a, b)
+					if not b then return true end
+					if a.hive ~= b.hive then return a.hive > b.hive end
+					if a.ability ~= b.ability then return a.ability > b.ability end
+					if a.preferred ~= b.preferred then return a.preferred > b.preferred end
+					return a.potential > b.potential
+				end
+				local previewEntries = {}
+				local beeCount = 0
+				for x = 1, 5 do
+					local column = honeycomb["x" .. x]
+					for y = 1, 10 do
+						local beeData = column and column["y" .. y]
+						if beeData and selectedSet[beeData.Type] then
+							beeCount += 1
+							local beeName = tostring(beeData.Type)
+							local current = beeData.Equips and beeData.Equips[1] and BeequipFile.FromData(beeData.Equips[1]) or nil
+							local best, bestReason = nil, nil
+							for _, candidate in ipairs(candidates) do
+								local scored, reason = scoreItem(candidate.item, beeData)
+								if scored and better(scored, best) then best = scored elseif not bestReason and reason then bestReason = reason end
+							end
+									local currentDef = current and secureCall(current.GetTypeDef, current) or nil
+							local currentName = currentDef and currentDef.DisplayName or "None"
+							local bestName = best and best.typeName or "No compatible Case Beequip"
+							local sameItem = best and current and secureCall(best.item.Equals, best.item, current) or false
+							local status = locked[beeName] and "MANUAL LOCK" or (best and "Preview candidate" or (bestReason or "No candidate"))
+							local action = locked[beeName] and "KEEP LOCKED" or (sameItem and "KEEP CURRENT" or (best and "WOULD REPLACE" or "NO CHANGE"))
+							table.insert(previewEntries, {
+								bee = string.gsub(beeName, "Bee$", ""),
+								current = currentName, best = bestName, action = action, status = status,
+								x = x, y = y, locked = locked[beeName] == true
+							})
+						end
+					end
+				end
+				if beeCount == 0 then
+					ui.Notify(displayName, "No matching Bees found in selected profile.")
+					return
+				end
+
+				-- Center-screen hive-style preview, arranged by the bee's actual hive slot.
+				local oldPreview = ScreenGui:FindFirstChild("BeequipBestPreview")
+				if oldPreview then oldPreview:Destroy() end
+				local overlay = Instance.new("Frame")
+				overlay.Name = "BeequipBestPreview"
+				overlay.AnchorPoint = Vector2.new(0.5, 0.5)
+				overlay.Position = UDim2.new(0.5, 0, 0.5, 0)
+				overlay.Size = UDim2.new(0.9, 0, 0.82, 0)
+				overlay.BackgroundColor3 = Color3.fromRGB(27, 27, 29)
+				overlay.BorderSizePixel = 0
+				overlay.ZIndex = 50
+				overlay.Parent = ScreenGui
+				local overlayCorner = Instance.new("UICorner")
+				overlayCorner.CornerRadius = UDim.new(0, 8)
+				overlayCorner.Parent = overlay
+				local title = Instance.new("TextLabel")
+				title.BackgroundTransparency = 1
+				title.Position = UDim2.new(0, 12, 0, 7)
+				title.Size = UDim2.new(1, -60, 0, 30)
+				title.Font = Enum.Font.GothamBold
+				title.Text = displayName .. " - Best Beequip Preview"
+				title.TextColor3 = Color3.new(1, 1, 1)
+				title.TextSize = 16
+				title.TextXAlignment = Enum.TextXAlignment.Left
+				title.ZIndex = 51
+				title.Parent = overlay
+				local close = Instance.new("TextButton")
+				close.Position = UDim2.new(1, -38, 0, 7)
+				close.Size = UDim2.new(0, 30, 0, 28)
+				close.BackgroundColor3 = Color3.fromRGB(170, 55, 55)
+				close.Text = "X"
+				close.Font = Enum.Font.GothamBold
+				close.TextColor3 = Color3.new(1, 1, 1)
+				close.TextSize = 14
+				close.ZIndex = 52
+				close.Parent = overlay
+				close.MouseButton1Click:Connect(function() overlay:Destroy() end)
+				local subtitle = Instance.new("TextLabel")
+				subtitle.BackgroundTransparency = 1
+				subtitle.Position = UDim2.new(0, 12, 0, 37)
+				subtitle.Size = UDim2.new(1, -24, 0, 22)
+				subtitle.Font = Enum.Font.Gotham
+				subtitle.Text = "Best Beequip for each selected bee | Preview only | " .. beeCount .. " bees"
+				subtitle.TextColor3 = Color3.fromRGB(190, 190, 190)
+				subtitle.TextSize = 11
+				subtitle.TextXAlignment = Enum.TextXAlignment.Left
+				subtitle.ZIndex = 51
+				subtitle.Parent = overlay
+				local scroll = Instance.new("ScrollingFrame")
+				scroll.Name = "BeeGrid"
+				scroll.Position = UDim2.new(0, 10, 0, 65)
+				scroll.Size = UDim2.new(1, -20, 1, -76)
+				scroll.BackgroundTransparency = 1
+				scroll.BorderSizePixel = 0
+				scroll.ScrollBarThickness = 5
+				scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+				scroll.ZIndex = 51
+				scroll.Parent = overlay
+				local grid = Instance.new("UIGridLayout")
+				grid.CellSize = UDim2.new(0.19, -5, 0, 78)
+				grid.CellPadding = UDim2.new(0.0125, 0, 0, 7)
+				grid.SortOrder = Enum.SortOrder.LayoutOrder
+				grid.Parent = scroll
+				grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+					scroll.CanvasSize = UDim2.new(0, 0, 0, grid.AbsoluteContentSize.Y + 8)
+				end)
+				table.sort(previewEntries, function(a, b) if a.x ~= b.x then return a.x < b.x end return a.y < b.y end)
+				for index, entry in ipairs(previewEntries) do
+					local cell = Instance.new("Frame")
+					cell.Name = "Bee_" .. tostring(entry.x) .. "_" .. tostring(entry.y)
+					cell.LayoutOrder = (entry.x - 1) * 10 + entry.y
+					cell.BackgroundColor3 = entry.locked and Color3.fromRGB(75, 65, 45) or Color3.fromRGB(48, 48, 53)
+					cell.BorderSizePixel = 0
+					cell.ZIndex = 52
+					cell.Parent = scroll
+					local cellCorner = Instance.new("UICorner")
+					cellCorner.CornerRadius = UDim.new(0, 5)
+					cellCorner.Parent = cell
+					local function addCellText(textValue, yPos, height, color, size, bold)
+						local label = Instance.new("TextLabel")
+						label.BackgroundTransparency = 1
+						label.Position = UDim2.new(0, 4, 0, yPos)
+						label.Size = UDim2.new(1, -8, 0, height)
+						label.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
+						label.Text = textValue
+						label.TextColor3 = color
+						label.TextSize = size
+						label.TextWrapped = true
+						label.TextTruncate = Enum.TextTruncate.AtEnd
+						label.ZIndex = 53
+						label.Parent = cell
+					end
+					addCellText(entry.bee .. " (" .. entry.x .. "," .. entry.y .. ")", 3, 20, Color3.new(1,1,1), 11, true)
+					addCellText(entry.best, 25, 30, Color3.fromRGB(120, 220, 145), 11, true)
+					addCellText(entry.action, 56, 17, Color3.fromRGB(195, 195, 195), 9, false)
+				end
+			end)
+			if not ok then ui.Notify(displayName, "Preview error: " .. tostring(message)) end
+		end, 220)
+	end
+
+	addBeequipProfile("red", "Red Hive")
+	addBeequipProfile("blue", "Blue Hive")
+	addBeequipProfile("white", "White Hive")
+	addBeequipProfile("boss", "Boss (Attack)")
 
 	currentField = nil
 	position = nil
@@ -57975,32 +58329,12 @@ end
 					setTimer("Blender", os.time() + remainingTime)
 					return
 				end
-				local claimedRecipe = blenderState.Recipe
-				local claimedCount = blenderState.Count
-				logger.log("Claiming x" .. claimedCount, claimedRecipe, "from Blender")
+
+				logger.log("Claiming x" .. blenderState.Count, blenderState.Recipe, "from Blender")
 				goTo(workspace.Toys.Blender.Platform.Position, "Blender")
-				task.wait(0.5)
-				-- Yêu cầu Blender trả sản phẩm
-				local claimOK, claimResult = pcall(function()
-					return gameApi:Event("BlenderCommand", "StopOrder")
-				end)
-				if not claimOK then
-					logger.warn("Blender claim failed:", tostring(claimResult))
-					setTimer("Blender", os.time() + 10)
-					return
-				end
-				-- Làm mới dữ liệu người chơi để xác nhận kết quả
+				gameApi:Event("BlenderCommand", "StopOrder")
+				gameApi:CacheSet("BlenderState", nil)
 				task.wait(1)
-				gameApi:CacheUpdate()
-				task.wait(0.5)
-				local updatedCache = gameApi:Cache()
-				local updatedBlenderState = updatedCache and updatedCache.BlenderState
-				if updatedBlenderState then
-					logger.warn("Blender product not confirmed claimed; retrying")
-					setTimer("Blender", os.time() + 10)
-					return
-				end
-				logger.log("Blender claim completed:", claimedRecipe, "x" .. claimedCount)
 				error("return", 0)
 			end
 
