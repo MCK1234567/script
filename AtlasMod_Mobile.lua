@@ -7253,16 +7253,28 @@ end))
 		title.ZIndex = 81
 		title.Parent = overlay
 		local close = Instance.new("TextButton")
-		close.Position = UDim2.new(1, -38, 0, 5)
-		close.Size = UDim2.new(0, 30, 0, 27)
-		close.BackgroundColor3 = Color3.fromRGB(165, 55, 55)
+		close.Name = "CloseButton"
+		close.Position = UDim2.new(1, -42, 0, 5)
+		close.Size = UDim2.new(0, 34, 0, 30)
+		close.BackgroundColor3 = Color3.fromRGB(190, 50, 50)
+		close.BorderSizePixel = 0
 		close.Text = "X"
 		close.Font = Enum.Font.GothamBold
 		close.TextColor3 = Color3.new(1, 1, 1)
-		close.TextSize = 14
-		close.ZIndex = 90
+		close.TextSize = 16
+		close.Active = true
+		close.Selectable = true
+		close.AutoButtonColor = true
+		close.Visible = true
+		close.ZIndex = 100
 		close.Parent = overlay
-		close.Activated:Connect(function() if overlay.Parent then overlay:Destroy() end end)
+		local function closeStorageCaseManager()
+			if overlay and overlay.Parent then
+				overlay:Destroy()
+			end
+		end
+		close.Activated:Connect(closeStorageCaseManager)
+		close.MouseButton1Click:Connect(closeStorageCaseManager)
 		local summary = Instance.new("TextLabel")
 		summary.BackgroundTransparency = 1
 		summary.Position = UDim2.new(0, 10, 0, 34)
