@@ -1681,7 +1681,7 @@ local serializeTable
 
 serializeTable = function(value, depth)
 	local currentDepth = depth or 0
-	local indent = string.rep("\t", currentDepth + 1)
+	local indent = string.rep("", currentDepth + 1)
 	if type(value) ~= "table" or not (currentDepth < 5) then
 		return
 	end
@@ -7227,6 +7227,144 @@ end))
 		profileFolder.AddSlider("Minimum Potential", nil, 0, 5, profile, "minPotential", {Left = true})
 		profileFolder.AddSwitch("Prioritize Bee Abilities (Haste excluded)", nil, profile, "abilityPriority")
 
+		profileFolder.AddLabel("STORAGE / CASE MANAGER")
+		profileFolder.AddButton("Open Storage / Case Manager", function()
+		local old = ScreenGui:FindFirstChild("BeequipStorageCaseManager")
+		if old then old:Destroy() return end
+		local overlay = Instance.new("Frame")
+		overlay.Name = "BeequipStorageCaseManager"
+		overlay.AnchorPoint = Vector2.new(0.5, 0.5)
+		overlay.Position = UDim2.new(0.5, 0, 0.5, 0)
+		overlay.Size = UDim2.new(0.92, 0, 0.84, 0)
+		overlay.BackgroundColor3 = Color3.fromRGB(27, 27, 30)
+		overlay.BorderSizePixel = 0
+		overlay.ZIndex = 80
+		overlay.Active = true
+		overlay.Parent = ScreenGui
+		local title = Instance.new("TextLabel")
+		title.BackgroundTransparency = 1
+		title.Position = UDim2.new(0, 10, 0, 4)
+		title.Size = UDim2.new(1, -55, 0, 28)
+		title.Font = Enum.Font.GothamBold
+		title.Text = "Storage / Case Manager"
+		title.TextColor3 = Color3.new(1, 1, 1)
+		title.TextSize = 15
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.ZIndex = 81
+		title.Parent = overlay
+		local close = Instance.new("TextButton")
+		close.Position = UDim2.new(1, -38, 0, 5)
+		close.Size = UDim2.new(0, 30, 0, 27)
+		close.BackgroundColor3 = Color3.fromRGB(165, 55, 55)
+		close.Text = "X"
+		close.Font = Enum.Font.GothamBold
+		close.TextColor3 = Color3.new(1, 1, 1)
+		close.TextSize = 14
+		close.ZIndex = 90
+		close.Parent = overlay
+		close.Activated:Connect(function() if overlay.Parent then overlay:Destroy() end end)
+		local summary = Instance.new("TextLabel")
+		summary.BackgroundTransparency = 1
+		summary.Position = UDim2.new(0, 10, 0, 34)
+		summary.Size = UDim2.new(1, -20, 0, 22)
+		summary.Font = Enum.Font.Gotham
+		summary.TextColor3 = Color3.fromRGB(195, 195, 195)
+		summary.TextSize = 11
+		summary.TextXAlignment = Enum.TextXAlignment.Left
+		summary.ZIndex = 81
+		summary.Parent = overlay
+		local scroll = Instance.new("ScrollingFrame")
+		scroll.Position = UDim2.new(0, 8, 0, 60)
+		scroll.Size = UDim2.new(1, -16, 1, -68)
+		scroll.BackgroundTransparency = 1
+		scroll.BorderSizePixel = 0
+		scroll.ScrollBarThickness = 5
+		scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+		scroll.ZIndex = 81
+		scroll.Parent = overlay
+		local layout = Instance.new("UIListLayout")
+		layout.Padding = UDim.new(0, 5)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.Parent = scroll
+		layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 8)
+		end)
+		local function refreshRows()
+		for _, child in ipairs(scroll:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
+		local cache = gameApi:Cache()
+		local inv = cache and cache.Beequips
+		if type(inv) ~= "table" then summary.Text = "Beequip cache unavailable" return end
+		local caseSize = math.min(tonumber(inv.CaseSize) or 0, 25)
+		local storageSize = math.min(tonumber(inv.StorageSize) or 0, 100)
+		summary.Text = "Case " .. #(inv.Case or {}) .. "/" .. caseSize .. "  |  Storage " .. #(inv.Storage or {}) .. "/" .. storageSize
+		local BeequipFile = require(ReplicatedStorage.Beequips.BeequipFile)
+		local CaseEntry = require(ReplicatedStorage.Beequips.BeequipCaseEntry)
+		local rows = {}
+		for index, raw in ipairs(inv.Case or {}) do
+		local entry = CaseEntry.FromData(raw)
+		local item = secureCall(entry.FetchBeequip, entry, cache)
+		if item then table.insert(rows, {item=item, ids=entry.IDs, source="Case", index=index, equipped=secureCall(entry.IsEquipped, entry)==true}) end
+		end
+		for _, space in ipairs({"Storage", "Inbox", "Permanents"}) do
+		for index, raw in ipairs(inv[space] or {}) do
+		local item = BeequipFile.FromData(raw)
+		table.insert(rows, {item=item, ids=item.IDs, source=space, index=index, equipped=false})
+		end
+		end
+		for order, row in ipairs(rows) do
+		local def = secureCall(row.item.GetTypeDef, row.item)
+		local q = tonumber(secureCall(row.item.GetQuality, row.item)) or 0
+		local panel = Instance.new("Frame")
+		panel.LayoutOrder = order
+		panel.Size = UDim2.new(1, -4, 0, 52)
+		panel.BackgroundColor3 = Color3.fromRGB(47, 47, 52)
+		panel.BorderSizePixel = 0
+		panel.ZIndex = 82
+		panel.Parent = scroll
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.Position = UDim2.new(0, 5, 0, 2)
+		label.Size = UDim2.new(0.59, -5, 1, -4)
+		label.Font = Enum.Font.Gotham
+		label.Text = (def and (def.DisplayName or def.Name) or "Unknown") .. " | Q " .. string.format("%.2f", q) .. "\\n" .. row.source .. (row.equipped and " (Equipped)" or "")
+		label.TextColor3 = Color3.new(1,1,1)
+		label.TextSize = 10
+		label.TextWrapped = true
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.ZIndex = 83
+		label.Parent = panel
+		local button = Instance.new("TextButton")
+		button.Position = UDim2.new(0.62, 0, 0.16, 0)
+		button.Size = UDim2.new(0.36, -3, 0.68, 0)
+		button.Font = Enum.Font.GothamBold
+		button.TextSize = 10
+		button.TextColor3 = Color3.new(1,1,1)
+		button.ZIndex = 84
+		button.Parent = panel
+		local canMove
+		if row.source == "Case" then
+		canMove = not row.equipped and #(inv.Storage or {}) < storageSize
+		button.Text = row.equipped and "Unequip first" or (canMove and "To Storage" or "Storage Full")
+		else
+		canMove = #(inv.Case or {}) < caseSize
+		button.Text = canMove and "To Case" or "Case Full"
+		end
+		button.Active = canMove
+		button.AutoButtonColor = canMove
+		button.BackgroundColor3 = canMove and Color3.fromRGB(55,125,85) or Color3.fromRGB(75,75,78)
+		button.Activated:Connect(function()
+		if not canMove or type(row.ids) ~= "table" then return end
+		local eventName = row.source == "Case" and "Store" or "MoveToCase"
+		local ok, err = pcall(function() gameApi:Event("BeequipEvent", eventName, {BeequipIDs=row.ids}) end)
+		if not ok then ui.Notify("Beequip Manager", "Move failed: " .. tostring(err)) end
+		task.wait(0.3)
+		refreshRows()
+		end)
+		end
+		end
+		refreshRows()
+		end, 220)
+
 		profileFolder.AddLabel("ACTIONS")
 
 		-- Prevent manual and background runs from overlapping.
@@ -7266,6 +7404,9 @@ end))
 				end
 				for _, inboxItem in ipairs(inventory.Inbox or {}) do
 					if inboxItem then table.insert(candidates, {item = inboxItem, source = "Inbox", ids = inboxItem.IDs}) end
+				end
+				for _, permanentItem in ipairs(inventory.Permanents or {}) do
+					if permanentItem then table.insert(candidates, {item = permanentItem, source = "Permanents", ids = permanentItem.IDs}) end
 				end
 			end
 			collectCandidates(playerCache)
@@ -7493,7 +7634,12 @@ end))
 				local candidates = {}
 				for _, caseEntry in ipairs(beequipCache.Case or {}) do
 					local item = secureCall(caseEntry.FetchBeequip, caseEntry, playerCache)
-					if item then table.insert(candidates, {item = item, entry = caseEntry}) end
+					if item then table.insert(candidates, {item = item, entry = caseEntry, source = "Case"}) end
+				end
+				for _, storageName in ipairs({"Storage", "Inbox", "Permanents"}) do
+					for _, storedItem in ipairs(beequipCache[storageName] or {}) do
+						if storedItem then table.insert(candidates, {item = BeequipFile.FromData(storedItem), source = storageName}) end
+					end
 				end
 				local function normalizedChoices(source)
 					local out = {}
@@ -7582,17 +7728,23 @@ end))
 							local best, bestReason = nil, nil
 							for _, candidate in ipairs(candidates) do
 								local scored, reason = scoreItem(candidate.item, beeData)
-								if scored and better(scored, best) then best = scored elseif not bestReason and reason then bestReason = reason end
+								if scored and better(scored, best) then
+									scored.source = candidate.source or "Unknown"
+									best = scored
+								elseif not bestReason and reason then
+									bestReason = reason
+								end
 							end
 									local currentDef = current and secureCall(current.GetTypeDef, current) or nil
 							local currentName = currentDef and currentDef.DisplayName or "None"
-							local bestName = best and best.typeName or "No compatible Case Beequip"
+							local bestName = best and best.typeName or "No compatible Beequip"
+							local bestSource = best and (best.source or "Unknown") or "-"
 							local sameItem = best and current and secureCall(best.item.Equals, best.item, current) or false
 							local action = sameItem and "KEEP CURRENT" or (best and "WOULD REPLACE" or "NO CHANGE")
 							local beeTypeName = string.gsub(beeName, "Bee$", "")
 							local existing = previewByType[beeTypeName]
 							if not existing or (best and not existing.hasBest) then
-								previewByType[beeTypeName] = { bee = beeTypeName, best = bestName, action = action, hasBest = best ~= nil }
+								previewByType[beeTypeName] = { bee = beeTypeName, best = bestName, source = bestSource, action = action, hasBest = best ~= nil }
 							end
 						end
 					end
@@ -7659,7 +7811,7 @@ end))
 				subtitle.Position = UDim2.new(0, 12, 0, 37)
 				subtitle.Size = UDim2.new(1, -24, 0, 22)
 				subtitle.Font = Enum.Font.Gotham
-				subtitle.Text = "Best Beequip by bee type | Preview only | " .. #previewEntries .. " bee types"
+				subtitle.Text = "Best Beequip by bee type (Case + Storage) | Preview only | " .. #previewEntries .. " bee types"
 				subtitle.TextColor3 = Color3.fromRGB(190, 190, 190)
 				subtitle.TextSize = 11
 				subtitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -7709,7 +7861,7 @@ end))
 						label.Parent = cell
 					end
 					addCellText(entry.bee, 4, 18, Color3.new(1,1,1), 12, true)
-					addCellText("Best: " .. entry.best, 24, 25, Color3.fromRGB(120, 220, 145), 11, true)
+					addCellText("Best: " .. entry.best .. "  [" .. tostring(entry.source or "-") .. "]", 24, 25, Color3.fromRGB(120, 220, 145), 11, true)
 					addCellText("Status: " .. entry.action, 49, 16, Color3.fromRGB(195, 195, 195), 10, false)
 				end
 			end)
