@@ -63,6 +63,64 @@ local ReplicatedStorage = getService("ReplicatedStorage")
 local UserInputService = getService("UserInputService")
 local TeleportService = getService("TeleportService")
 local localPlayer = getService("Players").LocalPlayer
+
+-- AtlasMod: apply the Mage animation set automatically on every character spawn.
+-- No UI, tab, or selectable animation list is created.
+local MAGE_ANIMATION_IDS = {
+	WalkAnim = "rbxassetid://10921152678",
+	RunAnim = "rbxassetid://10921148209",
+	JumpAnim = "rbxassetid://10921149743",
+	FallAnim = "rbxassetid://10921148939",
+	SwimIdle = "rbxassetid://10921151661",
+	Swim = "rbxassetid://10921150788",
+	ClimbAnim = "rbxassetid://10921143404",
+	Animation1 = "rbxassetid://10921144709",
+	Animation2 = "rbxassetid://10921145797",
+}
+
+local function applyMageAnimations(character)
+	if not character then return end
+	task.spawn(function()
+		local animate = character:FindFirstChild("Animate")
+		local startedAt = os.clock()
+		while not animate and character.Parent and os.clock() - startedAt < 15 do
+			task.wait(0.25)
+			animate = character:FindFirstChild("Animate")
+		end
+		if not animate or not character.Parent then return end
+
+		local applied = 0
+		for _, descendant in ipairs(animate:GetDescendants()) do
+			if descendant:IsA("Animation") then
+				local animationId = MAGE_ANIMATION_IDS[descendant.Name]
+				if animationId then
+					descendant.AnimationId = animationId
+					applied += 1
+				end
+			end
+		end
+
+		-- Handle rigs where Animate's animation objects are inserted shortly after the script.
+		if applied < 9 then
+			task.wait(0.5)
+			for _, descendant in ipairs(animate:GetDescendants()) do
+				if descendant:IsA("Animation") then
+					local animationId = MAGE_ANIMATION_IDS[descendant.Name]
+					if animationId then
+						descendant.AnimationId = animationId
+					end
+				end
+			end
+		end
+	end)
+end
+
+localPlayer.CharacterAdded:Connect(applyMageAnimations)
+if localPlayer.Character then
+	applyMageAnimations(localPlayer.Character)
+end
+
+
 local TweenService = getService("TweenService")
 local HttpService = getService("HttpService")
 local VirtualUser = getService("VirtualUser")
@@ -7409,7 +7467,13 @@ end))
 				if type(inventory) ~= "table" then return end
 				for _, caseEntry in ipairs(inventory.Case or {}) do
 					local item = secureCall(caseEntry.FetchBeequip, caseEntry, cache)
-					if item then table.insert(candidates, {item = item, source = "Case", ids = caseEntry.IDs}) end
+					if item then
+						table.insert(candidates, {
+							item = item, source = "Case", ids = caseEntry.IDs,
+							entry = caseEntry,
+							equipped = secureCall(caseEntry.IsEquipped, caseEntry) == true
+						})
+					end
 				end
 				for _, storageItem in ipairs(inventory.Storage or {}) do
 					if storageItem then table.insert(candidates, {item = storageItem, source = "Storage", ids = storageItem.IDs}) end
@@ -7435,12 +7499,12 @@ end))
 			local function hasText(haystack, needle)
 				return string.find(string.lower(tostring(haystack or "")), string.lower(tostring(needle or "")), 1, true) ~= nil
 			end
-			local function score(item, beeData)
+			local function score(item, beeData, ignoreEquipLimit)
 				local compatible = secureCall(item.BeeFileMeetsReqs, item, beeData)
 				if not compatible then return nil end
 				local typeDef = secureCall(item.GetTypeDef, item)
 				if not typeDef then return nil end
-				if typeDef.EquipLimit then
+				if typeDef.EquipLimit and not ignoreEquipLimit then
 					local count = secureCall(Beequips.CountEquippedByType, playerCache, typeDef.Name) or 0
 					local currentData = beeData.Equips and beeData.Equips[1]
 					local currentItem = currentData and BeequipFile.FromData(currentData) or nil
@@ -7519,35 +7583,195 @@ end))
 			end
 			if #targets == 0 then return false, "No selected Bees found in current hive" end
 
-			local reserved, requests = {}, 0
-			for _, target in ipairs(targets) do
-				local currentData = target.bee.Equips and target.bee.Equips[1]
-					local current = currentData and BeequipFile.FromData(currentData) or nil
-					local currentScore = current and score(current, target.bee) or nil
-					local best
-					for _, candidate in ipairs(candidates) do
-						local item = candidate.item
-						local key = itemKey(item)
-						if key and not reserved[key] then
-							local scored = score(item, target.bee)
-							if scored and better(scored, best) then
-								scored.source = candidate.source
-								scored.ids = candidate.ids or item.IDs
-								best = scored
+			-- Keep the highest-scoring compatible Beequips in Case.
+			-- Only unequipped Case items may be moved back to Storage.
+			local function bestScoreForAnySelectedBee(item)
+				local bestScore = nil
+				for _, target in ipairs(targets) do
+					local itemScore = score(item, target.bee, true)
+					if itemScore and better(itemScore, bestScore) then
+						bestScore = itemScore
+					end
+				end
+				return bestScore
+			end
+
+			local function locateBeequip(cache, wantedKey)
+				local inv = cache and cache.Beequips
+				if type(inv) ~= "table" then return nil end
+				for _, entry in ipairs(inv.Case or {}) do
+					if itemKey({IDs = entry.IDs}) == wantedKey then return "Case" end
+				end
+				for _, entry in ipairs(inv.Storage or {}) do
+					if itemKey(entry) == wantedKey then return "Storage" end
+				end
+				for _, entry in ipairs(inv.Inbox or {}) do
+					if itemKey(entry) == wantedKey then return "Inbox" end
+				end
+				return nil
+			end
+
+			local storageMoves = 0
+			local function moveAndConfirm(eventName, ids, wantedKey, wantedLocation)
+				if type(ids) ~= "table" or #ids == 0 then return false end
+				local sent = pcall(function()
+					gameApi:Event("BeequipEvent", eventName, {BeequipIDs = ids})
+				end)
+				if not sent then return false end
+				for _ = 1, 8 do
+					task.wait(0.35)
+					local refreshed = gameApi:Cache()
+					if locateBeequip(refreshed, wantedKey) == wantedLocation then
+						playerCache = refreshed
+						beequipCache = refreshed and refreshed.Beequips or beequipCache
+						storageMoves += 1
+						return true
+					end
+				end
+				return false
+			end
+
+			for _ = 1, 100 do
+				local refreshed = gameApi:Cache()
+				local inv = refreshed and refreshed.Beequips
+				if type(inv) ~= "table" then break end
+				playerCache = refreshed
+				beequipCache = inv
+
+				local worstCase, worstCaseScore = nil, nil
+				for _, caseEntry in ipairs(inv.Case or {}) do
+					local equipped = secureCall(caseEntry.IsEquipped, caseEntry) == true
+					if not equipped then
+						local caseItem = secureCall(caseEntry.FetchBeequip, caseEntry, refreshed)
+						if caseItem then
+							local caseScore = bestScoreForAnySelectedBee(caseItem)
+							if not worstCase or (worstCaseScore and caseScore and better(worstCaseScore, caseScore))
+								or (worstCaseScore and not caseScore) then
+								worstCase = {item = caseItem, ids = caseEntry.IDs}
+								worstCaseScore = caseScore
 							end
 						end
 					end
-					local same = best and current and secureCall(best.item.Equals, best.item, current) or false
-					-- Never replace an equal/better equipped Beequip.
-					if best and not same and better(best, currentScore) then
-						local key = itemKey(best.item)
-						local ids = best.ids or best.item.IDs
-						if key and type(ids) == "table" and #ids > 0 then
-							local readyToEquip = best.source == "Case"
+				end
+
+				local bestStorage, bestStorageScore = nil, nil
+				for _, storageItem in ipairs(inv.Storage or {}) do
+					local storageScore = bestScoreForAnySelectedBee(storageItem)
+					if storageScore and (not bestStorage or better(storageScore, bestStorageScore)) then
+						bestStorage = storageItem
+						bestStorageScore = storageScore
+					end
+				end
+
+				if not bestStorage or not bestStorageScore then break end
+
+				local storageKey = itemKey(bestStorage)
+				if not storageKey then break end
+
+				local caseCount = #(inv.Case or {})
+				local caseCapacity = tonumber(inv.CaseSize) or 0
+				local storageCount = #(inv.Storage or {})
+				local storageCapacity = tonumber(inv.StorageSize) or 0
+				local moved = false
+
+				if caseCapacity > 0 and caseCount < caseCapacity then
+					-- Fill every free Case slot with the highest-scoring Storage item.
+					moved = moveAndConfirm("MoveToCase", bestStorage.IDs, storageKey, "Case")
+				elseif worstCase and (not worstCaseScore or better(bestStorageScore, worstCaseScore))
+					and storageCount < storageCapacity then
+					-- Case is full: only replace its lowest-scoring unequipped item.
+					local caseKey = itemKey(worstCase.item)
+					if not caseKey then break end
+					moved = moveAndConfirm("Store", worstCase.ids, caseKey, "Storage")
+					if moved then
+						moveAndConfirm("MoveToCase", bestStorage.IDs, storageKey, "Case")
+					end
+				else
+					-- No free Case slot or safe lower-scoring unequipped item.
+					break
+				end
+
+				if not moved then break end
+			end
+
+			-- Refresh the candidate list after any Case / Storage transfers.
+			playerCache = gameApi:Cache()
+			beequipCache = playerCache and playerCache.Beequips
+			candidates = {}
+			collectCandidates(playerCache)
+
+			-- Global Best Match: score every valid Beequip/Bee pair first, then
+			-- assign the strongest available pair across the whole selected Hive.
+			local edges, targetState = {}, {}
+			for _, target in ipairs(targets) do
+				local currentData = target.bee.Equips and target.bee.Equips[1]
+				local current = currentData and BeequipFile.FromData(currentData) or nil
+				local currentScore = current and score(current, target.bee, true) or nil
+				local currentDef = current and secureCall(current.GetTypeDef, current) or nil
+				targetState[target] = {current = current, currentScore = currentScore, currentDef = currentDef}
+				for _, candidate in ipairs(candidates) do
+					if candidate.source == "Case" or candidate.source == "Permanents" then
+						local item = candidate.item
+						local key = itemKey(item)
+						if key then
+							local sameCurrent = current and secureCall(item.Equals, item, current) or false
+							-- An equipped Case item may only remain with its current Bee.
+							if not candidate.equipped or sameCurrent then
+								local scored = score(item, target.bee, true)
+								if scored and (sameCurrent or better(scored, currentScore)) then
+									local typeDef = secureCall(item.GetTypeDef, item)
+									table.insert(edges, {
+										target = target, item = item, key = key,
+										ids = candidate.ids or item.IDs,
+										source = candidate.source, equipped = candidate.equipped == true,
+										sameCurrent = sameCurrent, scored = scored,
+										typeDef = typeDef
+									})
+								end
+							end
+						end
+					end
+				end
+			end
+
+			table.sort(edges, function(a, b)
+				if better(a.scored, b.scored) then return true end
+				if better(b.scored, a.scored) then return false end
+				if a.sameCurrent ~= b.sameCurrent then return a.sameCurrent end
+				if a.source ~= b.source then return a.source == "Case" end
+				if a.target.x ~= b.target.x then return a.target.x < b.target.x end
+				return a.target.y < b.target.y
+			end)
+
+			local reserved, assignedTargets, typeCounts, requests = {}, {}, {}, 0
+			local function equippedTypeCount(typeName)
+				if typeCounts[typeName] == nil then
+					typeCounts[typeName] = secureCall(Beequips.CountEquippedByType, playerCache, typeName) or 0
+				end
+				return typeCounts[typeName]
+			end
+
+			for _, edge in ipairs(edges) do
+				local target = edge.target
+				if not assignedTargets[target] and not reserved[edge.key] then
+					local state = targetState[target]
+					local canAssign = true
+					local oldType = state.currentDef and state.currentDef.Name or nil
+					local newType = edge.typeDef and edge.typeDef.Name or nil
+					if not edge.sameCurrent and edge.typeDef and edge.typeDef.EquipLimit then
+						local count = equippedTypeCount(newType)
+						if oldType == newType then count -= 1 end
+						if count >= edge.typeDef.EquipLimit then canAssign = false end
+					end
+
+					if canAssign then
+						assignedTargets[target] = true
+						reserved[edge.key] = true
+						if not edge.sameCurrent then
+							local readyToEquip = edge.source == "Case"
 							if not readyToEquip then
-								-- Storage and Inbox items must be moved into Case before Equip.
 								local moveOk = pcall(function()
-									gameApi:Event("BeequipEvent", "MoveToCase", {BeequipIDs = ids})
+									gameApi:Event("BeequipEvent", "MoveToCase", {BeequipIDs = edge.ids})
 								end)
 								if moveOk then
 									for _ = 1, 6 do
@@ -7555,12 +7779,11 @@ end))
 										local refreshed = gameApi:Cache()
 										local currentBeequips = refreshed and refreshed.Beequips
 										for _, caseEntry in ipairs(currentBeequips and currentBeequips.Case or {}) do
-											local caseKey = itemKey({IDs = caseEntry.IDs})
-											if caseKey == key then
+											if itemKey({IDs = caseEntry.IDs}) == edge.key then
 												local movedItem = secureCall(caseEntry.FetchBeequip, caseEntry, refreshed)
 												if movedItem then
-													best.item = movedItem
-													best.ids = caseEntry.IDs
+													edge.item = movedItem
+													edge.ids = caseEntry.IDs
 													readyToEquip = true
 													break
 												end
@@ -7571,20 +7794,30 @@ end))
 								end
 							end
 							if readyToEquip then
-								reserved[key] = true
-								local equipIds = best.ids or best.item.IDs
-								local ok = pcall(function()
+								local equipOk = pcall(function()
 									gameApi:Event("BeequipEvent", "Equip", {
-										BeequipIDs = equipIds, X = target.x, Y = target.y
+										BeequipIDs = edge.ids or edge.item.IDs, X = target.x, Y = target.y
 									})
 								end)
-								if ok then requests += 1 end
+								if equipOk then
+									requests += 1
+									if oldType and oldType ~= newType then typeCounts[oldType] = math.max(0, equippedTypeCount(oldType) - 1) end
+									if newType then typeCounts[newType] = equippedTypeCount(newType) + 1 end
+								end
 								task.wait(0.35)
+							else
+								reserved[edge.key] = nil
+								assignedTargets[target] = nil
 							end
 						end
+					end
 				end
 			end
-			return true, requests > 0 and ("Sent " .. requests .. " equip request(s)") or "No better available Beequip found"
+
+			if requests > 0 or storageMoves > 0 then
+				return true, "Sent " .. requests .. " equip request(s); moved " .. storageMoves .. " Beequip(s) between Case / Storage"
+			end
+			return true, "Case / Storage already prioritized; no better Beequip found"
 		end
 
 		local function runBeequipAutoEquip()
