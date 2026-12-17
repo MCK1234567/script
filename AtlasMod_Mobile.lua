@@ -7110,9 +7110,10 @@ end))
 		end
 	end
 
-	controls.beequipmanager.AddLabel("SHARED HIVE BONUS FOCUS")
+	local sharedFocusFolder = controls.beequipmanager.AddFolder("Shared Hive Bonus Focus", false)
+	sharedFocusFolder.AddLabel("SHARED HIVE BONUS FOCUS")
 
-	controls.beequipmanager.AddDropdown(
+	sharedFocusFolder.AddDropdown(
 		"Focus Stats (Shared By All Profiles)",
 		beequipHiveBonusOptions,
 		false,
