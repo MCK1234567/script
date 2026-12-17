@@ -7126,23 +7126,37 @@ end))
 				return false, "Beequip / Honeycomb cache unavailable"
 			end
 
+			local function normalizeBeeName(name)
+				name = tostring(name or "")
+				name = string.gsub(name, "%s*Bee$", "")
+				return name
+			end
 			local selectedSet, locked = {}, {}
 			for k, v in pairs(profile.bees or {}) do
 				local name = type(k) == "number" and v or (v and k or nil)
-				if type(name) == "string" and name ~= "" then selectedSet[name] = true end
+				if type(name) == "string" and name ~= "" then selectedSet[normalizeBeeName(name)] = true end
 			end
 			if next(selectedSet) == nil then return false, "Select Bees in this profile first" end
 			for k, v in pairs(profile.manualLocks or {}) do
 				local name = type(k) == "number" and v or (v and k or nil)
-				if type(name) == "string" then locked[name] = true end
+				if type(name) == "string" then locked[normalizeBeeName(name)] = true end
 			end
 
 			local BeequipFile = require(ReplicatedStorage.Beequips.BeequipFile)
 			local Beequips = require(ReplicatedStorage.Beequips)
 			local candidates = {}
+			-- Case entries need FetchBeequip; Storage and Inbox contain raw Beequip data.
 			for _, caseEntry in ipairs(beequipCache.Case or {}) do
 				local item = secureCall(caseEntry.FetchBeequip, caseEntry, playerCache)
-				if item then table.insert(candidates, item) end
+				if item then table.insert(candidates, {item = item, source = "Case"}) end
+			end
+			for _, storageData in ipairs(beequipCache.Storage or {}) do
+				local item = secureCall(BeequipFile.FromData, storageData)
+				if item then table.insert(candidates, {item = item, source = "Storage"}) end
+			end
+			for _, inboxData in ipairs(beequipCache.Inbox or {}) do
+				local item = secureCall(BeequipFile.FromData, inboxData)
+				if item then table.insert(candidates, {item = item, source = "Inbox"}) end
 			end
 
 			local function choices(source)
@@ -7225,8 +7239,9 @@ end))
 				for y = 1, 10 do
 					local beeData = column and column["y" .. y]
 					local beeName = beeData and tostring(beeData.Type or "")
-					if beeName ~= "" and selectedSet[beeName] then
-						table.insert(targets, {x = x, y = y, bee = beeData, name = beeName})
+					local normalizedName = normalizeBeeName(beeName)
+					if beeName ~= "" and selectedSet[normalizedName] then
+						table.insert(targets, {x = x, y = y, bee = beeData, name = beeName, normalizedName = normalizedName})
 					end
 				end
 			end
@@ -7234,16 +7249,18 @@ end))
 
 			local reserved, requests = {}, 0
 			for _, target in ipairs(targets) do
-				local beeName = string.gsub(target.name, "Bee$", "")
+				local beeName = target.normalizedName or normalizeBeeName(target.name)
 				if not locked[target.name] and not locked[beeName] then
 					local currentData = target.bee.Equips and target.bee.Equips[1]
 					local current = currentData and BeequipFile.FromData(currentData) or nil
 					local currentScore = current and score(current, target.bee) or nil
 					local best
-					for _, item in ipairs(candidates) do
+					for _, candidate in ipairs(candidates) do
+						local item = candidate.item
 						local key = itemKey(item)
 						if key and not reserved[key] then
 							local scored = score(item, target.bee)
+							if scored then scored.source = candidate.source end
 							if scored and better(scored, best) then best = scored end
 						end
 					end
@@ -7254,13 +7271,35 @@ end))
 						local ids = best.item.IDs
 						if key and type(ids) == "table" and #ids > 0 then
 							reserved[key] = true
-							local ok = pcall(function()
+							local ok, didEquip = pcall(function()
+								-- Items outside Case must be claimed/moved into Case before Equip.
+								if best.source == "Storage" then
+									gameApi:Event("BeequipEvent", "MoveToCase", {BeequipIDs = ids})
+									task.wait(0.6)
+								elseif best.source == "Inbox" then
+									gameApi:Event("BeequipEvent", "Keep", {BeequipIDs = ids})
+									task.wait(0.6)
+								end
+								-- Do not Equip unless the refreshed cache shows this Beequip in Case.
+								if best.source ~= "Case" then
+									local refreshed = gameApi:Cache()
+									local refreshedBeequips = refreshed and refreshed.Beequips
+									local foundInCase = false
+									for _, entry in ipairs(refreshedBeequips and refreshedBeequips.Case or {}) do
+										if itemKey({IDs = entry.IDs}) == key then
+											foundInCase = true
+											break
+										end
+									end
+									if not foundInCase then return false end
+								end
 								gameApi:Event("BeequipEvent", "Equip", {
 									BeequipIDs = ids, X = target.x, Y = target.y
 								})
+								return true
 							end)
-							if ok then requests += 1 end
-							task.wait(0.35)
+							if ok and didEquip then requests += 1 end
+							task.wait(0.5)
 						end
 					end
 				end
@@ -7408,7 +7447,7 @@ end))
 					local column = honeycomb["x" .. x]
 					for y = 1, 10 do
 						local beeData = column and column["y" .. y]
-						if beeData and selectedSet[beeData.Type] then
+						if beeData and selectedSet[string.gsub(tostring(beeData.Type or ""), "%s*Bee$", "")] then
 							beeCount += 1
 							local beeName = tostring(beeData.Type)
 							local current = beeData.Equips and beeData.Equips[1] and BeequipFile.FromData(beeData.Equips[1]) or nil
