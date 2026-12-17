@@ -7110,11 +7110,10 @@ end))
 		end
 	end
 
-	local sharedFocusFolder = controls.beequipmanager.AddFolder("Shared Hive Bonus Focus", false)
-	sharedFocusFolder.AddLabel("SHARED HIVE BONUS FOCUS")
+	local sharedFocusFolder = controls.beequipmanager.AddFolder("General Settings", false)
 
 	sharedFocusFolder.AddDropdown(
-		"Focus Stats (Shared By All Profiles)",
+		"Shared Hive Bonus Focus",
 		beequipHiveBonusOptions,
 		false,
 		nil,
@@ -7123,25 +7122,61 @@ end))
 		{Multiple = true, Width = 220}
 	)
 
-	local function addBeequipProfile(profileKey, displayName)
-		local profile = cfg.beequipmanager[profileKey]
-		if profile.enabled == nil then profile.enabled = false end
+	-- Consolidate the old Red / Blue / White / Boss settings into one shared manager.
+	local managerProfile = type(cfg.beequipmanager.manager) == "table" and cfg.beequipmanager.manager or {}
+	local function mergeBeequipChoices(target, source)
+		local seen = {}
+		for key, value in pairs(target) do
+			local name = type(key) == "number" and value or (value and key or nil)
+			if type(name) == "string" then seen[name] = true end
+		end
+		for key, value in pairs(source or {}) do
+			local name = type(key) == "number" and value or (value and key or nil)
+			if type(name) == "string" and name ~= "" and not seen[name] then
+				table.insert(target, name)
+				seen[name] = true
+			end
+		end
+	end
+	managerProfile.bees = type(managerProfile.bees) == "table" and managerProfile.bees or {}
+	managerProfile.preferredStats = type(managerProfile.preferredStats) == "table" and managerProfile.preferredStats or {}
+	local oldMinPotential = tonumber(managerProfile.minPotential)
+	local oldAbilityPriority = managerProfile.abilityPriority
+	local legacyEnabled = managerProfile.enabled == true or cfg.beequipmanager.enabled == true
+	for _, oldKey in ipairs({"red", "blue", "white", "boss"}) do
+		local oldProfile = cfg.beequipmanager[oldKey]
+		if type(oldProfile) == "table" then
+			legacyEnabled = legacyEnabled or oldProfile.enabled == true
+			mergeBeequipChoices(managerProfile.bees, oldProfile.bees)
+			mergeBeequipChoices(managerProfile.preferredStats, oldProfile.preferredStats)
+			local oldMinimum = tonumber(oldProfile.minPotential)
+			if oldMinimum and (not oldMinPotential or oldMinimum > oldMinPotential) then oldMinPotential = oldMinimum end
+			if oldProfile.abilityPriority == true then oldAbilityPriority = true end
+			oldProfile.focus = nil
+		end
+		cfg.beequipmanager[oldKey] = nil
+	end
+	managerProfile.enabled = legacyEnabled
+	managerProfile.minPotential = math.clamp(oldMinPotential or 0, 0, 5)
+	managerProfile.abilityPriority = oldAbilityPriority == true
+	cfg.beequipmanager.manager = managerProfile
+
+	local function addBeequipManager()
+		local profile = managerProfile
 		profile.bees = type(profile.bees) == "table" and profile.bees or {}
 		profile.preferredStats = type(profile.preferredStats) == "table" and profile.preferredStats or {}
 		profile.minPotential = math.clamp(tonumber(profile.minPotential) or 0, 0, 5)
-		local profileFolder = controls.beequipmanager.AddFolder(displayName, false)
+		local profileFolder = controls.beequipmanager.AddFolder("Beequip Manager", false)
 		local beeDropdown = nil
-		profileFolder.AddLabel("PROFILE / AUTO EQUIP")
-		-- One switch now controls both profile activation and background Auto Equip.
-		profile.autoEquip = nil
-		profileFolder.AddSwitch("Enable " .. displayName .. " (Auto Equip)", nil, profile, "enabled")
+		profileFolder.AddLabel("AUTO EQUIP")
+		profileFolder.AddSwitch("Enable Auto Equip", nil, profile, "enabled")
 		profileFolder.AddLabel("BEE SELECTION")
-		profileFolder.AddButton("Select All Bees In Current Hive", function()
+		profileFolder.AddButton("Select All", function()
 			local ok, message = pcall(function()
 				local playerCache = gameApi:Cache()
 				local honeycomb = playerCache and playerCache.Honeycomb
 				if type(honeycomb) ~= "table" then
-					ui.Notify(displayName, "Honeycomb cache unavailable")
+					ui.Notify("Beequip Manager", "Honeycomb cache unavailable")
 					return
 				end
 				local selectedSet = {}
@@ -7161,7 +7196,7 @@ end))
 				end
 				table.sort(selectedBees)
 				if #selectedBees == 0 then
-					ui.Notify(displayName, "No bees found in current hive")
+					ui.Notify("Beequip Manager", "No bees found in current hive")
 					return
 				end
 				profile.bees = type(profile.bees) == "table" and profile.bees or {}
@@ -7173,27 +7208,28 @@ end))
 				end
 				if beeDropdown and beeDropdown.Set then beeDropdown.Set(dropdownSelection) end
 				pcall(saveConfig)
-				ui.Notify(displayName, "Selected " .. #selectedBees .. " bee types from current hive")
+				ui.Notify("Beequip Manager", "Selected " .. #selectedBees .. " bee types from current hive")
 			end)
 			if not ok then
-				ui.Notify(displayName, "Select all failed: " .. tostring(message))
+				ui.Notify("Beequip Manager", "Select All failed: " .. tostring(message))
 			end
 		end)
-		beeDropdown = profileFolder.AddDropdown("Bees In This Profile", beequipBeeNames, false, nil, profile, "bees", {Multiple = true, Width = 220})
+		profileFolder.AddButton("Deselect All", function()
+			for key in pairs(profile.bees) do profile.bees[key] = nil end
+			if beeDropdown and beeDropdown.Set then beeDropdown.Set({}) end
+			pcall(saveConfig)
+			ui.Notify("Beequip Manager", "Bee selection cleared")
+		end)
+		beeDropdown = profileFolder.AddDropdown("Bees In Hive", beequipBeeNames, false, nil, profile, "bees", {Multiple = true, Width = 220})
 
-		profileFolder.AddLabel("BEEQUIP PRIORITIES")
+		profileFolder.AddLabel("BEEQUIP PRIORITY")
 		profileFolder.AddDropdown("Preferred Stats", beequipStatOptions, false, nil, profile, "preferredStats", {Multiple = true, Width = 220})
 		profileFolder.AddSlider("Minimum Potential", nil, 0, 5, profile, "minPotential", {Left = true})
 		profileFolder.AddSwitch("Prioritize Bee Abilities (Haste excluded)", nil, profile, "abilityPriority")
 
-		profileFolder.AddLabel("PROTECTION")
-		profile.manualLocks = type(profile.manualLocks) == "table" and profile.manualLocks or {}
-		profileFolder.AddDropdown("Manual Lock Bees", beequipBeeNames, false, nil, profile, "manualLocks", {Multiple = true, Width = 220})
+		profileFolder.AddLabel("ACTIONS")
 
-		profileFolder.AddLabel("AUTOMATION")
-		-- Background Auto Equip follows the single profile.enabled switch above.
-
-		-- Prevent manual and background runs from overlapping for the same profile.
+		-- Prevent manual and background runs from overlapping.
 		local autoEquipBusy = false
 		local function runBeequipAutoEquipInternal()
 			local playerCache = gameApi:Cache()
@@ -7208,16 +7244,12 @@ end))
 				name = string.gsub(name, "%s*Bee$", "")
 				return name
 			end
-			local selectedSet, locked = {}, {}
+			local selectedSet = {}
 			for k, v in pairs(profile.bees or {}) do
 				local name = type(k) == "number" and v or (v and k or nil)
 				if type(name) == "string" and name ~= "" then selectedSet[normalizeBeeName(name)] = true end
 			end
-			if next(selectedSet) == nil then return false, "Select Bees in this profile first" end
-			for k, v in pairs(profile.manualLocks or {}) do
-				local name = type(k) == "number" and v or (v and k or nil)
-				if type(name) == "string" then locked[normalizeBeeName(name)] = true end
-			end
+			if next(selectedSet) == nil then return false, "Select bees in Bees In Hive first" end
 
 			local BeequipFile = require(ReplicatedStorage.Beequips.BeequipFile)
 			local Beequips = require(ReplicatedStorage.Beequips)
@@ -7336,9 +7368,7 @@ end))
 
 			local reserved, requests = {}, 0
 			for _, target in ipairs(targets) do
-				local beeName = target.normalizedName or normalizeBeeName(target.name)
-				if not locked[target.name] and not locked[beeName] then
-					local currentData = target.bee.Equips and target.bee.Equips[1]
+				local currentData = target.bee.Equips and target.bee.Equips[1]
 					local current = currentData and BeequipFile.FromData(currentData) or nil
 					local currentScore = current and score(current, target.bee) or nil
 					local best
@@ -7399,7 +7429,6 @@ end))
 								task.wait(0.35)
 							end
 						end
-					end
 				end
 			end
 			return true, requests > 0 and ("Sent " .. requests .. " equip request(s)") or "No better available Beequip found"
@@ -7407,7 +7436,7 @@ end))
 
 		local function runBeequipAutoEquip()
 			if autoEquipBusy then
-				return false, "Auto Equip is already running for this profile"
+				return false, "Auto Equip is already running"
 			end
 			autoEquipBusy = true
 			local callOk, success, message = pcall(runBeequipAutoEquipInternal)
@@ -7422,21 +7451,21 @@ end))
 		profileFolder.AddButton("Run Auto Equip Now", function()
 			local success, message = runBeequipAutoEquip()
 			if success then
-				ui.Notify(displayName, message or "Auto Equip pass completed")
+				ui.Notify("Beequip Manager", message or "Auto Equip pass completed")
 			else
-				ui.Notify(displayName, "Auto Equip: " .. tostring(message or "Could not run"))
+				ui.Notify("Beequip Manager", "Auto Equip: " .. tostring(message or "Could not run"))
 			end
 		end, 220)
 
-		-- Keep the worker dormant unless the combined profile / Auto Equip switch is enabled.
+		-- Run the background worker only while Auto Equip is enabled.
 		task.spawn(function()
 			while task.wait(12) do
 				if profile.enabled then
 					local ok, success, message = pcall(runBeequipAutoEquip)
 					if not ok then
-						warn("[Atlas Beequip Auto Equip] " .. displayName .. ": " .. tostring(success))
+						warn("[Atlas Beequip Auto Equip] " .. tostring(success))
 					elseif success and message and string.find(message, "Sent ", 1, true) then
-						ui.Notify(displayName, message)
+						ui.Notify("Beequip Manager", message)
 					end
 				end
 			end
@@ -7448,26 +7477,17 @@ end))
 				local beequipCache = playerCache and playerCache.Beequips
 				local honeycomb = playerCache and playerCache.Honeycomb
 				if type(beequipCache) ~= "table" or type(honeycomb) ~= "table" then
-					ui.Notify(displayName, "Beequip / Honeycomb cache unavailable")
+					ui.Notify("Beequip Manager", "Beequip / Honeycomb cache unavailable")
 					return
 				end
-				if not profile.enabled then
-					ui.Notify(displayName, "Profile is disabled. Enable it before previewing.")
-					return
-				end
-				local selected, selectedSet = {}, {}
+				local selectedSet = {}
 				for k, v in pairs(profile.bees or {}) do
 					local name = type(k) == "number" and v or (v and k or nil)
 					if type(name) == "string" and name ~= "" then selectedSet[name] = true end
 				end
 				if next(selectedSet) == nil then
-					ui.Notify(displayName, "Select at least one Bee in Bees In This Profile")
+					ui.Notify("Beequip Manager", "Select at least one bee in Bees In Hive")
 					return
-				end
-				local locked = {}
-				for k, v in pairs(profile.manualLocks or {}) do
-					local name = type(k) == "number" and v or (v and k or nil)
-					if type(name) == "string" then locked[name] = true end
 				end
 				local BeequipFile = require(ReplicatedStorage.Beequips.BeequipFile)
 				local candidates = {}
@@ -7568,17 +7588,17 @@ end))
 							local currentName = currentDef and currentDef.DisplayName or "None"
 							local bestName = best and best.typeName or "No compatible Case Beequip"
 							local sameItem = best and current and secureCall(best.item.Equals, best.item, current) or false
-							local action = locked[beeName] and "KEEP LOCKED" or (sameItem and "KEEP CURRENT" or (best and "WOULD REPLACE" or "NO CHANGE"))
+							local action = sameItem and "KEEP CURRENT" or (best and "WOULD REPLACE" or "NO CHANGE")
 							local beeTypeName = string.gsub(beeName, "Bee$", "")
 							local existing = previewByType[beeTypeName]
 							if not existing or (best and not existing.hasBest) then
-								previewByType[beeTypeName] = { bee = beeTypeName, best = bestName, action = action, locked = locked[beeName] == true, hasBest = best ~= nil }
+								previewByType[beeTypeName] = { bee = beeTypeName, best = bestName, action = action, hasBest = best ~= nil }
 							end
 						end
 					end
 				end
 				if beeCount == 0 then
-					ui.Notify(displayName, "No matching Bees found in selected profile.")
+					ui.Notify("Beequip Manager", "No matching bees found in current hive selection.")
 					return
 				end
 
@@ -7609,7 +7629,7 @@ end))
 				title.Position = UDim2.new(0, 12, 0, 7)
 				title.Size = UDim2.new(1, -60, 0, 30)
 				title.Font = Enum.Font.GothamBold
-				title.Text = displayName .. " - Best Beequip Preview"
+				title.Text = "Best Beequip Per Bee"
 				title.TextColor3 = Color3.new(1, 1, 1)
 				title.TextSize = 16
 				title.TextXAlignment = Enum.TextXAlignment.Left
@@ -7667,7 +7687,7 @@ end))
 					cell.Name = "BeeType_" .. tostring(index)
 					cell.LayoutOrder = index
 					cell.Size = UDim2.new(1, -6, 0, 68)
-					cell.BackgroundColor3 = entry.locked and Color3.fromRGB(75, 65, 45) or Color3.fromRGB(48, 48, 53)
+					cell.BackgroundColor3 = Color3.fromRGB(48, 48, 53)
 					cell.BorderSizePixel = 0
 					cell.ZIndex = 52
 					cell.Parent = scroll
@@ -7693,14 +7713,11 @@ end))
 					addCellText("Status: " .. entry.action, 49, 16, Color3.fromRGB(195, 195, 195), 10, false)
 				end
 			end)
-			if not ok then ui.Notify(displayName, "Preview error: " .. tostring(message)) end
+			if not ok then ui.Notify("Beequip Manager", "Preview error: " .. tostring(message)) end
 		end, 220)
 	end
 
-	addBeequipProfile("red", "Red Hive")
-	addBeequipProfile("blue", "Blue Hive")
-	addBeequipProfile("white", "White Hive")
-	addBeequipProfile("boss", "Boss (Attack)")
+	addBeequipManager()
 
 	currentField = nil
 	position = nil
