@@ -177,11 +177,35 @@ local cfg = {
  beequipmanager = {
   enabled = false,
   activeTeam = "Red",
-  red = { enabled = false, bees = {}, preferredStats = {}, minPotential = 0, abilityPriority = true, focus = {"Bee Ability Pollen", "Red Pollen", "Super-Crit"} },
-  blue = { enabled = false, bees = {}, preferredStats = {}, minPotential = 0, abilityPriority = true, focus = {"Pine Tree", "Bubble", "Convert At Hive"} },
-  white = { enabled = false, bees = {}, preferredStats = {}, minPotential = 0, abilityPriority = true, focus = {"Bee Ability Pollen", "Mark", "Super-Crit"} },
-  boss = { enabled = false, bees = {}, preferredStats = {}, minPotential = 0, abilityPriority = true, focus = {"Attack", "Critical Chance", "Critical Power"} },
- },
+	red = {
+		enabled = false,
+		bees = {},
+		preferredStats = {},
+		minPotential = 0,
+		abilityPriority = true
+	},
+	blue = {
+		enabled = false,
+		bees = {},
+		preferredStats = {},
+		minPotential = 0,
+		abilityPriority = true
+	},
+	white = {
+		enabled = false,
+		bees = {},
+		preferredStats = {},
+		minPotential = 0,
+		abilityPriority = true
+	},
+	boss = {
+		enabled = false,
+		bees = {},
+		preferredStats = {},
+		minPotential = 0,
+		abilityPriority = true
+	},
+},
  dev={showpanel=false},
  progression={
   amuletprogression=false,amuletant=false,amuletmoon=false,amuletstar=false,
@@ -7038,16 +7062,68 @@ end))
 		table.insert(beequipStatOptions, hiveBonusName)
 	end
 
-	local beequipFocusDefaults = {
-		red = {"Bee Ability Pollen", "Red Pollen", "Super-Crit"},
-		blue = {"Pine Tree", "Bubble", "Convert At Hive"},
-		white = {"Bee Ability Pollen", "Mark", "Super-Crit"},
-		boss = {"Attack", "Critical Chance", "Critical Power"},
+	-- SHARED FOCUS: one selectable list for all profiles.
+	local beequipSharedFocusDefaults = {
+		"Hivebonus: Bee Ability Pollen",
+		"Hivebonus: Red Pollen",
+		"Hivebonus: Super-Crit",
+		"Hivebonus: Pine Tree",
+		"Hivebonus: Bubble",
+		"Hivebonus: Convert At Hive",
+		"Hivebonus: Mark"
 	}
+
+	-- Migrate old Red / Blue / White / Boss selections.
+	if type(cfg.beequipmanager.focus) ~= "table" then
+		local migrated = {}
+		local seen = {}
+
+		for _, profileKey in ipairs({"red", "blue", "white", "boss"}) do
+			local profile = cfg.beequipmanager[profileKey]
+			local oldFocus = type(profile) == "table" and profile.focus or nil
+
+			if type(oldFocus) == "table" then
+				for _, statName in pairs(oldFocus) do
+					if type(statName) == "string" then
+						if string.sub(statName, 1, 11) ~= "Hivebonus: " then
+							statName = "Hivebonus: " .. statName
+						end
+
+						if not seen[statName] then
+							seen[statName] = true
+							table.insert(migrated, statName)
+						end
+					end
+				end
+			end
+		end
+
+		cfg.beequipmanager.focus =
+			#migrated > 0 and migrated or beequipSharedFocusDefaults
+	end
+
+	-- Remove obsolete per-profile Focus settings.
+	for _, profileKey in ipairs({"red", "blue", "white", "boss"}) do
+		local profile = cfg.beequipmanager[profileKey]
+		if type(profile) == "table" then
+			profile.focus = nil
+		end
+	end
+
+	controls.beequipmanager.AddLabel("SHARED HIVE BONUS FOCUS")
+
+	controls.beequipmanager.AddDropdown(
+		"Focus Stats (Shared By All Profiles)",
+		beequipHiveBonusOptions,
+		false,
+		nil,
+		cfg.beequipmanager,
+		"focus",
+		{Multiple = true, Width = 220}
+	)
 
 	local function addBeequipProfile(profileKey, displayName)
 		local profile = cfg.beequipmanager[profileKey]
-		profile.focus = profile.focus or beequipFocusDefaults[profileKey]
 		if profile.enabled == nil then profile.enabled = false end
 		profile.bees = type(profile.bees) == "table" and profile.bees or {}
 		profile.preferredStats = type(profile.preferredStats) == "table" and profile.preferredStats or {}
@@ -7145,19 +7221,21 @@ end))
 			local BeequipFile = require(ReplicatedStorage.Beequips.BeequipFile)
 			local Beequips = require(ReplicatedStorage.Beequips)
 			local candidates = {}
-			-- Case entries need FetchBeequip; Storage and Inbox contain raw Beequip data.
-			for _, caseEntry in ipairs(beequipCache.Case or {}) do
-				local item = secureCall(caseEntry.FetchBeequip, caseEntry, playerCache)
-				if item then table.insert(candidates, {item = item, source = "Case"}) end
+			local function collectCandidates(cache)
+				local inventory = cache and cache.Beequips
+				if type(inventory) ~= "table" then return end
+				for _, caseEntry in ipairs(inventory.Case or {}) do
+					local item = secureCall(caseEntry.FetchBeequip, caseEntry, cache)
+					if item then table.insert(candidates, {item = item, source = "Case", ids = caseEntry.IDs}) end
+				end
+				for _, storageItem in ipairs(inventory.Storage or {}) do
+					if storageItem then table.insert(candidates, {item = storageItem, source = "Storage", ids = storageItem.IDs}) end
+				end
+				for _, inboxItem in ipairs(inventory.Inbox or {}) do
+					if inboxItem then table.insert(candidates, {item = inboxItem, source = "Inbox", ids = inboxItem.IDs}) end
+				end
 			end
-			for _, storageData in ipairs(beequipCache.Storage or {}) do
-				local item = secureCall(BeequipFile.FromData, storageData)
-				if item then table.insert(candidates, {item = item, source = "Storage"}) end
-			end
-			for _, inboxData in ipairs(beequipCache.Inbox or {}) do
-				local item = secureCall(BeequipFile.FromData, inboxData)
-				if item then table.insert(candidates, {item = item, source = "Inbox"}) end
-			end
+			collectCandidates(playerCache)
 
 			local function choices(source)
 				local out = {}
@@ -7167,7 +7245,7 @@ end))
 				end
 				return out
 			end
-			local preferred, focus = choices(profile.preferredStats), choices(profile.focus)
+			local preferred, focus = choices(profile.preferredStats), choices(cfg.beequipmanager.focus)
 			local function hasText(haystack, needle)
 				return string.find(string.lower(tostring(haystack or "")), string.lower(tostring(needle or "")), 1, true) ~= nil
 			end
@@ -7201,7 +7279,15 @@ end))
 				local hiveCount, preferredCount = 0, 0
 				local allHive, allStats = table.concat(hiveText, " "), table.concat(statText, " ")
 				for _, wanted in ipairs(focus) do
-					if hasText(allHive, wanted) then hiveCount += 1 end
+					local statName = wanted
+
+					if string.sub(statName, 1, 11) == "Hivebonus: " then
+						statName = string.sub(statName, 12)
+					end
+
+					if hasText(allHive, statName) then
+						hiveCount += 1
+					end
 				end
 				for _, wanted in ipairs(preferred) do
 					local isHive = string.sub(wanted, 1, 11) == "Hivebonus: "
@@ -7260,46 +7346,57 @@ end))
 						local key = itemKey(item)
 						if key and not reserved[key] then
 							local scored = score(item, target.bee)
-							if scored then scored.source = candidate.source end
-							if scored and better(scored, best) then best = scored end
+							if scored and better(scored, best) then
+								scored.source = candidate.source
+								scored.ids = candidate.ids or item.IDs
+								best = scored
+							end
 						end
 					end
 					local same = best and current and secureCall(best.item.Equals, best.item, current) or false
 					-- Never replace an equal/better equipped Beequip.
 					if best and not same and better(best, currentScore) then
 						local key = itemKey(best.item)
-						local ids = best.item.IDs
+						local ids = best.ids or best.item.IDs
 						if key and type(ids) == "table" and #ids > 0 then
-							reserved[key] = true
-							local ok, didEquip = pcall(function()
-								-- Items outside Case must be claimed/moved into Case before Equip.
-								if best.source == "Storage" then
+							local readyToEquip = best.source == "Case"
+							if not readyToEquip then
+								-- Storage and Inbox items must be moved into Case before Equip.
+								local moveOk = pcall(function()
 									gameApi:Event("BeequipEvent", "MoveToCase", {BeequipIDs = ids})
-									task.wait(0.6)
-								elseif best.source == "Inbox" then
-									gameApi:Event("BeequipEvent", "Keep", {BeequipIDs = ids})
-									task.wait(0.6)
-								end
-								-- Do not Equip unless the refreshed cache shows this Beequip in Case.
-								if best.source ~= "Case" then
-									local refreshed = gameApi:Cache()
-									local refreshedBeequips = refreshed and refreshed.Beequips
-									local foundInCase = false
-									for _, entry in ipairs(refreshedBeequips and refreshedBeequips.Case or {}) do
-										if itemKey({IDs = entry.IDs}) == key then
-											foundInCase = true
-											break
+								end)
+								if moveOk then
+									for _ = 1, 6 do
+										task.wait(0.35)
+										local refreshed = gameApi:Cache()
+										local currentBeequips = refreshed and refreshed.Beequips
+										for _, caseEntry in ipairs(currentBeequips and currentBeequips.Case or {}) do
+											local caseKey = itemKey({IDs = caseEntry.IDs})
+											if caseKey == key then
+												local movedItem = secureCall(caseEntry.FetchBeequip, caseEntry, refreshed)
+												if movedItem then
+													best.item = movedItem
+													best.ids = caseEntry.IDs
+													readyToEquip = true
+													break
+												end
+											end
 										end
+										if readyToEquip then break end
 									end
-									if not foundInCase then return false end
 								end
-								gameApi:Event("BeequipEvent", "Equip", {
-									BeequipIDs = ids, X = target.x, Y = target.y
-								})
-								return true
-							end)
-							if ok and didEquip then requests += 1 end
-							task.wait(0.5)
+							end
+							if readyToEquip then
+								reserved[key] = true
+								local equipIds = best.ids or best.item.IDs
+								local ok = pcall(function()
+									gameApi:Event("BeequipEvent", "Equip", {
+										BeequipIDs = equipIds, X = target.x, Y = target.y
+									})
+								end)
+								if ok then requests += 1 end
+								task.wait(0.35)
+							end
 						end
 					end
 				end
@@ -7386,7 +7483,7 @@ end))
 					return out
 				end
 				local preferred = normalizedChoices(profile.preferredStats)
-				local focus = normalizedChoices(profile.focus)
+				local focus = normalizedChoices(cfg.beequipmanager.focus)
 				local function contains(textValue, wanted)
 					return string.find(string.lower(tostring(textValue or "")), string.lower(tostring(wanted or "")), 1, true) ~= nil
 				end
@@ -7424,7 +7521,17 @@ end))
 					local hiveCount, preferredCount = 0, 0
 					local allHiveText = table.concat(hiveText, " ")
 					local allStatText = table.concat(statText, " ")
-					for _, wanted in ipairs(focus) do if contains(allHiveText, wanted) then hiveCount += 1 end end
+					for _, wanted in ipairs(focus) do
+						local statName = wanted
+
+						if string.sub(statName, 1, 11) == "Hivebonus: " then
+							statName = string.sub(statName, 12)
+						end
+
+						if contains(allHiveText, statName) then
+							hiveCount += 1
+						end
+					end
 					for _, wanted in ipairs(preferred) do
 						local isHive = string.sub(wanted, 1, 11) == "Hivebonus: "
 						local statName = isHive and string.sub(wanted, 12) or wanted
