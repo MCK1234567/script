@@ -973,6 +973,7 @@ local state = {
 	redfields = {},
 	whitefields = {},
 	conversions = 0,
+	bees = 0, -- Safe default until Bee Gate detection finishes.
 	honeyatstart = localPlayer.CoreStats.Honey.Value,
 	beesmas = workspace.Toys:FindFirstChild("Beesmas Tree") ~= nil,
 	start = os.clock(),
@@ -8355,7 +8356,10 @@ end))
 
 	updateAvailableFields = function(forceUpdate)
 		local autoquest = cfg.autoquest
-		local bees = state.bees
+		-- Bee Gate detection can return early when Gates is not ready.
+		-- Always compare a number so startup cannot fail on nil.
+		local bees = tonumber(state.bees) or 0
+		state.bees = bees
 		local rbc = cfg.rbc
 
 		for _, fieldName in ipairs({ "Blue Flower Field", "Clover Field", "Dandelion Field", "Sunflower Field", "Mushroom Field" }) do
