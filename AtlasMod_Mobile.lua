@@ -2972,7 +2972,7 @@ do
 		["Select bees first, then set priorities and rounds below."] = "Chọn ong trước, sau đó cài đặt ưu tiên và vòng chơi bên dưới.",
 		["Lower priority = higher rank. End Round 0 = unlimited. Unselected bees keep settings."] = "Số ưu tiên nhỏ hơn = xếp trên. Vòng kết thúc 0 = không giới hạn. Ong bỏ chọn vẫn giữ cài đặt.",
 		["Priority & RBC rounds for"] = "Ưu tiên & vòng RBC cho",
-
+		["Bee swaps for beequips"] = "Gợi ý đổi ong để dùng beequip",
 	} -- Cuối dịch văn bản
 
 	local function tr(text)
@@ -7857,7 +7857,7 @@ end))
 			end
 		end)
 
-		profileFolder.AddButton("Preview Best Beequip Per Bee", function()
+		profileFolder.AddButton("Bee swaps for beequips", function()
 			local ok, message = pcall(function()
 				local playerCache = gameApi:Cache()
 				local beequipCache = playerCache and playerCache.Beequips
@@ -7866,145 +7866,144 @@ end))
 					ui.Notify("Beequip Manager", "Beequip / Honeycomb cache unavailable")
 					return
 				end
-				local selectedSet = {}
-				for k, v in pairs(profile.bees or {}) do
-					local name = type(k) == "number" and v or (v and k or nil)
-					if type(name) == "string" and name ~= "" then selectedSet[name] = true end
-				end
-				if next(selectedSet) == nil then
-					ui.Notify("Beequip Manager", "Select at least one bee in Bees In Hive")
-					return
-				end
+
 				local BeequipFile = require(ReplicatedStorage.Beequips.BeequipFile)
-				local candidates = {}
-				for _, caseEntry in ipairs(beequipCache.Case or {}) do
-					local item = secureCall(caseEntry.FetchBeequip, caseEntry, playerCache)
-					if item then table.insert(candidates, {item = item, entry = caseEntry, source = "Case"}) end
-				end
-				for _, storageName in ipairs({"Storage", "Inbox", "Permanents"}) do
-					for _, storedItem in ipairs(beequipCache[storageName] or {}) do
-						if storedItem then table.insert(candidates, {item = BeequipFile.FromData(storedItem), source = storageName}) end
+				local Beequips = require(ReplicatedStorage.Beequips)
+				local candidates, ownedCounts, templateBee = {}, {}, nil
+				for _, row in pairs(honeycomb) do
+					if type(row) == "table" then
+						for _, beeData in pairs(row) do
+							if type(beeData) == "table" and type(beeData.Type) == "string" and beeData.Type ~= "" then
+								local name = string.gsub(beeData.Type, "%s*Bee$", "")
+								ownedCounts[name] = (ownedCounts[name] or 0) + 1
+								if not templateBee then templateBee = beeData end
+							end
+						end
 					end
 				end
-				local function normalizedChoices(source)
+				if not templateBee then
+					ui.Notify("Beequip Manager", "Could not read a Bee from the current hive")
+					return
+				end
+
+				local function addCandidate(data, source, entry)
+					local item
+					if entry then
+						item = secureCall(entry.FetchBeequip, entry, playerCache)
+					elseif data then
+						item = BeequipFile.FromData(data)
+					end
+					if item then table.insert(candidates, {item = item, source = source}) end
+				end
+				for _, entry in ipairs(beequipCache.Case or {}) do addCandidate(nil, "Case", entry) end
+				for _, storageName in ipairs({"Storage", "Inbox", "Permanents"}) do
+					for _, data in ipairs(beequipCache[storageName] or {}) do addCandidate(data, storageName) end
+				end
+				if #candidates == 0 then
+					ui.Notify("Beequip Manager", "No Beequips found in Case / Storage")
+					return
+				end
+
+				local function choices(source)
 					local out = {}
 					for k, v in pairs(source or {}) do
 						local name = type(k) == "number" and v or (v and k or nil)
-						if type(name) == "string" then table.insert(out, name) end
+						if type(name) == "string" and name ~= "" then table.insert(out, name) end
 					end
 					return out
 				end
-				local preferred = normalizedChoices(profile.preferredStats)
-				local focus = normalizedChoices(cfg.beequipmanager.focus)
-				local function contains(textValue, wanted)
+				local focus = choices(cfg.beequipmanager.focus)
+				local preferred = choices(profile.preferredStats)
+				local function has(textValue, wanted)
 					return string.find(string.lower(tostring(textValue or "")), string.lower(tostring(wanted or "")), 1, true) ~= nil
 				end
-				local function scoreItem(item, beeData)
-					local compatible, reason = secureCall(item.BeeFileMeetsReqs, item, beeData)
-					if not compatible then return nil, reason or "Requirements not met" end
+				local function scoreForBee(item, beeData)
+					local compatible = secureCall(item.BeeFileMeetsReqs, item, beeData)
+					if not compatible then return nil end
 					local typeDef = secureCall(item.GetTypeDef, item)
-					if not typeDef then return nil, "Invalid Beequip Type" end
+					if not typeDef then return nil end
 					if typeDef.EquipLimit then
-						local Beequips = require(ReplicatedStorage.Beequips)
-						local equippedCount = secureCall(Beequips.CountEquippedByType, playerCache, typeDef.Name) or 0
-						local currentBeequip = beeData.Equips and beeData.Equips[1] and BeequipFile.FromData(beeData.Equips[1]) or nil
-						local currentDef = currentBeequip and secureCall(currentBeequip.GetTypeDef, currentBeequip) or nil
-						if currentDef and currentDef.Name == typeDef.Name then equippedCount -= 1 end
-						if equippedCount >= typeDef.EquipLimit then return nil, "EquipLimit reached (" .. tostring(typeDef.EquipLimit) .. ")" end
+						local count = secureCall(Beequips.CountEquippedByType, playerCache, typeDef.Name) or 0
+					if count >= typeDef.EquipLimit then return nil end
 					end
 					local mods, hiveMods = secureCall(item.GenerateModifiers, item)
-					local actualAbilities = secureCall(item.GetAbilitiesForBee, item, beeData) or {}
-					local hiveText, statText, abilityNames = {}, {}, {}
-					for _, mod in pairs(hiveMods or {}) do
-						table.insert(hiveText, secureCall(gameApi.StatModifiers, mod) or tostring(mod.Stat or ""))
-					end
+					local abilityList = secureCall(item.GetAbilitiesForBee, item, beeData) or {}
+					local hiveText, statText, abilityCount = {}, {}, 0
+					for _, mod in pairs(hiveMods or {}) do table.insert(hiveText, secureCall(gameApi.StatModifiers, mod) or tostring(mod.Stat or "")) end
 					for _, mod in pairs(mods or {}) do
-						local statDef = secureCall(gameApi.BeeStatMods, mod.Stat)
-						table.insert(statText, statDef and secureCall(statDef.Desc, mod) or tostring(mod.Stat or ""))
+						local def = secureCall(gameApi.BeeStatMods, mod.Stat)
+						table.insert(statText, def and secureCall(def.Desc, mod) or tostring(mod.Stat or ""))
 					end
-					local nonHaste = 0
-					for _, ability in pairs(actualAbilities) do
-						local abilityName = tostring(type(ability) == "table" and ability[1] or ability or "")
-						if abilityName ~= "" then
-							table.insert(abilityNames, abilityName)
-							if string.lower(abilityName) ~= "haste" then nonHaste += 1 end
-						end
+					for _, ability in pairs(abilityList) do
+						local name = tostring(type(ability) == "table" and ability[1] or ability or "")
+						if name ~= "" and string.lower(name) ~= "haste" then abilityCount += 1 end
 					end
-					local hiveCount, preferredCount = 0, 0
-					local allHiveText = table.concat(hiveText, " ")
-					local allStatText = table.concat(statText, " ")
+					local allHive, allStats = table.concat(hiveText, " "), table.concat(statText, " ")
+					local focusHits, preferredHits = 0, 0
 					for _, wanted in ipairs(focus) do
-						local statName = wanted
-
-						if string.sub(statName, 1, 11) == "Hivebonus: " then
-							statName = string.sub(statName, 12)
-						end
-
-						if contains(allHiveText, statName) then
-							hiveCount += 1
-						end
+						local key = string.gsub(wanted, "^Hivebonus:%s*", "")
+						if has(allHive, key) then focusHits += 1 end
 					end
 					for _, wanted in ipairs(preferred) do
 						local isHive = string.sub(wanted, 1, 11) == "Hivebonus: "
-						local statName = isHive and string.sub(wanted, 12) or wanted
-						if contains(isHive and allHiveText or allStatText, statName) then preferredCount += 1 end
+						local key = isHive and string.sub(wanted, 12) or wanted
+						if has(isHive and allHive or allStats, key) then preferredHits += 1 end
 					end
-					local potential = math.min(5, math.max(0, (tonumber(item.Q) or 0) * 5))
-					if potential < (profile.minPotential or 0) then return nil, "Below minimum Potential" end
-					return {item = item, hive = hiveCount, ability = profile.abilityPriority and nonHaste or 0, preferred = preferredCount, potential = potential, abilities = table.concat(abilityNames, ", "), typeName = typeDef.DisplayName or "Unknown"}
+					return {item = typeDef.DisplayName or typeDef.Name, source = "", focus = focusHits,
+						ability = profile.abilityPriority and abilityCount or 0, preferred = preferredHits,
+						potential = tonumber(item.Q) or 0, detail = (#hiveText > 0 and table.concat(hiveText, ", ") or table.concat(statText, ", "))}
 				end
 				local function better(a, b)
 					if not b then return true end
-					if a.hive ~= b.hive then return a.hive > b.hive end
+					if a.focus ~= b.focus then return a.focus > b.focus end
 					if a.ability ~= b.ability then return a.ability > b.ability end
 					if a.preferred ~= b.preferred then return a.preferred > b.preferred end
 					return a.potential > b.potential
 				end
-				local previewByType = {}
-				local beeCount = 0
-				for x = 1, 5 do
-					local column = honeycomb["x" .. x]
-					for y = 1, 10 do
-						local beeData = column and column["y" .. y]
-						if beeData and selectedSet[string.gsub(tostring(beeData.Type or ""), "%s*Bee$", "")] then
-							beeCount += 1
-							local beeName = tostring(beeData.Type)
-							local current = beeData.Equips and beeData.Equips[1] and BeequipFile.FromData(beeData.Equips[1]) or nil
-							local best, bestReason = nil, nil
-							for _, candidate in ipairs(candidates) do
-								local scored, reason = scoreItem(candidate.item, beeData)
-								if scored and better(scored, best) then
-									scored.source = candidate.source or "Unknown"
-									best = scored
-								elseif not bestReason and reason then
-									bestReason = reason
-								end
+
+				local beeModels = ReplicatedStorage:FindFirstChild("BeeModels")
+				local recommendations = {}
+				for _, model in ipairs(beeModels and beeModels:GetChildren() or {}) do
+					local beeName = string.gsub(model.Name, "Bee$", "")
+					if beeName ~= "" and not ownedCounts[beeName] then
+						local sample = table.clone(templateBee)
+						sample.Type = model.Name
+						sample.Equips = {}
+						local best
+						for _, candidate in ipairs(candidates) do
+							local scored = scoreForBee(candidate.item, sample)
+							if scored and better(scored, best) then
+								scored.source = candidate.source
+								best = scored
 							end
-									local currentDef = current and secureCall(current.GetTypeDef, current) or nil
-							local currentName = currentDef and currentDef.DisplayName or "None"
-							local bestName = best and best.typeName or "No compatible Beequip"
-							local bestSource = best and (best.source or "Unknown") or "-"
-							local sameItem = best and current and secureCall(best.item.Equals, best.item, current) or false
-							local action = sameItem and "KEEP CURRENT" or (best and "WOULD REPLACE" or "NO CHANGE")
-							local beeTypeName = string.gsub(beeName, "Bee$", "")
-							local existing = previewByType[beeTypeName]
-							if not existing or (best and not existing.hasBest) then
-								previewByType[beeTypeName] = { bee = beeTypeName, best = bestName, source = bestSource, action = action, hasBest = best ~= nil }
-							end
+						end
+						if best and (best.focus > 0 or best.preferred > 0 or best.ability > 0) then
+							best.bee = beeName
+							best.reason = best.focus > 0 and "Matches selected Hive Bonus Focus" or
+								(best.preferred > 0 and "Supports your Preferred Stats" or "Can use a non-Haste Beequip ability")
+							table.insert(recommendations, best)
 						end
 					end
 				end
-				if beeCount == 0 then
-					ui.Notify("Beequip Manager", "No matching bees found in current hive selection.")
-					return
+				table.sort(recommendations, function(a, b) return better(a, b) end)
+
+				local focusMissing = {}
+				for _, wanted in ipairs(focus) do
+					local key = string.gsub(wanted, "^Hivebonus:%s*", "")
+					local found = false
+					for _, candidate in ipairs(candidates) do
+						local _, hiveMods = secureCall(candidate.item.GenerateModifiers, candidate.item)
+						for _, mod in pairs(hiveMods or {}) do
+							local desc = secureCall(gameApi.StatModifiers, mod) or tostring(mod.Stat or "")
+							if has(desc, key) then found = true break end
+						end
+						if found then break end
+					end
+					if not found then table.insert(focusMissing, key) end
 				end
 
-				-- Center-screen preview grouped by bee type (no hive-slot coordinates).
-				local previewEntries = {}
-				for _, entry in pairs(previewByType) do table.insert(previewEntries, entry) end
-				table.sort(previewEntries, function(a, b) return a.bee < b.bee end)
-				local oldPreview = ScreenGui:FindFirstChild("BeequipBestPreview")
-				if oldPreview then oldPreview:Destroy() return end
+				local old = ScreenGui:FindFirstChild("BeequipBestPreview")
+				if old then old:Destroy() return end
 				local overlay = Instance.new("Frame")
 				overlay.Name = "BeequipBestPreview"
 				overlay.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -8015,57 +8014,49 @@ end))
 				overlay.ZIndex = 50
 				overlay.Active = true
 				overlay.Parent = ScreenGui
-				-- Keep the preview above the hub and make its controls receive input.
 				ScreenGui.DisplayOrder = 999999
 				ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
-				local overlayCorner = Instance.new("UICorner")
-				overlayCorner.CornerRadius = UDim.new(0, 8)
-				overlayCorner.Parent = overlay
+				Instance.new("UICorner", overlay).CornerRadius = UDim.new(0, 8)
 				local title = Instance.new("TextLabel")
 				title.BackgroundTransparency = 1
 				title.Position = UDim2.new(0, 12, 0, 7)
 				title.Size = UDim2.new(1, -60, 0, 30)
 				title.Font = Enum.Font.GothamBold
-				title.Text = "Best Beequip Per Bee"
+				title.Text = "Bee swaps for beequips"
 				title.TextColor3 = Color3.new(1, 1, 1)
 				title.TextSize = 16
 				title.TextXAlignment = Enum.TextXAlignment.Left
 				title.ZIndex = 51
 				title.Parent = overlay
 				local close = Instance.new("TextButton")
-				close.Position = UDim2.new(1, -38, 0, 7)
-				close.Size = UDim2.new(0, 30, 0, 28)
+				close.Position = UDim2.new(1, -40, 0, 6)
+				close.Size = UDim2.new(0, 32, 0, 30)
 				close.BackgroundColor3 = Color3.fromRGB(170, 55, 55)
 				close.Text = "X"
 				close.Font = Enum.Font.GothamBold
 				close.TextColor3 = Color3.new(1, 1, 1)
 				close.TextSize = 14
 				close.ZIndex = 100
-				close.Active = true
-				close.Selectable = true
-				close.AutoButtonColor = true
-				close.Visible = true
 				close.Parent = overlay
-				local function closePreview()
-					if overlay and overlay.Parent then overlay:Destroy() end
-				end
+				local function closePreview() if overlay.Parent then overlay:Destroy() end end
 				close.Activated:Connect(closePreview)
 				close.MouseButton1Click:Connect(closePreview)
 				local subtitle = Instance.new("TextLabel")
 				subtitle.BackgroundTransparency = 1
 				subtitle.Position = UDim2.new(0, 12, 0, 37)
-				subtitle.Size = UDim2.new(1, -24, 0, 22)
+				subtitle.Size = UDim2.new(1, -24, 0, 34)
 				subtitle.Font = Enum.Font.Gotham
-				subtitle.Text = "Best Beequip by bee type (Case + Storage) | Preview only | " .. #previewEntries .. " bee types"
+				subtitle.Text = "Only suggests missing Bee types based on your Case / Storage Beequips and selected priorities."
 				subtitle.TextColor3 = Color3.fromRGB(190, 190, 190)
-				subtitle.TextSize = 11
+				subtitle.TextSize = 10
+				subtitle.TextWrapped = true
 				subtitle.TextXAlignment = Enum.TextXAlignment.Left
 				subtitle.ZIndex = 51
 				subtitle.Parent = overlay
 				local scroll = Instance.new("ScrollingFrame")
-				scroll.Name = "BeeGrid"
-				scroll.Position = UDim2.new(0, 10, 0, 65)
-				scroll.Size = UDim2.new(1, -20, 1, -76)
+				scroll.Name = "RecommendationList"
+				scroll.Position = UDim2.new(0, 10, 0, 75)
+				scroll.Size = UDim2.new(1, -20, 1, -85)
 				scroll.BackgroundTransparency = 1
 				scroll.BorderSizePixel = 0
 				scroll.ScrollBarThickness = 5
@@ -8077,40 +8068,50 @@ end))
 				list.SortOrder = Enum.SortOrder.LayoutOrder
 				list.Parent = scroll
 				list:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-					scroll.CanvasSize = UDim2.new(0, 0, 0, list.AbsoluteContentSize.Y + 8)
+					scroll.CanvasSize = UDim2.new(0, 0, 0, list.AbsoluteContentSize.Y + 10)
 				end)
-				for index, entry in ipairs(previewEntries) do
-					local cell = Instance.new("Frame")
-					cell.Name = "BeeType_" .. tostring(index)
-					cell.LayoutOrder = index
-					cell.Size = UDim2.new(1, -6, 0, 68)
-					cell.BackgroundColor3 = Color3.fromRGB(48, 48, 53)
-					cell.BorderSizePixel = 0
-					cell.ZIndex = 52
-					cell.Parent = scroll
-					local cellCorner = Instance.new("UICorner")
-					cellCorner.CornerRadius = UDim.new(0, 5)
-					cellCorner.Parent = cell
-					local function addCellText(textValue, yPos, height, color, size, bold)
-						local label = Instance.new("TextLabel")
-						label.BackgroundTransparency = 1
-						label.Position = UDim2.new(0, 4, 0, yPos)
-						label.Size = UDim2.new(1, -8, 0, height)
-						label.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
-						label.Text = textValue
-						label.TextColor3 = color
-						label.TextSize = size
-						label.TextWrapped = true
-						label.TextTruncate = Enum.TextTruncate.AtEnd
-						label.ZIndex = 53
-						label.Parent = cell
+				local function addCard(order, heading, line1, line2, accent)
+					local card = Instance.new("Frame")
+					card.LayoutOrder = order
+					card.Size = UDim2.new(1, -6, 0, 78)
+					card.BackgroundColor3 = Color3.fromRGB(48, 48, 53)
+					card.BorderSizePixel = 0
+					card.ZIndex = 52
+					card.Parent = scroll
+					Instance.new("UICorner", card).CornerRadius = UDim.new(0, 5)
+					local function label(textValue, y, h, color, size, bold)
+						local obj = Instance.new("TextLabel")
+						obj.BackgroundTransparency = 1
+						obj.Position = UDim2.new(0, 7, 0, y)
+						obj.Size = UDim2.new(1, -14, 0, h)
+						obj.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
+						obj.Text = textValue
+						obj.TextColor3 = color
+						obj.TextSize = size
+						obj.TextWrapped = true
+						obj.TextXAlignment = Enum.TextXAlignment.Left
+						obj.ZIndex = 53
+						obj.Parent = card
 					end
-					addCellText(entry.bee, 4, 18, Color3.new(1,1,1), 12, true)
-					addCellText("Best: " .. entry.best .. "  [" .. tostring(entry.source or "-") .. "]", 24, 25, Color3.fromRGB(120, 220, 145), 11, true)
-					addCellText("Status: " .. entry.action, 49, 16, Color3.fromRGB(195, 195, 195), 10, false)
+					label(heading, 5, 18, accent or Color3.new(1,1,1), 12, true)
+					label(line1, 25, 23, Color3.fromRGB(220,220,220), 10, false)
+					label(line2, 49, 25, Color3.fromRGB(175,190,205), 10, false)
 				end
+				local order = 0
+				if #focusMissing > 0 then
+					order += 1
+					addCard(order, "STAT GAPS", "No Beequip in inventory currently matches: " .. table.concat(focusMissing, ", "), "Consider obtaining Beequips with these Hive Bonuses before changing your hive.", Color3.fromRGB(255,190,95))
+				end
+			for index, entry in ipairs(recommendations) do
+				order += 1
+				if order > 30 then break end
+				addCard(order, "ADD " .. entry.bee, "Best match: " .. entry.item .. "  [" .. entry.source .. "]", entry.reason .. (entry.detail ~= "" and (" • " .. entry.detail) or ""), Color3.fromRGB(120,220,145))
+			end
+			if order == 0 then
+				addCard(1, "NO CLEAR ADDITION", "No missing Bee type has a strong match with your current Beequips.", "Review Hive Focus / Preferred Stats or obtain more Beequips to unlock additional recommendations.", Color3.fromRGB(190,200,215))
+			end
 			end)
-			if not ok then ui.Notify("Beequip Manager", "Preview error: " .. tostring(message)) end
+			if not ok then ui.Notify("Beequip Manager", "Recommendation error: " .. tostring(message)) end
 		end, 220)
 	end
 
