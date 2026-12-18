@@ -64,63 +64,6 @@ local UserInputService = getService("UserInputService")
 local TeleportService = getService("TeleportService")
 local localPlayer = getService("Players").LocalPlayer
 
--- AtlasMod: apply the Mage animation set automatically on every character spawn.
--- No UI, tab, or selectable animation list is created.
-local MAGE_ANIMATION_IDS = {
-	WalkAnim = "rbxassetid://10921152678",
-	RunAnim = "rbxassetid://10921148209",
-	JumpAnim = "rbxassetid://10921149743",
-	FallAnim = "rbxassetid://10921148939",
-	SwimIdle = "rbxassetid://10921151661",
-	Swim = "rbxassetid://10921150788",
-	ClimbAnim = "rbxassetid://10921143404",
-	Animation1 = "rbxassetid://10921144709",
-	Animation2 = "rbxassetid://10921145797",
-}
-
-local function applyMageAnimations(character)
-	if not character then return end
-	task.spawn(function()
-		local animate = character:FindFirstChild("Animate")
-		local startedAt = os.clock()
-		while not animate and character.Parent and os.clock() - startedAt < 15 do
-			task.wait(0.25)
-			animate = character:FindFirstChild("Animate")
-		end
-		if not animate or not character.Parent then return end
-
-		local applied = 0
-		for _, descendant in ipairs(animate:GetDescendants()) do
-			if descendant:IsA("Animation") then
-				local animationId = MAGE_ANIMATION_IDS[descendant.Name]
-				if animationId then
-					descendant.AnimationId = animationId
-					applied += 1
-				end
-			end
-		end
-
-		-- Handle rigs where Animate's animation objects are inserted shortly after the script.
-		if applied < 9 then
-			task.wait(0.5)
-			for _, descendant in ipairs(animate:GetDescendants()) do
-				if descendant:IsA("Animation") then
-					local animationId = MAGE_ANIMATION_IDS[descendant.Name]
-					if animationId then
-						descendant.AnimationId = animationId
-					end
-				end
-			end
-		end
-	end)
-end
-
-localPlayer.CharacterAdded:Connect(applyMageAnimations)
-if localPlayer.Character then
-	applyMageAnimations(localPlayer.Character)
-end
-
-
 local TweenService = getService("TweenService")
 local HttpService = getService("HttpService")
 local VirtualUser = getService("VirtualUser")
@@ -3945,7 +3888,7 @@ end))
 					local logEntry = {}
 					local timestamp = DateTime.now()
 
-					do
+				local toysInitOk, toysInitError = xpcall(function()
 						local values = table.pack(match, level, timestamp:ToIsoDate())
 						table.move(values, 1, values.n, 1, logEntry)
 					end
@@ -77229,7 +77172,7 @@ which bees and get all 3 targets if
 
 			local toys = controls.toys
 
-			do
+			local toysInitOk, toysInitError = xpcall(function()
 				local Toys = toys.AddFolder("Toys")
 				local Beesmas = state.beesmas and toys.AddFolder("Beesmas", true)
 				local beesmas = state.beesmas and toys.AddFolder("Gummy Beacon", true)
@@ -77724,6 +77667,10 @@ which bees and get all 3 targets if
 						connections:Cancel("stickers2")
 					end
 				end, "toys", "hiddenstickers", { Tween = true })
+			end, debug.traceback)
+			if not toysInitOk then
+				warn("[TOYS TAB INIT ERROR] " .. tostring(toysInitError))
+				pcall(function() ui.Notify("Toys", "Toys tab initialization failed; later tabs will continue. Check console.") end)
 			end
 
 do
